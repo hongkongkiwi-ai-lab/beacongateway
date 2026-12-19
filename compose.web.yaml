@@ -1,0 +1,12 @@
+services:
+  gateway:
+    environment:
+      MCPMUX_ADMIN_TOKEN_FILE: /run/secrets/mcpmux_admin
+      MCPMUX_WEB_CALLBACK: "1"
+      MCPMUX_ADMIN_ORIGIN: ${MCPMUX_ADMIN_ORIGIN:-http://127.0.0.1:45820}
+      MCPMUX_AUTH_WEBHOOK:
+    secrets:
+      - mcpmux_admin
+secrets:
+  mcpmux_admin:
+    file: ./.mcpmux-secrets/admin.token

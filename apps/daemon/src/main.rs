@@ -23,6 +23,7 @@ mod args;
 mod config;
 mod control;
 mod service;
+mod web;
 use args::{Args, Command, KeyProviderArg, ServiceCommand};
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
@@ -72,6 +73,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         mcpmux_core::branding::DISPLAY_NAME,
     );
 
+    mcpmux_gateway::pool::transport::shell_env::use_process_path();
     let config = args
         .config
         .as_deref()
@@ -122,14 +124,24 @@ async fn run(args: Args) -> anyhow::Result<()> {
         enable_cors: true,
     };
 
-    let endpoints = match config {
-        Some(cfg) => cfg.sync(&runtime).await?,
-        None => Vec::new(),
-    };
+    let policy: mcpmux_gateway::server::LivePolicy =
+        std::sync::Arc::new(std::sync::RwLock::new(match &config {
+            Some(cfg) => cfg.sync(&runtime).await?,
+            None => Default::default(),
+        }));
+    if let Some(data) = runtime
+        .repositories
+        .app_settings
+        .get("headless.limits")
+        .await?
+    {
+        policy.write().expect("gateway policy").limits = serde_json::from_str(&data)?;
+    }
     let server = runtime
         .build_gateway_server(gw_config.clone())
         .await?
-        .with_endpoints(endpoints);
+        .with_policy(policy.clone());
+    let broker = server.approval_broker();
     let gateway_state = server.state();
     // Capture the pool/feature/server-manager handles before `spawn` consumes
     // the server; the control socket drives the same live instances.
@@ -221,6 +233,10 @@ async fn run(args: Args) -> anyhow::Result<()> {
         gateway_origin: format!("http://{}:{}", bind_host, preferred_port),
         port: preferred_port,
     });
+    web::start(control_state.clone(), policy.clone(), broker).await?;
+    if let (Some(path), Some(initial)) = (args.config.clone(), config) {
+        tokio::spawn(config::watch(path, initial, policy, control_state.clone()));
+    }
     let control_server = match control::ControlServer::spawn(control_state).await {
         Ok(server) => server,
         Err(e) => {

@@ -12,6 +12,8 @@ from urllib.request import Request, urlopen
 
 
 def serve(name):
+    assert os.environ["FROM_FILE"] == "test-file-secret"
+    assert os.environ["FROM_ENV"] == "prefix-test-env-secret"
     for line in sys.stdin:
         req = json.loads(line)
         if "id" not in req:
@@ -65,7 +67,8 @@ def check():
             time.sleep(.1)
     else:
         raise RuntimeError("daemon unavailable")
-    key = cli("clients", "create", "smoke")["api_key"]
+    client = cli("clients", "create", "smoke")
+    key = client["api_key"]
     init = {"protocolVersion": "2025-11-25", "capabilities": {},
             "clientInfo": {"name": "smoke", "version": "1"}}
     sessions = {}
@@ -102,7 +105,21 @@ def check():
     assert request(path, "tools/list", {}, key, sessions["beta"])[1] in (400, 404)
     _, denied = request(path, "tools/call", {"name": tool}, key, sessions["alpha"])
     assert "error" in denied, denied
-    print("Scoped listing, invocation, auth and cross-server rejection passed")
+    config.write_text(config.read_text() + f"\n[clients.{client['id']}]\nservers=['alpha']\n")
+    for _ in range(50):
+        _, response = request("/servers/beta/mcp", "tools/list", {}, key, sessions["beta"])
+        if not response["result"]["tools"]:
+            break
+        time.sleep(.2)
+    assert response["result"]["tools"] == [], response
+    _, denied = request("/servers/beta/mcp", "tools/call", {"name": tool}, key, sessions["beta"])
+    assert "error" in denied, denied
+    for token, count in [(key, 1), (cli("clients", "create", "unlisted")["api_key"], 0)]:
+        sid, _ = request("/mcp", "initialize", init, token)
+        request("/mcp", "notifications/initialized", {}, token, sid)
+        _, response = request("/mcp", "tools/list", {}, token, sid)
+        assert len(response["result"]["tools"]) == count, response
+    print("Scoped listing, invocation, session isolation and live client limits passed")
 
 
 if __name__ == "__main__":
@@ -116,14 +133,20 @@ if __name__ == "__main__":
     base = f"http://127.0.0.1:{port}"
     with tempfile.TemporaryDirectory() as data:
         config = Path(data) / "gateway.toml"
+        secret = Path(data) / "demo-token"
+        secret.write_text("test-file-secret\n")
+        os.environ["SMOKE_INPUT"] = "test-env-secret"
         config.write_text("".join(
             f'[servers.{n}]\ncommand={json.dumps(sys.executable)}\nargs={json.dumps([str(Path(__file__).resolve()), n])}\n'
+            f'env={{ FROM_FILE="${{file:{secret}}}", FROM_ENV="prefix-${{SMOKE_INPUT}}" }}\n'
             for n in ("alpha", "beta")))
         proc = subprocess.Popen([bin_dir / "mcpmuxd", "--config", config, "--data-dir", data,
                                  "--key-provider", "file", "--port", str(port)])
         try:
             time.sleep(1)
             check()
+            managed = (Path(data) / "managed-servers.json").read_text()
+            assert "test-file-secret" not in managed and "test-env-secret" not in managed
         finally:
             proc.terminate()
             proc.wait(timeout=15)

@@ -101,3 +101,5 @@ recovery/
 *.db-wal
 # Local headless configuration
 /gateway.toml
+
+/.mcpmux-secrets/

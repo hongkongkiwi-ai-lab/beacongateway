@@ -1,5 +1,7 @@
 # McpMux headless
 
+Manage upstream MCP servers, OAuth, clients and permissions from the [embedded local web console](docs/headless.md#local-web-console). No desktop runtime is required.
+
 [**Run the Rust gateway with Docker Compose or Cargo**](docs/headless.md) · [Example TOML](gateway.example.toml)
 
 This fork adds per-server HTTP endpoints, declarative server configuration and an optional registry to the upstream daemon. The desktop app is unchanged. The badges and downloads below refer to upstream.

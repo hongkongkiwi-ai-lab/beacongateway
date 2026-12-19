@@ -226,7 +226,7 @@ impl RoutingService {
 
     pub(crate) async fn call_tool_scoped(
         &self,
-        endpoint: Option<&str>,
+        endpoint: Option<&[String]>,
         space_id: Uuid,
         feature_set_ids: &[String],
         tool_name: &str,
@@ -245,8 +245,8 @@ impl RoutingService {
             .feature_service
             .resolve_feature_sets(&space_id_str, feature_set_ids)
             .await?;
-        if let Some(id) = endpoint {
-            allowed_features.retain(|f| f.server_id == id);
+        if let Some(ids) = endpoint {
+            allowed_features.retain(|f| ids.contains(&f.server_id));
         }
 
         let feature =

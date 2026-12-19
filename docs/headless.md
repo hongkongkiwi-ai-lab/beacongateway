@@ -23,7 +23,8 @@ stay on host loopback. The image runs as UID 10001. Its named volume holds
 the database **and** encryption keys. Protect backups of the entire volume.
 Use only trusted stdio commands. They run with the daemon's permissions and
 network access. The image includes no JS or Python runtime. Extend the image
-with any stdio binaries you need.
+with any stdio binaries you need. The daemon uses the service PATH. It skips
+interactive shell startup files. Set PATH on the service or use absolute paths.
 
 ## Native installation
 
@@ -38,6 +39,74 @@ Use the same data directory for CLI commands. On Linux you can append
 `service install` to the daemon command to install a systemd user service.
 See the [operations guide](manual/headless-daemon-operations.md).
 
+## Local web console
+
+The optional console runs inside `mcpmuxd`. Its HTML, JavaScript and CSS are
+embedded in the binary. It listens on **127.0.0.1:45820** separately from MCP.
+An administrator can launch commands as the daemon user. Only give the token
+to trusted operators. MCP API keys cannot sign in to the console.
+
+For Compose, create a new secret once in a private directory. The file inside
+is readable by the container's UID 10001. Keep the directory private.
+
+```sh
+mkdir -m 700 .mcpmux-secrets &&
+  openssl rand -hex 32 > .mcpmux-secrets/admin.token &&
+  chmod 444 .mcpmux-secrets/admin.token
+docker compose -f compose.yaml -f compose.web.yaml up -d --build
+```
+
+For a native daemon, create the same secret and set these before starting it.
+
+```sh
+export MCPMUX_ADMIN_TOKEN_FILE="$PWD/.mcpmux-secrets/admin.token"
+export MCPMUX_WEB_CALLBACK=1
+```
+
+Open [the console](http://127.0.0.1:45820) and paste the token from the file.
+The browser keeps it in memory until sign-out or reload. Replace the file
+and recreate the container or restart the daemon to rotate it. Omit
+`MCPMUX_ADMIN_TOKEN_FILE` to disable the console. Native installations can
+set `MCPMUX_ADMIN_PORT` to change the listener port.
+
+- **Servers, Catalog, Library and Built-ins** manage installations, features,
+  credentials, restarts and upstream sign-in. Configure TOML definitions in
+  the file itself. In the default space, conventional server IDs added in the
+  console also get individual routes.
+- **Clients, Credentials and Approvals** manage keys, limits, space locks,
+  reusable credential profiles, tool requests and incoming OAuth consent.
+  Review the client ID and callback before approving a request you initiated.
+  Follow the return link in the browser on the client machine. The web
+  console supports HTTPS and loopback HTTP callbacks.
+- **Spaces, Feature sets and Workspaces** manage routing and grants.
+  **Logs, Configuration and Diagnostics** cover troubleshooting, retention,
+  import and export. Paste JSON to preview changes before applying them, or
+  supply a path on the daemon host or inside its container.
+
+Desktop tray, native file dialogs, OS integration and desktop updates remain
+in Tauri. Manage process startup, deployment secrets and listener settings
+on the host. This is a single-operator console with no per-admin roles.
+
+### Browser sign-in and notifications
+
+Select **Authenticate** or open `/auth/linear` on the console. With
+`MCPMUX_WEB_CALLBACK=1` the upstream redirect is
+`http://127.0.0.1:45820/oauth2redirect`. The daemon reconnects after
+authorization and refreshes expiring tokens when the provider permits it.
+Providers may require registering the exact callback. For a remote host
+forward port 45820, or put the console behind a private HTTPS reverse proxy
+and set `MCPMUX_ADMIN_ORIGIN` to its exact origin, e.g.
+`https://admin.example.com` without a trailing slash. Preserve the browser
+Origin header, keep query strings out of access logs and restrict access to
+operators. Keep the management listener separate from the public MCP proxy.
+
+Set `MCPMUX_AUTH_WEBHOOK` to an HTTPS or loopback receiver to get JSON POSTs
+with `event` (`auth_required`), `space_id`, `server_id` and `url` (null without
+the console). The daemon polls every 15 seconds, retries failed delivery
+and suppresses repeat alerts during the same observed sign-in episode.
+Restarting resets deduplication. The signal depends on the server entering
+the auth-required state. It cannot predict provider revocations.
+
 ## Configuration and access
 
 ```toml
@@ -49,6 +118,10 @@ url = "https://mcp.linear.app/mcp"
 [servers.local]
 command = "/usr/local/bin/my-mcp-server"
 args = ["--stdio"]
+env = { KEY = "${file:/run/secrets/local_key}" }
+
+[clients.mcp_abcd1234]
+servers = ["linear"]
 ```
 
 Use lowercase ASCII IDs starting with a letter, followed by letters, digits
@@ -57,14 +130,22 @@ Keep credentials out of the file and command arguments. Use OAuth for
 protected remote servers. URLs must be HTTP(S) without user info, query or
 fragment. Use HTTPS outside loopback.
 
-Recreate the container after edits with `docker compose up -d --force-recreate`.
+Use `${NAME}` or `${file:/absolute/path}` inside header and environment values.
+Make those variables and files available to the daemon. File contents have
+trailing line endings stripped. Resolved values go into the encrypted input
+store. The daemon checks TOML and referenced files every three seconds.
+Invalid syntax or missing secrets skip the reload. Restart to change registry
+mode or process environment. If an editor replaces a single bind-mounted
+file by renaming it, recreate the container to pick up the new inode.
+Use a new server ID when switching providers to avoid reusing credentials.
+
 At startup the daemon syncs these definitions to the default Space. Removing
 an entry uninstalls that managed server. Use an empty `[servers]` table to
 remove all managed servers. CLI-created entries are separate. Keep the
 configuration path and default Space stable. Starting without `--config`
 keeps installed definitions, restores upstream registry defaults and serves
-only the aggregate route. Set `registry = true` to enable catalog discovery
-with a config file.
+only the aggregate route when the console is disabled. Set `registry = true`
+to enable catalog discovery with a config file.
 
 Send `Authorization: Bearer <client-key>` on every Streamable HTTP request.
 
@@ -76,12 +157,21 @@ Send `Authorization: Bearer <client-key>` on every Streamable HTTP request.
 
 Paths have independent MCP sessions and retain qualified tool names. A path
 restricts the request, **not the key**. The same key can use other paths
-within its grants. Check the Starter feature set before sharing a key.
+within its grants unless you set client limits.
+
+Use the exact client ID shown in Clients. With a `[clients]` table, unlisted
+clients have no servers, `servers = []` denies all and `servers = ["*"]`
+preserves normal grants. Removing the entire table lifts that restriction.
+Console limits persist independently and can only narrow the configured
+access. These limits apply to existing sessions on both types of URL.
+Server IDs apply across spaces, so pin a client to a space when needed.
+
+Check the Starter feature set before sharing a key.
 New profiles may include every tool automatically. For manual grants, run
 `mcpmux-cli feature-sets list` and then
 `mcpmux-cli feature-sets include <set-id> --server linear` after discovery.
 
-## Remote OAuth and reauthorization
+## CLI OAuth without the console
 
 From your workstation, connect to the Linux host with both loopback forwards.
 
@@ -105,7 +195,10 @@ again. Treat the printed URL as sensitive.
 cargo test --locked -p tests --test oauth
 cargo test --locked -p mcpmuxd -p mcpmux-cli -p mcpmux-gateway -p mcpmux-runtime
 python3 scripts/headless-smoke.py
+python3 scripts/headless-admin-smoke.py
 ```
 
-The smoke test uses a disposable data directory and two local Python MCP
-servers. It needs the release binaries above. Set BIN_DIR to use a different build.
+The smoke tests use disposable data directories. One exercises two local
+stdio servers and changes permissions on a live session. The other runs
+a local OAuth provider and webhook receiver, including two notification
+intervals. Both use the release binaries above. Set `BIN_DIR` for a different build.

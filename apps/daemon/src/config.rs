@@ -1,27 +1,82 @@
 //! Optional declarative servers. Keep the CLI's own space file independent.
+use crate::control::ControlState;
 use anyhow::{ensure, Context, Result};
+use mcpmux_gateway::server::{GatewayPolicy, LivePolicy};
 use mcpmux_runtime::Runtime;
 use serde::Deserialize;
+use std::sync::Arc;
 use std::{collections::BTreeMap, path::Path};
-use uuid::Uuid;
+use zeroize::Zeroize;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Grant {
+    servers: Vec<String>,
+}
+
+fn expand(template: &str) -> Result<String> {
+    let mut output = String::new();
+    let mut rest = template;
+    while let Some((prefix, reference)) = rest.split_once("${") {
+        output.push_str(prefix);
+        let (name, suffix) = reference
+            .split_once('}')
+            .context("unfinished secret reference")?;
+        let value = zeroize::Zeroizing::new(if let Some(path) = name.strip_prefix("file:") {
+            ensure!(
+                Path::new(path).is_absolute(),
+                "secret file must be absolute"
+            );
+            std::fs::read_to_string(path).context("reading secret file")?
+        } else {
+            ensure!(
+                !name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
+                "invalid environment reference"
+            );
+            std::env::var(name).context("missing environment variable")?
+        });
+        let value = value.trim_end_matches(['\r', '\n']);
+        ensure!(!value.is_empty(), "empty secret");
+        output.push_str(value);
+        rest = suffix;
+    }
+    output.push_str(rest);
+    ensure!(
+        !output.contains("${input:") && !output.contains(['\n', '\r', '\0']),
+        "invalid secret value"
+    );
+    Ok(output)
+}
+
+#[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     #[serde(default)]
     pub registry: bool,
+    clients: Option<BTreeMap<String, Grant>>,
     servers: BTreeMap<String, Server>,
 }
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Deserialize, serde::Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Server {
     command: Option<String>,
     args: Option<Vec<String>>,
     url: Option<String>,
     alias: Option<String>,
+    #[serde(default)]
+    headers: BTreeMap<String, String>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
 }
 
+impl Drop for Server {
+    fn drop(&mut self) {
+        for v in self.headers.values_mut().chain(self.env.values_mut()) {
+            v.zeroize();
+        }
+    }
+}
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let raw = std::fs::read_to_string(path).context("reading gateway config")?;
@@ -29,9 +84,17 @@ impl Config {
     }
 
     fn parse(raw: &str) -> Result<Self> {
-        let cfg: Self = toml::from_str(raw)
+        let mut cfg: Self = toml::from_str(raw)
             .map_err(|e| anyhow::anyhow!("invalid gateway config: {}", e.message()))?;
-        for (id, s) in &cfg.servers {
+        for (id, s) in &mut cfg.servers {
+            ensure!(
+                (s.url.is_some() || s.headers.is_empty())
+                    && (s.command.is_some() || s.env.is_empty()),
+                "wrong transport settings for {id}"
+            );
+            for value in s.headers.values_mut().chain(s.env.values_mut()) {
+                *value = expand(value)?;
+            }
             ensure!(
                 id.starts_with(|c: char| c.is_ascii_lowercase())
                     && id
@@ -59,7 +122,7 @@ impl Config {
         Ok(cfg)
     }
 
-    pub async fn sync(&self, runtime: &Runtime) -> Result<Vec<(Uuid, String)>> {
+    pub async fn sync(&self, runtime: &Runtime) -> Result<GatewayPolicy> {
         let space = runtime
             .repositories
             .space
@@ -78,14 +141,106 @@ impl Config {
                 );
             }
         }
-        let content = serde_json::to_vec(&serde_json::json!({"mcpServers": self.servers}))?;
+        let mut doc = serde_json::json!({"mcpServers": self.servers});
+        let inputs = mcpmux_core::move_literal_values_to_inputs(&mut doc);
+        let content = serde_json::to_vec(&doc)?;
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, content)?;
         std::fs::rename(tmp, &path)?;
         mcpmux_core::application::UserSpaceSyncService::new(repo.clone())
             .sync_from_file(&space.to_string(), &path)
             .await?;
-        Ok(self.servers.keys().map(|id| (space, id.clone())).collect())
+        for item in inputs {
+            let installed = repo
+                .get_by_server_id(&space.to_string(), &item.server_id)
+                .await?
+                .context("missing managed server")?;
+            let mut values = installed.input_values;
+            values.extend(item.values);
+            repo.update_inputs(&installed.id, values).await?;
+        }
+        Ok(GatewayPolicy {
+            managed_ids: self.servers.keys().cloned().collect(),
+            limits: Default::default(),
+            endpoints: self.servers.keys().map(|id| (id.clone(), space)).collect(),
+            clients: self.clients.as_ref().map(|map| {
+                map.iter()
+                    .map(|(k, v)| (k.clone(), v.servers.clone()))
+                    .collect()
+            }),
+        })
+    }
+}
+
+pub async fn watch(
+    path: std::path::PathBuf,
+    mut current: Config,
+    policy: LivePolicy,
+    state: Arc<ControlState>,
+) {
+    let mut failed = false;
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let result: Result<()> = async {
+            let next = Config::load(&path)?;
+            if next == current {
+                return Ok(());
+            }
+            ensure!(
+                next.registry == current.registry,
+                "registry changes require a restart"
+            );
+            let updated = next.sync(&state.runtime).await?;
+            let previous = {
+                let mut guard = policy.write().expect("gateway policy");
+                let mut next_policy = updated.clone();
+                next_policy.limits = guard.limits.clone();
+                for (id, space) in &guard.endpoints {
+                    if !guard.managed_ids.contains(id) {
+                        next_policy.endpoints.entry(id.clone()).or_insert(*space);
+                    }
+                }
+                std::mem::replace(&mut *guard, next_policy)
+            };
+            for (id, space) in &previous.endpoints {
+                if next.servers.get(id) != current.servers.get(id) {
+                    state.pool_service.oauth_manager().cancel_flow(*space, id);
+                    if next.servers.get(id).and_then(|s| s.url.as_ref())
+                        != current.servers.get(id).and_then(|s| s.url.as_ref())
+                    {
+                        let _ = state.pool_service.disconnect_server(*space, id).await;
+                    } else {
+                        state.pool_service.remove_instance(*space, id);
+                    }
+                }
+            }
+            for (id, space) in updated.endpoints {
+                if next.servers.get(&id) != current.servers.get(&id) {
+                    if let Some(server) = state
+                        .runtime
+                        .repositories
+                        .installed_server
+                        .get_by_server_id(&space.to_string(), &id)
+                        .await?
+                    {
+                        if server.enabled {
+                            let _ = crate::control::handlers::enable_and_connect_server(
+                                &state, space, &server,
+                            )
+                            .await;
+                        }
+                    }
+                }
+            }
+            current = next;
+            tracing::info!("Applied gateway configuration");
+            Ok(())
+        }
+        .await;
+        if result.is_err() && !failed {
+            tracing::warn!("Configuration reload failed. Check TOML, secret references and restart-only settings.");
+        }
+        failed = result.is_err();
     }
 }
 
