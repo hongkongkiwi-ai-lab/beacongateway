@@ -227,3 +227,24 @@ The installed launchd job checks on boot and every six hours. Inspect
 empty `pause-updates` file there to pause automatic installation, then
 remove it to resume. The updater itself and launchd settings are maintained
 separately. The build cache is kept under `~/Library/Caches/McpMuxHeadless`.
+
+### Choosing an update source
+
+Before enabling the macOS updater, pin its source in the service directory.
+This file controls which code runs as your user. Keep it private. A missing
+or malformed file stops the check without falling back to another repository.
+
+```sh
+umask 077
+printf '%s\n' hongkongkiwi-ai-lab/mcpmux > "$HOME/Library/Application Support/McpMuxHeadless/update-repository"
+```
+
+Desktop builds embed their feed at compile time. Both startup and manual
+checks default to this fork's latest stable GitHub release. GitHub ignores
+the prerelease channel header. To use another feed or a different signing
+key, pass a Tauri merge configuration at build time, for example
+`pnpm -C apps/desktop exec tauri build --config /absolute/path/to/updates.json`.
+Set `plugins.updater.endpoints` to the complete list of trusted manifest URLs
+and `plugins.updater.pubkey` to the matching public key. A desktop release
+needs a published `latest.json` and signed artifacts. The headless updater
+does not use Tauri releases.

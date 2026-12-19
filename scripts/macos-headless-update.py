@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import subprocess
@@ -12,7 +13,6 @@ import time
 from http.client import HTTPConnection
 
 ROOT = Path(__file__).resolve().parent
-REMOTE = "https://github.com/hongkongkiwi-ai-lab/mcpmux.git"
 CURRENT = ROOT / "current"
 CACHE = Path.home() / "Library/Caches/McpMuxHeadless"
 RELEASES = ROOT / "releases"
@@ -109,13 +109,21 @@ def activate(release):
         raise
 
 
+def update_remote():
+    repo = (ROOT / "update-repository").read_text().strip()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*", repo):
+        raise ValueError("expected a GitHub owner/repository in update-repository")
+    return f"https://github.com/{repo}.git"
+
+
 def update():
     current = CURRENT.resolve(strict=True)
     if current.parent != RELEASES:
         raise RuntimeError("unexpected current release location")
     if (ROOT / "pause-updates").exists():
         return "paused"
-    target = run("git", "ls-remote", "--exit-code", REMOTE, "refs/heads/main").split()[
+    remote = update_remote()
+    target = run("git", "ls-remote", "--exit-code", remote, "refs/heads/main").split()[
         0
     ]
     if target == current.name:
@@ -124,7 +132,7 @@ def update():
     source = CACHE / "source"
     if not source.exists():
         run("git", "init", "-q", source)
-    run("git", "fetch", "--no-tags", REMOTE, "refs/heads/main", cwd=source, timeout=600)
+    run("git", "fetch", "--no-tags", remote, "refs/heads/main", cwd=source, timeout=600)
     if run("git", "rev-parse", "FETCH_HEAD", cwd=source) != target:
         raise RuntimeError("branch changed during fetch")
     run("git", "merge-base", "--is-ancestor", current.name, target, cwd=source)

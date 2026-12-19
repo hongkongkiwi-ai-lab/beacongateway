@@ -17,7 +17,7 @@ param(
 
 $keyPath = "$env:USERPROFILE\.tauri\mcpmux.key"
 $pubkeyPath = "$env:USERPROFILE\.tauri\mcpmux.key.pub"
-$repo = "mcpmux/mcp-mux"
+$repo = "hongkongkiwi-ai-lab/mcpmux"
 $tapRepo = "mcpmux/homebrew-mcpmux"
 
 # ── Show all secrets status ──────────────────────────────────
@@ -184,7 +184,7 @@ try {
         Write-Host "   .\setup-release.ps1 -ShowPubkey" -ForegroundColor White
         Write-Host ""
         Write-Host "2. Add the PRIVATE key to the 'release' environment secrets:" -ForegroundColor Gray
-        Write-Host "   - Go to: https://github.com/mcpmux/mcp-mux/settings/environments" -ForegroundColor White
+        Write-Host "   - Go to: https://github.com/$repo/settings/environments" -ForegroundColor White
         Write-Host "   - Add secret: TAURI_SIGNING_PRIVATE_KEY" -ForegroundColor White
         Write-Host "   - Value: contents of $keyPath" -ForegroundColor White
         Write-Host ""

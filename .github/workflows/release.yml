@@ -324,6 +324,7 @@ jobs:
     needs: [release-please, publish-release]
     if: >-
       always() &&
+      (github.repository_owner == 'mcpmux' || vars.PUBLISH_HOMEBREW == 'true') &&
       needs.publish-release.result == 'success'
     # Signing and publishing secrets live in the `release` environment,
     # which only runs from main.
@@ -357,7 +358,7 @@ jobs:
           fi
 
           # Clone the tap repo and update the cask
-          git clone https://x-access-token:${GH_TOKEN}@github.com/mcpmux/homebrew-tap.git tap
+          git clone https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git tap
 
           # Generate cask file
           CASK_FILE="tap/Casks/mcpmux.rb"
@@ -376,11 +377,11 @@ jobs:
             fi
             echo ''
             if [ "$HAS_X64" = true ]; then
-              echo '  url "https://github.com/mcpmux/mcp-mux/releases/download/v#{version}/McpMux_#{version}_#{arch}.dmg",'
+              echo '  url "https://github.com/${{ github.repository }}/releases/download/v#{version}/McpMux_#{version}_#{arch}.dmg",'
             else
-              echo '  url "https://github.com/mcpmux/mcp-mux/releases/download/v#{version}/McpMux_#{version}_aarch64.dmg",'
+              echo '  url "https://github.com/${{ github.repository }}/releases/download/v#{version}/McpMux_#{version}_aarch64.dmg",'
             fi
-            echo '      verified: "github.com/mcpmux/mcp-mux/"'
+            echo '      verified: "github.com/${{ github.repository }}/"'
             echo ''
             echo '  name "McpMux"'
             echo '  desc "Unified MCP gateway and manager for AI clients"'
@@ -391,7 +392,7 @@ jobs:
             fi
             echo ''
             echo '  livecheck do'
-            echo '    url "https://github.com/mcpmux/mcp-mux/releases/latest"'
+            echo '    url "https://github.com/${{ github.repository }}/releases/latest"'
             echo '    strategy :github_latest'
             echo '  end'
             echo ''
