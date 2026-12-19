@@ -44,6 +44,14 @@ pub struct Cli {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum Command {
+    /// Forward MCP stdio to one loopback server with a server-limited client key.
+    Bridge {
+        server: String,
+        #[arg(long)]
+        key_file: PathBuf,
+        #[arg(long, default_value_t = 45818)]
+        port: u16,
+    },
     /// Daemon lifecycle and status.
     Daemon {
         #[command(subcommand)]

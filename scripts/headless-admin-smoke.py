@@ -135,6 +135,51 @@ def wait_for(test, timeout=12):
     raise AssertionError("timed out")
 
 
+def bridge_check(signed_in):
+    client = api("clients.create", {"name": "bridge test", "client_type": "custom"})
+    api("manage.limits", {"id": client["id"], "servers": ["demo"]})
+    key = root / "bridge.key"
+    key.touch(mode=0o600)
+    key.write_text(client["api_key"])
+    cmd = [Path(os.getenv("BIN_DIR", "target/release")) / "mcpmux-cli", "bridge",
+           "demo", "--key-file", key, "--port", str(gateway_port)]
+    child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    timer = threading.Timer(20, child.kill)
+    timer.start()
+    def rpc(ident, method, params):
+        req = dict(jsonrpc="2.0", method=method, params=params)
+        if ident:
+            req["id"] = ident
+        print(json.dumps(req), file=child.stdin, flush=True)
+        if ident:
+            for line in child.stdout:
+                msg = json.loads(line)
+                if msg.get("id") == ident:
+                    return msg
+            raise RuntimeError("bridge disconnected")
+    try:
+        rpc(1, "initialize", dict(protocolVersion="2025-11-25",
+            capabilities={"elicitation":{"url":{}}}, clientInfo={"name":"bridge","version":"1"}))
+        rpc(None,"notifications/initialized",{})
+        listing = rpc(2, "tools/list", {})
+        tool, = listing["result"]["tools"]
+        if signed_in:
+            assert tool["name"] == "ping", tool
+        else:
+            assert tool["name"] == "mcpmux_sign_in", tool
+            reply = rpc(3, "tools/call", {"name":tool["name"],"arguments":{}})
+            assert reply["error"]["code"] == -32042, reply
+            assert reply["error"]["data"]["elicitations"][0]["url"] == hooks[0]["url"]
+            assert token not in str(reply) and client["api_key"] not in str(reply)
+            api("manage.limits", {"id":client["id"],"servers":[]})
+            assert not rpc(4,"tools/list",{})["result"]["tools"]
+    finally:
+        child.stdin.close()
+        child.wait(timeout=8)
+        timer.cancel()
+    assert child.returncode == 0
+
+
 def inbound():
     import hashlib, base64
 
@@ -251,6 +296,7 @@ with (
         wait_for(lambda: hooks, 35)
         assert hooks[0]["url"].startswith(admin + "/auth/demo?space=")
         assert token not in str(hooks)
+        bridge_check(False)
         time.sleep(16)
         assert len(hooks) == 1
         link = api("servers.authenticate", {"server_id": "demo"})["authorization_url"]
@@ -261,6 +307,7 @@ with (
             assert res.status == 200
         wait_for(lambda: any(r["status"] == "connected" for r in api("servers.list")))
         assert grants == ["authorization_code", "refresh_token"], grants
+        bridge_check(True)
         config.write_text("[servers]\n")
         wait_for(lambda: api("servers.list") == [])
         print(

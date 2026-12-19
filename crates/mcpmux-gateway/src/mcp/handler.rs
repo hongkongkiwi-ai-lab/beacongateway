@@ -229,6 +229,58 @@ impl McpMuxGatewayHandler {
         Ok((space_id, resolved.feature_set_ids))
     }
 
+    // The downstream key is still valid when the upstream needs consent.
+    // Only expose status on a matching, explicitly scoped individual route.
+    async fn sign_in(&self, client: &str) -> Option<(String, String)> {
+        let (space, id) = self.endpoint.as_ref()?;
+        if !self.scope(client)?.contains(id) {
+            return None;
+        }
+        let pool = &self.services.pool_services;
+        let callback = pool.oauth_manager.web_redirect.get()?;
+        let key = crate::ServerKey::new(*space, id);
+        let pending = pool
+            .server_manager
+            .get_status(&key)
+            .await
+            .is_some_and(|s| s.0 == crate::ConnectionStatus::AuthRequired)
+            || pool
+                .pool_service
+                .get_instance(*space, id)
+                .is_some_and(|i| i.state() == crate::InstanceState::OAuthPending);
+        if !pending {
+            return None;
+        }
+        let mut link = url::Url::parse(callback).ok()?;
+        link.path_segments_mut().ok()?.clear().push("auth").push(id);
+        link.query_pairs_mut()
+            .append_pair("space", &space.to_string());
+        Some((
+            format!("Sign in to {id} through McpMux, then refresh the tool list. Open {link}"),
+            link.to_string(),
+        ))
+    }
+
+    fn sign_in_response(
+        peer: &rmcp::Peer<RoleServer>,
+        (message, url): (String, String),
+    ) -> Result<CallToolResponse, McpError> {
+        if peer
+            .peer_info()
+            .and_then(|p| p.capabilities.elicitation.clone())
+            .is_some_and(|e| e.url.is_some())
+        {
+            return Err(McpError::new(
+                ErrorCode(-32042),
+                message.clone(),
+                Some(serde_json::json!({
+                    "elicitations":[{"mode":"url","message":message,"url":url,"elicitationId":uuid::Uuid::new_v4().to_string()}]
+                })),
+            ));
+        }
+        Ok(CallToolResult::error(vec![ContentBlock::text(message)]).into())
+    }
+
     fn cap_result(&self, result: CallToolResult) -> CallToolResult {
         if let Some(max) = self.portal.as_ref().and_then(|(_, p)| p.max_result_bytes) {
             if serde_json::to_vec(&result).map_or(true, |b| b.len() > max) {
@@ -844,6 +896,17 @@ impl ServerHandler for McpMuxGatewayHandler {
             .resolve_routing(session_id_owned.as_deref(), &oauth_ctx.client_id)
             .await?;
 
+        if let Some((message, _)) = self.sign_in(&oauth_ctx.client_id).await {
+            let schema = serde_json::json!({
+                "type": "object", "properties": {}, "additionalProperties": false
+            });
+            let action = Tool::new(
+                "mcpmux_sign_in",
+                message,
+                Arc::new(schema.as_object().expect("object literal").clone()),
+            );
+            return Ok(ListToolsResult::with_all_items(vec![action]));
+        }
         // Get tools via FeatureService — using the *resolved* space.
         let tools = self
             .services
@@ -943,6 +1006,9 @@ impl ServerHandler for McpMuxGatewayHandler {
             .resolve_routing(session_id, &oauth_ctx.client_id)
             .await?;
 
+        if let Some(login) = self.sign_in(&oauth_ctx.client_id).await {
+            return Self::sign_in_response(&context.peer, login);
+        }
         let mut params = params;
         if let Some(reply) = self
             .portal_call(
@@ -1000,7 +1066,13 @@ impl ServerHandler for McpMuxGatewayHandler {
                 &params.name,
                 serde_json::to_value(params.arguments.unwrap_or_default()).unwrap_or_default(),
             )
-            .await
+            .await;
+        if tool_result.is_err() {
+            if let Some(login) = self.sign_in(&oauth_ctx.client_id).await {
+                return Self::sign_in_response(&context.peer, login);
+            }
+        }
+        let tool_result = tool_result
             .map_err(|e| McpError::internal_error(format!("Tool call failed: {}", e), None))?;
 
         // Convert ToolCallResult to MCP CallToolResult without dropping

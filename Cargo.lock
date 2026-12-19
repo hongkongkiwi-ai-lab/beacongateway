@@ -2982,6 +2982,8 @@ dependencies = [
  "mcpmux-control",
  "mcpmux-gateway",
  "mcpmux-runtime",
+ "reqwest 0.13.2",
+ "rmcp",
  "serde",
  "serde_json",
  "tokio",

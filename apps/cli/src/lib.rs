@@ -1,6 +1,7 @@
 //! `mcpmux-cli` operator CLI implementation.
 
 pub mod args;
+mod bridge;
 pub mod client;
 
 use std::collections::HashMap;
@@ -20,9 +21,19 @@ use client::ControlClient;
 
 /// Run the CLI, returning the process exit code.
 pub async fn run(cli: Cli) -> Result<ExitCode> {
+    if let Command::Bridge {
+        server,
+        key_file,
+        port,
+    } = &cli.command
+    {
+        bridge::run(server, key_file, *port).await?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let mut client = ControlClient::connect(cli.data_dir.as_deref(), cli.socket.as_deref()).await?;
 
     match &cli.command {
+        Command::Bridge { .. } => unreachable!(),
         Command::Daemon {
             command: DaemonCommand::Status,
         } => {
