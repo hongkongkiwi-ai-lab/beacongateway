@@ -9,7 +9,7 @@ use anyhow::Result;
 use mcpmux_core::InstalledServer;
 use tracing::{info, warn};
 
-use crate::pool::{ConnectionContext, ConnectionResult, PoolService, ServerManager};
+use crate::pool::{ConnectionContext, ConnectionResult, PoolService, ServerKey, ServerManager};
 use crate::services::PrefixCacheService;
 
 use super::GatewayDependencies;
@@ -19,6 +19,7 @@ use super::GatewayDependencies;
 /// Keeps initialization logic separate from server logic (SRP).
 /// Uses dependency injection for clean, testable code.
 pub struct StartupOrchestrator {
+    deferred: dashmap::DashSet<ServerKey>,
     pool_service: Arc<PoolService>,
     server_manager: Arc<ServerManager>,
     dependencies: GatewayDependencies,
@@ -34,6 +35,7 @@ impl StartupOrchestrator {
         prefix_cache_service: Arc<PrefixCacheService>,
     ) -> Self {
         Self {
+            deferred: Default::default(),
             pool_service,
             server_manager,
             dependencies,
@@ -41,37 +43,53 @@ impl StartupOrchestrator {
         }
     }
 
-    /// Mark all features as unavailable on startup
-    ///
-    /// This ensures features don't appear available until servers reconnect.
-    /// Should be called BEFORE auto-connecting servers.
-    pub async fn mark_all_features_unavailable(&self) -> Result<()> {
-        info!("[Startup] Marking all features as unavailable (will be restored when servers connect)...");
-
-        // Get all installed servers
-        let installed_servers = self.dependencies.installed_server_repo.list().await?;
-
-        let mut count = 0;
-        for server in installed_servers {
-            if let Err(e) = self
-                .dependencies
-                .feature_repo
-                .mark_unavailable(&server.space_id, &server.server_id)
-                .await
+    /// Keep previously discovered features available for lazy servers. Cold
+    /// installs still need an initial connection to discover their schemas.
+    pub(crate) async fn prepare_catalog(&self, lazy: bool) -> Result<()> {
+        let repo = &self.dependencies.feature_repo;
+        for server in self.dependencies.installed_server_repo.list().await? {
+            if lazy
+                && server.enabled
+                && repo
+                    .list_for_server(&server.space_id, &server.server_id)
+                    .await?
+                    .iter()
+                    .any(|f| f.is_available)
             {
-                warn!(
-                    "[Startup] Failed to mark features unavailable for {}/{}: {}",
-                    server.space_id, server.server_id, e
-                );
+                self.deferred
+                    .insert(ServerKey::new(server.space_id.parse()?, server.server_id));
             } else {
-                count += 1;
+                repo.mark_unavailable(&server.space_id, &server.server_id)
+                    .await?;
             }
         }
+        Ok(())
+    }
 
-        info!(
-            "[Startup] Marked features unavailable for {} servers",
-            count
-        );
+    pub fn is_deferred(&self, key: &ServerKey) -> bool {
+        self.deferred.contains(key)
+    }
+
+    /// Called only after grants and endpoint restrictions have been checked.
+    /// PoolService serializes concurrent connections for the same key.
+    pub(crate) async fn wake(&self, space: uuid::Uuid, id: &str) -> Result<()> {
+        let key = ServerKey::new(space, id);
+        if !self.deferred.contains(&key) || self.pool_service.is_connected(space, id) {
+            return Ok(());
+        }
+        let server = self
+            .dependencies
+            .installed_server_repo
+            .get_by_server_id(&space.to_string(), id)
+            .await?
+            .filter(|s| s.enabled)
+            .ok_or_else(|| anyhow::anyhow!("Server is disabled or removed"))?;
+        if matches!(
+            self.connect_server(&server).await?,
+            ConnectOutcome::NeedsOAuth
+        ) {
+            anyhow::bail!("Server requires authentication");
+        }
         Ok(())
     }
 
@@ -135,7 +153,13 @@ impl StartupOrchestrator {
         // Filter to enabled servers only
         let enabled_servers: Vec<_> = installed_servers
             .into_iter()
-            .filter(|server| server.enabled)
+            .filter(|server| {
+                server.enabled
+                    && !server.space_id.parse().is_ok_and(|space| {
+                        self.deferred
+                            .contains(&ServerKey::new(space, &server.server_id))
+                    })
+            })
             .collect();
 
         info!(

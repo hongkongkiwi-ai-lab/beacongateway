@@ -407,7 +407,7 @@ async function render(ticket) {
       ];
       if (s.status === "auth_required")
         tools.unshift(button("Sign in", () => signInServer(p), "primary"));
-      row(s.name, path, tools, s.status);
+      row(s.name, path, tools, s.deferred ? "on demand" : s.status);
     }
   } else if (page === "Clients") {
     add(

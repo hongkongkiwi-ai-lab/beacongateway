@@ -252,6 +252,7 @@ async fn reject_foreign_requests(
 /// are injected through the constructor.
 #[derive(Default, Clone)]
 pub struct GatewayPolicy {
+    pub lazy_start: bool,
     pub managed_ids: std::collections::BTreeSet<String>,
     pub limits: std::collections::BTreeMap<String, Vec<String>>,
     pub endpoints: std::collections::BTreeMap<String, uuid::Uuid>,
@@ -322,6 +323,10 @@ impl GatewayServer {
     /// Get a reference to the gateway state
     pub fn state(&self) -> Arc<RwLock<GatewayState>> {
         self.state.clone()
+    }
+
+    pub fn startup_orchestrator(&self) -> Arc<StartupOrchestrator> {
+        self.services.startup_orchestrator.clone()
     }
 
     /// Get the pool service
@@ -699,22 +704,18 @@ impl GatewayServer {
         // MCPNotifier is started in build_router()
         info!("[Gateway] MCPNotifier started (listening to DomainEvents)");
 
+        // Establish the cached catalog before the first client can list or call.
+        let lazy = self.policy.read().expect("gateway policy").lazy_start;
+        self.services
+            .startup_orchestrator
+            .prepare_catalog(lazy)
+            .await?;
+
         // Auto-connect enabled servers in background (non-blocking for fast startup)
         // MCP clients will receive list_changed notifications when backends connect
         let self_arc = Arc::new(self);
         let self_for_autoconnect = self_arc.clone();
         tokio::spawn(async move {
-            // Step 0: Mark all features unavailable (will be restored when servers connect)
-            // This ensures features don't appear available until servers actually reconnect
-            if let Err(e) = self_for_autoconnect
-                .services
-                .startup_orchestrator
-                .mark_all_features_unavailable()
-                .await
-            {
-                warn!("[Gateway] Failed to mark features unavailable: {}", e);
-            }
-
             // Step 1: Resolve server prefixes BEFORE connecting (priority-based)
             if let Err(e) = self_for_autoconnect
                 .services

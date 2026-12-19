@@ -145,6 +145,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let gateway_state = server.state();
     // Capture the pool/feature/server-manager handles before `spawn` consumes
     // the server; the control socket drives the same live instances.
+    let startup = server.startup_orchestrator();
     let control_pool_service = server.pool_service();
     let shutdown_pool_service = control_pool_service.clone();
     let control_feature_service = server.feature_service();
@@ -225,6 +226,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         runtime: runtime.clone(),
         gateway_state: gateway_state.clone(),
         gateway_events,
+        startup,
         pool_service: control_pool_service,
         feature_service: control_feature_service,
         server_manager: control_server_manager,

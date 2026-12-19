@@ -387,12 +387,20 @@ impl McpMuxGatewayHandler {
     }
 
     /// Build InitializeResult with negotiated protocol version
-    fn build_initialize_result(&self, protocol_version: ProtocolVersion) -> InitializeResult {
+    fn build_initialize_result(
+        &self,
+        protocol_version: ProtocolVersion,
+        client: &str,
+    ) -> InitializeResult {
         let info = self.get_info();
         let mut result = InitializeResult::new(info.capabilities);
         result.protocol_version = protocol_version;
         result.server_info = info.server_info;
-        result.instructions = info.instructions;
+        // Scoped clients cannot see or invoke the management tools. Avoid
+        // advertising them repeatedly when an IDE opens several endpoints.
+        if self.scope(client).is_none() {
+            result.instructions = info.instructions;
+        }
         result
     }
 }
@@ -481,7 +489,7 @@ impl ServerHandler for McpMuxGatewayHandler {
             "Client initializing"
         );
 
-        Ok(self.build_initialize_result(negotiated_version))
+        Ok(self.build_initialize_result(negotiated_version, &oauth_ctx.client_id))
     }
 
     // Roots is deprecated by SEP-2577, but clients and servers still use it.
@@ -924,6 +932,7 @@ impl ServerHandler for McpMuxGatewayHandler {
             .pool_services
             .routing_service
             .call_tool_scoped(
+                Some(&self.services.startup_orchestrator),
                 scope.as_deref(),
                 space_id,
                 &feature_set_ids,
@@ -1089,6 +1098,11 @@ impl ServerHandler for McpMuxGatewayHandler {
             }
         };
 
+        self.services
+            .startup_orchestrator
+            .wake(space_id, &server_id)
+            .await
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         let result_value = self
             .services
             .pool_services
@@ -1206,6 +1220,11 @@ impl ServerHandler for McpMuxGatewayHandler {
             }
         };
 
+        self.services
+            .startup_orchestrator
+            .wake(space_id, &server_id)
+            .await
+            .map_err(|e| McpError::internal_error(e.to_string(), None))?;
         let contents_values = self
             .services
             .pool_services
@@ -1266,7 +1285,7 @@ impl ServerHandler for McpMuxGatewayHandler {
             );
 
             // Build response using shared logic
-            let result = self.build_initialize_result(negotiated_version);
+            let result = self.build_initialize_result(negotiated_version, &oauth_ctx.client_id);
 
             match serde_json::to_value(result) {
                 Ok(json) => return Ok(CustomResult::new(json)),

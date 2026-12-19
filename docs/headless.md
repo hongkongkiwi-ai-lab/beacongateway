@@ -171,6 +171,35 @@ New profiles may include every tool automatically. For manual grants, run
 `mcpmux-cli feature-sets list` and then
 `mcpmux-cli feature-sets include <set-id> --server linear` after discovery.
 
+## On-demand startup and client context
+
+Set `lazy_start = true` at the top of the TOML file, before any tables,
+and restart the daemon. The default is false. On first enable, or when no
+available features are cached, the gateway connects to discover schemas.
+On subsequent starts it serves cached discovery and shows **on demand**
+in the console. Listing tools, prompts or resources does not launch those
+servers. The first authorized tool call, prompt retrieval or resource read
+connects the selected server. Concurrent calls share the pool connection.
+Connections stay open for reuse. OAuth refresh runs independently at startup.
+Restart a server from the console to refresh an outdated catalog immediately.
+
+Lazy startup saves processes and network connections. A client that lists
+tools still receives schemas for every tool its grants and URL allow.
+
+- In T3 Code, register each service once at `/servers/<id>/mcp`. Enable the
+  common ones globally and use project overrides for the others. Keep
+  repository-bound stdio servers in the client when they depend on its
+  current working directory.
+- For a client with a single gateway registration, use `/mcp` with a
+  separate, restricted client key and a small feature set. A server URL
+  alone does not restrict the key. Use separate credentials when projects
+  must have different access. Avoid registering the same tools through
+  both routes in a single session.
+- Server-specific routes and clients with a server allowlist omit the
+  management tool schemas and instructions. Unrestricted aggregate
+  clients can use the optional management tools. Their catalog search
+  can see beyond the current feature set.
+
 ## CLI OAuth without the console
 
 From your workstation, connect to the Linux host with both loopback forwards.

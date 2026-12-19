@@ -95,6 +95,7 @@ pub struct ControlState {
     /// here so connected MCP sessions see `list_changed`; the event bridge
     /// then forwards each event once to `events.subscribe` listeners.
     pub gateway_events: EventSender,
+    pub startup: Arc<mcpmux_gateway::server::StartupOrchestrator>,
     pub pool_service: Arc<PoolService>,
     pub feature_service: Arc<FeatureService>,
     pub server_manager: Arc<ServerManager>,
@@ -1062,10 +1063,12 @@ async fn servers_list(
 
     let mut out = Vec::with_capacity(rows.len());
     for server in rows {
+        let mut deferred = false;
         let status = match Uuid::parse_str(&server.space_id) {
             Ok(space) => {
                 let key = ServerKey::new(space, server.server_id.clone());
                 let status = state.server_manager.get_status(&key).await;
+                deferred = server.enabled && status.is_none() && state.startup.is_deferred(&key);
                 // A failed refresh during a tool call updates the pool before
                 // the manager. Keep an active browser flow distinguishable.
                 if status
@@ -1096,6 +1099,7 @@ async fn servers_list(
             "enabled": server.enabled,
             "oauth_connected": server.oauth_connected,
             "status": status,
+            "deferred": deferred,
             "message": message,
         }));
     }

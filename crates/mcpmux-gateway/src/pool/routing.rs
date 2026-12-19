@@ -220,12 +220,13 @@ impl RoutingService {
         tool_name: &str,
         arguments: Value,
     ) -> Result<ToolCallResult> {
-        self.call_tool_scoped(None, space_id, feature_set_ids, tool_name, arguments)
+        self.call_tool_scoped(None, None, space_id, feature_set_ids, tool_name, arguments)
             .await
     }
 
     pub(crate) async fn call_tool_scoped(
         &self,
+        startup: Option<&crate::server::StartupOrchestrator>,
         endpoint: Option<&[String]>,
         space_id: Uuid,
         feature_set_ids: &[String],
@@ -305,6 +306,10 @@ impl RoutingService {
             })),
         )
         .await;
+
+        if let Some(startup) = startup {
+            startup.wake(space_id, &server_id).await?;
+        }
 
         // Define the call operation
         // Function to execute the call on the instance

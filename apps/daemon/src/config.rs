@@ -53,6 +53,8 @@ fn expand(template: &str) -> Result<String> {
 pub struct Config {
     #[serde(default)]
     pub registry: bool,
+    #[serde(default)]
+    lazy_start: bool,
     clients: Option<BTreeMap<String, Grant>>,
     servers: BTreeMap<String, Server>,
 }
@@ -176,6 +178,7 @@ impl Config {
             repo.update_inputs(&installed.id, values).await?;
         }
         Ok(GatewayPolicy {
+            lazy_start: self.lazy_start,
             managed_ids: self.servers.keys().cloned().collect(),
             limits: Default::default(),
             endpoints: self.servers.keys().map(|id| (id.clone(), space)).collect(),
@@ -203,8 +206,8 @@ pub async fn watch(
                 return Ok(());
             }
             ensure!(
-                next.registry == current.registry,
-                "registry changes require a restart"
+                next.registry == current.registry && next.lazy_start == current.lazy_start,
+                "registry and lazy_start changes require a restart"
             );
             let updated = next.sync(&state.runtime).await?;
             let previous = {

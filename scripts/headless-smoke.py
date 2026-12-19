@@ -12,6 +12,8 @@ from urllib.request import Request, urlopen
 
 
 def serve(name):
+    with Path(os.environ["START_LOG"]).open("a") as log:
+        print(name, file=log)
     assert os.environ["FROM_FILE"] == "test-file-secret"
     assert os.environ["FROM_ENV"] == "prefix-test-env-secret"
     for line in sys.stdin:
@@ -77,6 +79,7 @@ def check():
         assert request(path, "initialize", init)[1] == 401
         sid, reply = request(path, "initialize", init, key)
         assert sid, reply
+        assert not reply["result"].get("instructions")
         sessions[name] = sid
         request(path, "notifications/initialized", {}, key, sid)
         for _ in range(150):
@@ -120,6 +123,7 @@ def check():
         _, response = request("/mcp", "tools/list", {}, token, sid)
         assert len(response["result"]["tools"]) == count, response
     print("Scoped listing, invocation, session isolation and live client limits passed")
+    return key, init
 
 
 if __name__ == "__main__":
@@ -140,13 +144,43 @@ if __name__ == "__main__":
             f'[servers.{n}]\ncommand={json.dumps(sys.executable)}\nargs={json.dumps([str(Path(__file__).resolve()), n])}\n'
             f'env={{ FROM_FILE="${{file:{secret}}}", FROM_ENV="prefix-${{SMOKE_INPUT}}" }}\n'
             for n in ("alpha", "beta")))
-        proc = subprocess.Popen([bin_dir / "mcpmuxd", "--config", config, "--data-dir", data,
-                                 "--key-provider", "file", "--port", str(port)])
+        starts = Path(data) / "starts"
+        os.environ["START_LOG"] = str(starts)
+        config.write_text("lazy_start=true\n" + config.read_text())
+        command = [bin_dir / "mcpmuxd", "--config", config, "--data-dir", data,
+                                 "--key-provider", "file", "--port", str(port)]
+        proc = subprocess.Popen(command)
         try:
             time.sleep(1)
-            check()
+            key, init = check()
             managed = (Path(data) / "managed-servers.json").read_text()
             assert "test-file-secret" not in managed and "test-env-secret" not in managed
+        finally:
+            proc.terminate()
+            proc.wait(timeout=15)
+
+        starts.write_text("")
+        proc = subprocess.Popen(command)
+        try:
+            time.sleep(1)
+            path = "/mcp"
+            sid, response = request(path, "initialize", init, key)
+            assert sid, response
+            assert not response["result"].get("instructions")
+            assert all(s["deferred"] for s in cli("servers", "list"))
+            request(path, "notifications/initialized", {}, key, sid)
+            def rpc(method, params):
+                return request(path, method, params, key, sid)[1]
+            tool, = rpc("tools/list", {})["result"]["tools"]
+            assert rpc("prompts/list", {})["result"]["prompts"]
+            assert rpc("resources/list", {})["result"]["resources"]
+            assert "error" in rpc("resources/read", {"uri": "demo://beta"})
+            assert not starts.read_text()
+            for _ in range(2):
+                result = rpc("tools/call", {"name": tool["name"], "arguments": {}})
+                assert result["result"]["content"][0]["text"] == "alpha", result
+            assert starts.read_text().splitlines() == ["alpha"]
+            print("Warm restart, cached discovery, denied access and single lazy launch passed")
         finally:
             proc.terminate()
             proc.wait(timeout=15)
