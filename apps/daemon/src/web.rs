@@ -78,6 +78,11 @@ pub async fn start(
         }
     });
     let mut origin = None;
+    ensure!(
+        env::var("MCPMUX_WEB_CALLBACK").as_deref() != Ok("1")
+            || env::var_os("MCPMUX_ADMIN_TOKEN_FILE").is_some(),
+        "MCPMUX_WEB_CALLBACK requires MCPMUX_ADMIN_TOKEN_FILE"
+    );
     if let Some(path) = env::var_os("MCPMUX_ADMIN_TOKEN_FILE") {
         let raw =
             Zeroizing::new(std::fs::read_to_string(path).context("reading administrator token")?);
@@ -125,6 +130,16 @@ pub async fn start(
             origin: base,
         });
         refresh_routes(&admin).await?;
+        // CLI and control-socket mutations also happen with the console closed.
+        let routes = admin.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                if refresh_routes(&routes).await.is_err() {
+                    tracing::warn!("Unable to refresh installed server routes");
+                }
+            }
+        });
         control.gateway_state.write().await.web_consent = true;
         let app = Router::new()
             .route("/", get(index))
@@ -196,6 +211,7 @@ async fn callback(
 
 // Web-managed installs in the default space also get individual routes.
 async fn refresh_routes(admin: &Admin) -> Result<()> {
+    let _guard = admin.lock.lock().await;
     let repos = &admin.control.runtime.repositories;
     let space = repos
         .space
@@ -212,7 +228,7 @@ async fn refresh_routes(admin: &Admin) -> Result<()> {
     policy.endpoints.retain(|id, _| managed.contains(id));
     for row in rows {
         let id = row.server_id;
-        if !id.is_empty()
+        if !matches!(id.as_str(), "" | "." | "..")
             && id
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))

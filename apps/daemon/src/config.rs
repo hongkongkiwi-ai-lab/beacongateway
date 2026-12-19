@@ -133,12 +133,28 @@ impl Config {
         let path = runtime.data_dir.join("managed-servers.json");
         let repo = &runtime.repositories.installed_server;
         let managed = repo.list_by_source_file(&path).await?;
-        for id in self.servers.keys() {
+        // Keep existing installations tied to their space across a default
+        // space change. Otherwise the next reload can silently move secrets.
+        let space = match managed.first() {
+            Some(row) => row.space_id.parse()?,
+            None => space,
+        };
+        for (id, next) in &self.servers {
             if let Some(row) = repo.get_by_server_id(&space.to_string(), id).await? {
                 ensure!(
                     managed.iter().any(|m| m.id == row.id),
                     "{id} already installed outside TOML"
                 );
+                if let Some(definition) = row.get_definition() {
+                    let old_url = match definition.transport {
+                        mcpmux_core::TransportConfig::Http { url, .. } => Some(url),
+                        _ => None,
+                    };
+                    ensure!(
+                        next.url == old_url,
+                        "use a new server ID when changing the destination of {id}"
+                    );
+                }
             }
         }
         let mut doc = serde_json::json!({"mcpServers": self.servers});
@@ -238,7 +254,7 @@ pub async fn watch(
         }
         .await;
         if result.is_err() && !failed {
-            tracing::warn!("Configuration reload failed. Check TOML, secret references and restart-only settings.");
+            tracing::warn!("Configuration reload failed. Check TOML, secret references and restart-only settings. Use a new ID when changing a server URL.");
         }
         failed = result.is_err();
     }

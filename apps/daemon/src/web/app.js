@@ -148,7 +148,27 @@ function form(title, fields, submit, initial = {}, hint = "") {
   modal(title, el("p", hint), f);
 }
 async function run(method, p = {}, show = false) {
-  const result = await api(method, p);
+  let result;
+  try {
+    result = await api(method, p);
+  } catch (error) {
+    if (method === "servers.create") {
+      // A handshake can fail after the definition has already been saved.
+      await refresh();
+      if (
+        (await api("servers.list", { space_id: p.space_id })).some(
+          (row) => row.server_id === p.server_id && !row.enabled,
+        )
+      ) {
+        dialog.close();
+        report(
+          new Error("Server saved but connection failed. " + error.message),
+        );
+        return;
+      }
+    }
+    throw error;
+  }
   if (show || result?.api_key)
     view(
       result?.api_key ? "Save this key now" : "Result",
@@ -410,7 +430,7 @@ async function render(ticket) {
           " · Configured " +
           (configured.join(", ") || "none") +
           " · Limit " +
-          (limit?.join(", ") ?? "inherited"),
+          (limit ? limit.join(", ") || "none" : "inherited"),
         [
           button("Keys", async () => {
             const list = el("div");

@@ -2006,6 +2006,11 @@ async fn servers_remove(
     let space = resolve_space(state, p.space_id.as_deref()).await?;
     let installed = find_installed(state, space, &p.server_id).await?;
 
+    if installed.source_file_path() == Some(&state.runtime.data_dir.join("managed-servers.json")) {
+        return Err(ApiError::conflict(
+            "remove this managed server from the gateway TOML",
+        ));
+    }
     state.pool_service.remove_instance(space, &p.server_id);
     state
         .pool_service

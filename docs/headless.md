@@ -202,3 +202,28 @@ The smoke tests use disposable data directories. One exercises two local
 stdio servers and changes permissions on a live session. The other runs
 a local OAuth provider and webhook receiver, including two notification
 intervals. Both use the release binaries above. Set `BIN_DIR` for a different build.
+
+## macOS service and background updates
+
+See [macOS boot setup](manual/macos-daemon.md) for a basic daemon.
+The optional fork updater runs as the same unprivileged account from
+`~/Library/Application Support/McpMuxHeadless/update.py`. It requires
+Python 3.10+, Git, Cargo, the macOS build tools and a release layout with
+`current` pointing at `releases/<full commit SHA>`. It expects the console
+on the default port and a private `admin.token` file in that directory.
+It never needs administrator privileges.
+
+The updater follows fast-forward changes to `hongkongkiwi-ai-lab/mcpmux`
+on `main`. Enable it only if you trust write access to that branch.
+A change triggers a local build with the committed lockfile and two
+isolated smoke tests. The updater switches both binaries, asks the daemon
+to exit and checks the replacement through the control socket and console.
+An update briefly interrupts active sessions. Failed activation restores
+the previous binary link. This cannot undo a database migration. Keep
+independent backups of the state directory.
+
+The installed launchd job checks on boot and every six hours. Inspect
+`update.log` in the service directory for the latest result. Create an
+empty `pause-updates` file there to pause automatic installation, then
+remove it to resume. The updater itself and launchd settings are maintained
+separately. The build cache is kept under `build`.
