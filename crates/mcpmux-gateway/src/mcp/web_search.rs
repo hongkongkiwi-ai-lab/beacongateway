@@ -10,7 +10,7 @@ use std::{
 };
 use uuid::Uuid;
 
-const SOURCES: [&str; 5] = ["parallel", "brave", "exa", "kagi", "tavily"];
+pub(super) const SOURCES: [&str; 5] = ["parallel", "brave", "exa", "kagi", "tavily"];
 const TTL: Duration = Duration::from_secs(300);
 #[derive(Default)]
 pub(super) struct Cache(Mutex<VecDeque<(Instant, String, Vec<Value>)>>);
@@ -69,6 +69,12 @@ fn request(source: &str, q: &str) -> (&'static str, &'static str, Value) {
     )
 }
 fn hits(raw: &Value, source: &str) -> Vec<Value> {
+    // OmniSearch Code Mode wraps the return value. Parallel responds directly.
+    let raw = match raw.get("ok").and_then(Value::as_bool) {
+        Some(false) => return Vec::new(),
+        Some(true) => &raw["value"],
+        None => raw,
+    };
     let Some(rows) = raw
         .pointer("/web/results")
         .or_else(|| raw.get("results"))
@@ -245,6 +251,8 @@ mod tests {
         );
         let raw = json!({"web":{"results":[{"url":"https://example.com","description":"ok"},{"url":"file:///invalid"}]}});
         assert_eq!(hits(&raw, "brave").len(), 1);
+        assert_eq!(hits(&json!({"ok":true,"value":raw}), "brave").len(), 1);
+        assert!(hits(&json!({"ok":false,"value":raw}), "brave").is_empty());
         assert_eq!(available(true, false), ["parallel"]);
     }
     #[test]

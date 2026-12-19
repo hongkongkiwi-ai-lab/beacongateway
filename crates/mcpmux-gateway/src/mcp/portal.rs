@@ -30,6 +30,8 @@ pub struct Portal {
     #[serde(default)]
     pub web_search: bool,
     #[serde(default)]
+    pub search_sources: Option<Vec<String>>,
+    #[serde(default)]
     pub max_result_bytes: Option<usize>,
 }
 const QUERY: &str = "query_tools";
@@ -80,10 +82,23 @@ impl Portal {
             parallel |= id == "parallel-search" && name == "parallel-search_web_search";
             omni |= id == "omnisearch" && name == "omnisearch_execute";
         }
-        super::web_search::available(parallel, omni)
+        let mut providers = super::web_search::available(parallel, omni);
+        if let Some(selected) = &self.search_sources {
+            providers.retain(|provider| selected.iter().any(|s| s == provider));
+        }
+        providers
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        if let Some(selected) = &self.search_sources {
+            anyhow::ensure!(
+                !selected.is_empty()
+                    && selected
+                        .iter()
+                        .all(|s| super::web_search::SOURCES.contains(&s.as_str())),
+                "Unknown or empty search source selection"
+            );
+        }
         anyhow::ensure!(
             !self.servers.is_empty() && self.servers.iter().all(|s| !s.is_empty() && s != "*"),
             "select specific servers"

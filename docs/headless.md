@@ -313,7 +313,8 @@ execute tool out of a search-only portal. Public searches run automatically.
 The default is Parallel when available, followed in preference by Brave.
 Select multiple providers explicitly with an argument such as
 `{"query":"Rust releases","sources":["parallel","brave","exa","kagi","tavily"]}`.
-Provider availability depends on upstream accounts. Each selected provider
+Restrict providers with the optional portal field `search_sources`, an array
+of provider names. Provider availability depends on upstream accounts. Each selected provider
 receives the query and may charge for it. Keep private data out of searches.
 
 The gateway merges up to ten links, skips duplicate URLs, and reports the
