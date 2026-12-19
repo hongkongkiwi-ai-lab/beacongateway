@@ -251,6 +251,7 @@ async fn reject_foreign_requests(
 /// Follows Dependency Injection pattern - all external dependencies
 /// are injected through the constructor.
 pub struct GatewayServer {
+    endpoints: Vec<(uuid::Uuid, String)>,
     config: GatewayConfig,
     state: Arc<RwLock<GatewayState>>,
     services: ServiceContainer,
@@ -293,10 +294,18 @@ impl GatewayServer {
         info!("[Gateway] Services initialized successfully");
 
         Self {
+            endpoints: Vec::new(),
             config,
             state,
             services,
         }
+    }
+
+    /// Each configured path gets a separate session manager. A session ID
+    /// from the aggregate endpoint cannot be replayed on a scoped endpoint.
+    pub fn with_endpoints(mut self, endpoints: Vec<(uuid::Uuid, String)>) -> Self {
+        self.endpoints = endpoints;
+        self
     }
 
     /// Get a reference to the gateway state
@@ -452,19 +461,27 @@ impl GatewayServer {
         http_cfg.sse_keep_alive = Some(std::time::Duration::from_secs(30));
         http_cfg.sse_retry = Some(std::time::Duration::from_secs(3));
         http_cfg.cancellation_token = CancellationToken::new();
-        let mcp_service = StreamableHttpService::new(
-            move || {
-                debug!("[Gateway] Creating handler instance for MCP session");
-                Ok(handler.clone())
-            },
-            LocalSessionManager::default().into(),
-            http_cfg,
-        );
+        let service = |handler: McpMuxGatewayHandler| {
+            StreamableHttpService::new(
+                move || {
+                    debug!("[Gateway] Creating handler instance for MCP session");
+                    Ok(handler.clone())
+                },
+                LocalSessionManager::default().into(),
+                http_cfg.clone(),
+            )
+        };
 
         // Wrap MCP service with OAuth middleware. server/discover is answered
         // inside it, so unauthenticated requests still get the 401 first.
-        let mcp_routes = Router::new()
-            .nest_service("/mcp", mcp_service)
+        let mut routes = Router::new();
+        for (space, id) in &self.endpoints {
+            let mut scoped = handler.clone();
+            scoped.endpoint = Some((*space, id.clone()));
+            routes = routes.nest_service(&format!("/servers/{id}/mcp"), service(scoped));
+        }
+        let mcp_routes = routes
+            .nest_service("/mcp", service(handler))
             .layer(middleware::from_fn(reject_server_discover))
             .layer(middleware::from_fn_with_state(
                 Arc::new(self.services.clone()),

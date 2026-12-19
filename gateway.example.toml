@@ -1,0 +1,10 @@
+# Leave the remote server catalog off. Add your own servers below.
+registry = false
+
+[servers]
+# [servers.linear]
+# url = "https://mcp.linear.app/mcp"
+
+# [servers.local]
+# command = "/usr/local/bin/my-mcp-server"
+# args = ["--stdio"]

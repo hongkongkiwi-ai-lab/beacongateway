@@ -1,3 +1,11 @@
+# McpMux headless
+
+[**Run the Rust gateway with Docker Compose or Cargo**](docs/headless.md) · [Example TOML](gateway.example.toml)
+
+This fork adds per-server HTTP endpoints, declarative server configuration and an optional registry to the upstream daemon. The desktop app is unchanged. The badges and downloads below refer to upstream.
+
+---
+
 # McpMux
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)

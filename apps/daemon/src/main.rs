@@ -20,6 +20,7 @@ use tracing::{info, warn};
 use tracing_appender::non_blocking::WorkerGuard;
 
 mod args;
+mod config;
 mod control;
 mod service;
 use args::{Args, Command, KeyProviderArg, ServiceCommand};
@@ -71,17 +72,24 @@ async fn run(args: Args) -> anyhow::Result<()> {
         mcpmux_core::branding::DISPLAY_NAME,
     );
 
+    let config = args
+        .config
+        .as_deref()
+        .map(config::Config::load)
+        .transpose()?;
     let mut runtime_builder = RuntimeBuilder::new()
         .with_data_dir(
             args.data_dir
                 .clone()
                 .unwrap_or_else(mcpmux_runtime::default_data_dir),
         )
-        .with_registry_url(
+        .with_registry_url(if config.as_ref().is_some_and(|c| !c.registry) {
+            String::new()
+        } else {
             args.registry_url
                 .clone()
-                .unwrap_or_else(|| mcpmux_runtime::DEFAULT_REGISTRY_URL.to_string()),
-        )
+                .unwrap_or_else(|| mcpmux_runtime::DEFAULT_REGISTRY_URL.to_string())
+        })
         .with_key_provider_policy(map_key_policy(args.key_provider));
     if let Some(log_dir) = args.log_dir.clone() {
         runtime_builder = runtime_builder.with_log_dir(log_dir);
@@ -114,7 +122,14 @@ async fn run(args: Args) -> anyhow::Result<()> {
         enable_cors: true,
     };
 
-    let server = runtime.build_gateway_server(gw_config.clone()).await?;
+    let endpoints = match config {
+        Some(cfg) => cfg.sync(&runtime).await?,
+        None => Vec::new(),
+    };
+    let server = runtime
+        .build_gateway_server(gw_config.clone())
+        .await?
+        .with_endpoints(endpoints);
     let gateway_state = server.state();
     // Capture the pool/feature/server-manager handles before `spawn` consumes
     // the server; the control socket drives the same live instances.

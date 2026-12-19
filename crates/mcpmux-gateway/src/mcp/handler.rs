@@ -27,6 +27,7 @@ use mcpmux_core::FeatureType;
 /// - Server management via ServerManager
 #[derive(Clone)]
 pub struct McpMuxGatewayHandler {
+    pub(crate) endpoint: Option<(uuid::Uuid, String)>,
     pub services: Arc<ServiceContainer>,
     pub notification_bridge: Arc<MCPNotifier>,
 }
@@ -34,6 +35,7 @@ pub struct McpMuxGatewayHandler {
 impl McpMuxGatewayHandler {
     pub fn new(services: Arc<ServiceContainer>, notification_bridge: Arc<MCPNotifier>) -> Self {
         Self {
+            endpoint: None,
             services,
             notification_bridge,
         }
@@ -204,7 +206,21 @@ impl McpMuxGatewayHandler {
         let space_id = resolved.space_id.ok_or_else(|| {
             McpError::internal_error("No space resolved (no default space configured)", None)
         })?;
+        if self
+            .endpoint
+            .as_ref()
+            .is_some_and(|(space, _)| *space != space_id)
+        {
+            return Err(McpError::invalid_params(
+                "Endpoint outside resolved space",
+                None,
+            ));
+        }
         Ok((space_id, resolved.feature_set_ids))
+    }
+
+    fn accepts(&self, server: &str) -> bool {
+        self.endpoint.as_ref().is_none_or(|(_, id)| id == server)
     }
 
     // Roots is deprecated by SEP-2577, but clients and servers still use it.
@@ -773,6 +789,7 @@ impl ServerHandler for McpMuxGatewayHandler {
         // Convert to MCP Tool types with qualified names (prefix.tool_name)
         let mut mcp_tools: Vec<Tool> = tools
             .iter()
+            .filter(|f| self.accepts(&f.server_id))
             .filter_map(|f| {
                 f.raw_json.as_ref().and_then(|json| {
                     let mut tool: Tool = serde_json::from_value(json.clone()).ok()?;
@@ -787,12 +804,14 @@ impl ServerHandler for McpMuxGatewayHandler {
         // tools. The set is empty when that built-in server is disabled for the
         // Space, and any individual tools the Space has turned off are filtered
         // out — all configured per Space via the Built-in Servers tab.
-        mcp_tools.extend(
-            self.services
-                .meta_tool_registry
-                .list_as_tools_for_space(&space_id)
-                .await,
-        );
+        if self.endpoint.is_none() {
+            mcp_tools.extend(
+                self.services
+                    .meta_tool_registry
+                    .list_as_tools_for_space(&space_id)
+                    .await,
+            );
+        }
 
         // Log tool names at DEBUG level for visibility
         let tool_names: Vec<String> = mcp_tools.iter().map(|t| t.name.to_string()).collect();
@@ -845,7 +864,8 @@ impl ServerHandler for McpMuxGatewayHandler {
         // server (or this specific tool) is disabled for the Space we fall
         // through to the feature-set path, where the tool misses and surfaces a
         // normal "not found" error.
-        if crate::services::is_meta_tool(&params.name)
+        if self.endpoint.is_none()
+            && crate::services::is_meta_tool(&params.name)
             && self.services.meta_tool_registry.contains(&params.name)
             && self
                 .services
@@ -876,7 +896,8 @@ impl ServerHandler for McpMuxGatewayHandler {
             .services
             .pool_services
             .routing_service
-            .call_tool(
+            .call_tool_scoped(
+                self.endpoint.as_ref().map(|(_, id)| id.as_str()),
                 space_id,
                 &feature_set_ids,
                 &params.name,
@@ -968,6 +989,7 @@ impl ServerHandler for McpMuxGatewayHandler {
         // Convert to MCP Prompt types with qualified names (prefix.prompt_name)
         let mcp_prompts: Vec<Prompt> = prompts
             .iter()
+            .filter(|f| self.accepts(&f.server_id))
             .filter_map(|f| {
                 f.raw_json.as_ref().and_then(|json| {
                     let mut prompt: Prompt = serde_json::from_value(json.clone()).ok()?;
@@ -1024,6 +1046,8 @@ impl ServerHandler for McpMuxGatewayHandler {
                 McpError::internal_error(format!("Failed to verify authorization: {}", e), None)
             })?;
 
+        let mut authorized_prompts = authorized_prompts;
+        authorized_prompts.retain(|f| self.accepts(&f.server_id));
         let matched = match_feature(&authorized_prompts, FeatureType::Prompt, &params.name)
             .map_err(|e| McpError::invalid_params(e.to_string(), None))?;
         let (server_id, prompt_name) = match matched {
@@ -1083,6 +1107,7 @@ impl ServerHandler for McpMuxGatewayHandler {
 
         let mcp_resources: Vec<Resource> = resources
             .iter()
+            .filter(|f| self.accepts(&f.server_id))
             .filter_map(|f| {
                 f.raw_json
                     .as_ref()
@@ -1135,6 +1160,8 @@ impl ServerHandler for McpMuxGatewayHandler {
                 McpError::internal_error(format!("Failed to verify authorization: {}", e), None)
             })?;
 
+        let mut authorized_resources = authorized_resources;
+        authorized_resources.retain(|f| self.accepts(&f.server_id));
         let matched = match_feature(&authorized_resources, FeatureType::Resource, &params.uri)
             .map_err(|e| McpError::invalid_params(e.to_string(), None))?;
         let server_id = match matched {
