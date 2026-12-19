@@ -828,6 +828,17 @@ impl OutboundOAuthManager {
         rx
     }
 
+    /// Resolve the target only while this exact browser attempt is pending.
+    pub fn pending_target(&self, state: &str) -> Option<(Uuid, String)> {
+        let flow = self.pending_by_state.get(state)?;
+        let target = (flow.space_id, flow.server_id.clone());
+        drop(flow);
+        self.active_by_server
+            .get(&target)
+            .filter(|active| active.value() == state)
+            .map(|_| target.clone())
+    }
+
     /// Handle an OAuth callback received via deep link (legacy/fallback)
     ///
     /// This is called by the desktop app when it receives a deep link.

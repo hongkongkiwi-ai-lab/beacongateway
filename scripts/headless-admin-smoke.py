@@ -180,6 +180,76 @@ def bridge_check(signed_in):
     assert child.returncode == 0
 
 
+def helper_account_checks(space):
+    # Model a Google helper that keeps OAuth state outside the gateway database.
+    helper = root / "gmail-google-mcp"
+    helper.write_text("""#!/usr/bin/env python3
+import json, os, pathlib, sys
+home = pathlib.Path(os.environ["HOME"])
+assert os.environ["GOOGLE_MCP_CLIENT_SECRET"] == "fake-registration"
+assert os.environ["GOOGLE_MCP_CLIENT_ID"] == "fake-id"
+assert os.environ.get("OTHER_KEY") != "private-original"
+assert pathlib.Path(os.environ["MCP_REMOTE_CONFIG_DIR"]) == home / ".mcp-auth"
+(home / "isolated").touch(exist_ok=False)
+for line in sys.stdin:
+    req = json.loads(line)
+    if "id" not in req:
+        continue
+    result = {"initialize": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+        "serverInfo": {"name": "test", "version": "1"}}, "tools/list": {"tools": []}}
+    print(json.dumps(dict(jsonrpc="2.0", id=req["id"], result=result.get(req["method"], {}))), flush=True)
+""")
+    helper.chmod(0o700)
+    target = dict(server_id="mail", space_id=space)
+    api("servers.create", dict(**target, command=str(helper), env=dict(
+        GOOGLE_MCP_CLIENT_ID="fake-id", GOOGLE_MCP_CLIENT_SECRET="fake-registration",
+        OTHER_KEY="private-original")))
+    template = api("manage.account-template", target)
+    assert template["registration"] and "fake-registration" not in str(template)
+    for name in ["Personal", "Yoked"]:
+        account = api("manage.account", dict(**target, name=name, reuse_registration=True))
+        ref = dict(space_id=space, server_id=account["server_id"])
+        assert api("servers.enable", ref)["status"] == "connected"
+        api("servers.remove", ref)
+    assert len(list((root / "accounts").glob("*/isolated"))) == 2
+    api("servers.remove", target)
+    print("Separate account homes and Google application registration passed")
+
+
+def account_checks(space):
+    source = dict(server_id="demo", space_id=space)
+    other = dict(server_id="demo--yoked", space_id=space)
+    request = dict(**source, name="Yoked")
+
+    def rejected(method, params):
+        try:
+            api(method, params)
+        except HTTPError as exc:
+            assert exc.code == 400
+        else:
+            raise AssertionError("Invalid request accepted")
+
+    assert api("manage.account-template", source)["fields"] == []
+    result = api("manage.account", request)
+    assert result["server_id"] == other["server_id"] and not result["enabled"]
+    assert api("policy")["servers"][other["server_id"]] == space
+    rejected("manage.account", request)
+    assert api("servers.enable", other)["status"] == "auth_required"
+    auth = api("servers.authenticate", other)
+    assert api("servers.auth-status", other)["status"] == "authenticating"
+    state = parse_qs(urlparse(auth["authorization_url"]).query)["state"][0]
+    callback = dict(code="mock-code", state=state)
+    rejected("servers.callback", dict(**source, callback=callback))
+    rejected("servers.callback", dict(**other, callback={"state": state}))
+    assert api("servers.callback", dict(**other, callback=callback))["accepted"]
+    rejected("servers.callback", dict(**other, callback=callback))
+    wait_for(lambda: api("servers.auth-status", other)["status"] == "connected")
+    assert grants.count("authorization_code") == 2
+    api("servers.remove", other)
+    assert api("servers.auth-status", source)["status"] == "connected"
+    print("Account isolation, manual sign-in and replay protection passed")
+
+
 def inbound():
     import hashlib, base64
 
@@ -305,9 +375,14 @@ with (
         ]
         with urlopen(link, timeout=10) as res:
             assert res.status == 200
+            page = res.read()
+            assert b"Server connected" in page and b"mock-code" not in page
         wait_for(lambda: any(r["status"] == "connected" for r in api("servers.list")))
         assert grants == ["authorization_code", "refresh_token"], grants
         bridge_check(True)
+        account_checks(space)
+        if os.name == "posix":
+            helper_account_checks(space)
         config.write_text("[servers]\n")
         wait_for(lambda: api("servers.list") == [])
         print(

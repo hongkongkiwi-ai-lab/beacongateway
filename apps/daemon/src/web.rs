@@ -15,6 +15,7 @@ use std::{env, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
+mod accounts;
 mod manage;
 use mcpmux_gateway::services::{ApprovalBroker, ApprovalRequest};
 type Pending = Arc<std::sync::Mutex<Vec<ApprovalRequest>>>;
@@ -158,6 +159,15 @@ pub async fn start(
                 get(|| async { ([("content-type", "text/css")], include_str!("web/app.css")) }),
             )
             .route("/oauth2redirect", get(callback))
+            .route(
+                "/callback.js",
+                get(|| async {
+                    (
+                        [("content-type", "text/javascript")],
+                        include_str!("web/callback.js"),
+                    )
+                }),
+            )
             .route("/api/{method}", post(api))
             .layer(axum::middleware::map_response(secure))
             .with_state(admin);
@@ -191,22 +201,98 @@ async fn index() -> Html<&'static str> {
     Html(include_str!("web/index.html"))
 }
 
+fn accept_callback(
+    admin: &Admin,
+    params: OAuthCallback,
+    expected: Option<&ServerKey>,
+) -> Option<ServerKey> {
+    let manager = admin.control.pool_service.oauth_manager();
+    if !params.state.is_ascii()
+        || params.state.is_empty()
+        || params.code.is_some() == params.error.is_some()
+        || params
+            .code
+            .as_ref()
+            .or(params.error.as_ref())?
+            .trim()
+            .is_empty()
+    {
+        return None;
+    }
+    let (space, server) = manager.pending_target(&params.state)?;
+    let key = ServerKey::new(space, server);
+    if expected.is_some_and(|target| *target != key) {
+        return None;
+    }
+    manager.handle_callback(params).ok()?;
+    Some(key)
+}
+
+fn result_page(status: StatusCode, title: &str, message: &str) -> Response {
+    // Only static text belongs here. Never echo provider parameters or tokens.
+    let page = include_str!("web/callback.html")
+        .replace("{{title}}", title)
+        .replace("{{message}}", message);
+    (status, Html(page)).into_response()
+}
+
 async fn callback(
     State(admin): State<Arc<Admin>>,
-    Query(params): Query<OAuthCallback>,
+    query: Result<Query<OAuthCallback>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
-    let manager = admin.control.pool_service.oauth_manager();
-    if manager.web_redirect.get().is_none()
-        || !params.state.is_ascii()
-        || manager.handle_callback(params).is_err()
-    {
-        return (
-            StatusCode::BAD_REQUEST,
-            "Unknown or expired sign-in. Start again from the console.",
-        )
-            .into_response();
+    use mcpmux_gateway::ConnectionStatus;
+    let request = query.ok().filter(|_| {
+        admin
+            .control
+            .pool_service
+            .oauth_manager()
+            .web_redirect
+            .get()
+            .is_some()
+    });
+    let Some((key, denied)) = request.and_then(|Query(params)| {
+        let denied = params.error.is_some();
+        accept_callback(&admin, params, None).map(|key| (key, denied))
+    }) else {
+        return result_page(StatusCode::BAD_REQUEST, "Sign-in link unavailable",
+            "This link is invalid, expired or already used. Return to the console to check the connection or start again.");
+    };
+    if denied {
+        return result_page(
+            StatusCode::OK,
+            "Sign-in declined",
+            "The provider did not grant access. Return to the console to try again.",
+        );
     }
-    Html("Response received. <a href='/'>Check connection status</a>").into_response()
+    // Receiving a code does not mean token exchange and MCP initialization succeeded.
+    let outcome = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            match admin
+                .control
+                .server_manager
+                .get_status(&key)
+                .await
+                .map(|s| s.0)
+            {
+                Some(ConnectionStatus::Connected) => break true,
+                Some(
+                    ConnectionStatus::AuthRequired
+                    | ConnectionStatus::Error
+                    | ConnectionStatus::Disconnected,
+                ) => break false,
+                _ => tokio::time::sleep(Duration::from_millis(200)).await,
+            }
+        }
+    })
+    .await;
+    match outcome {
+        Ok(true) => result_page(StatusCode::OK, "Server connected",
+            "Sign-in is complete. You can close this tab and return to your work."),
+        Ok(false) => result_page(StatusCode::OK, "Connection failed",
+            "McpMux could not finish connecting. Return to the console to review the server and retry."),
+        Err(_) => result_page(StatusCode::OK, "Still connecting",
+            "You can close this tab. The original console will keep checking the connection."),
+    }
 }
 
 // Web-managed installs in the default space also get individual routes.
@@ -256,6 +342,33 @@ async fn api(
             .is_some_and(|v| v.as_bytes() != admin.origin.as_bytes())
     {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if method == "servers.callback" || method == "servers.auth-status" {
+        let Some((space, server)) = params["space_id"]
+            .as_str()
+            .and_then(|v| uuid::Uuid::parse_str(v).ok())
+            .zip(params["server_id"].as_str())
+        else {
+            return StatusCode::BAD_REQUEST.into_response();
+        };
+        let key = ServerKey::new(space, server);
+        if method == "servers.auth-status" {
+            let status = admin
+                .control
+                .server_manager
+                .get_status(&key)
+                .await
+                .map(|s| s.0);
+            return Json(json!({"status":status})).into_response();
+        }
+        if serde_json::from_value::<OAuthCallback>(params["callback"].clone())
+            .ok()
+            .and_then(|cb| accept_callback(&admin, cb, Some(&key)))
+            .is_none()
+        {
+            return (StatusCode::BAD_REQUEST, Json(json!({"error":"Invalid, expired or already used callback. Check the link or start sign-in again."}))).into_response();
+        }
+        return Json(json!({"accepted":true})).into_response();
     }
     if let Some(action) = method.strip_prefix("manage.") {
         return match manage::run(&admin, action, params).await {

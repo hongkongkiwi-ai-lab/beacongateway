@@ -100,12 +100,38 @@ and set `MCPMUX_ADMIN_ORIGIN` to its exact origin, e.g.
 Origin header, keep query strings out of access logs and restrict access to
 operators. Keep the management listener separate from the public MCP proxy.
 
+Keep the sign-in dialog open while approving access in the other tab. The
+callback page checks for a completed MCP connection. The console also checks
+every two seconds for up to five minutes and closes the dialog on success.
+If the browser cannot reach the callback listener, select **Paste a callback
+URL instead** and paste the complete address after approval. The console
+checks the redirect address and state, then submits the response to the
+local admin API. Treat that URL as a secret and never send it in chat.
+
 Set `MCPMUX_AUTH_WEBHOOK` to an HTTPS or loopback receiver to get JSON POSTs
 with `event` (`auth_required`), `space_id`, `server_id` and `url` (null without
 the console). The daemon polls every 15 seconds, retries failed delivery
 and suppresses repeat alerts during the same observed sign-in episode.
 Restarting resets deduplication. The signal depends on the server entering
 the auth-required state. It cannot predict provider revocations.
+
+### Named accounts
+
+Choose **Servers → Add account** on the source row. Enter a name such as
+Personal or Yoked, supply any new credentials, then connect or save disabled.
+For example, adding Yoked to `gmail` creates `gmail--yoked`. Its default-space
+route is `/servers/gmail--yoked/mcp`. Give clients a separate key limited to
+that ID. Existing unrestricted aggregate clients may see the new account
+after it connects. Review their permissions before enabling it.
+
+Each entry has its own OAuth state, token storage and server settings.
+The original entry is unchanged. Local commands get fresh home, XDG, MCP
+state and mcp-remote directories. The helpers still run as the daemon user. A helper that uses system credentials or hardcoded files
+may still share a login. Check the provider identity before using it.
+External helpers control their own callbacks. For `gmail-google-mcp`, the
+form offers to reuse the Google application ID and secret with a fresh login.
+Account directories under `accounts/` can contain helper credentials and
+remain on disk after removing a server. A new account gets a new directory.
 
 ## Configuration and access
 

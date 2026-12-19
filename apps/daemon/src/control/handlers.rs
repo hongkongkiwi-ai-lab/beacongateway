@@ -1600,7 +1600,7 @@ fn write_space_file_atomically(path: &std::path::Path, content: &str) -> std::io
     Ok(())
 }
 
-async fn servers_create(
+pub(crate) async fn servers_create(
     state: &ControlState,
     p: ServersCreateParams,
 ) -> Result<serde_json::Value, ApiError> {

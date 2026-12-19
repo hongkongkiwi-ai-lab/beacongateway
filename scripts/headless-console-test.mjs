@@ -1,0 +1,115 @@
+// Run with node scripts/headless-console-test.mjs after pnpm install.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
+
+const asset = (name) =>
+  readFileSync(
+    new URL("../apps/daemon/src/web/" + name, import.meta.url),
+    "utf8",
+  );
+const { window: w } = new JSDOM(asset("index.html"), {
+  url: "http://localhost:45820/",
+  runScripts: "outside-only",
+});
+const find = (selector) => w.document.querySelector(selector);
+const dialog = find("dialog");
+dialog.showModal = () => {
+  dialog.open = true;
+};
+dialog.close = () => {
+  dialog.open = false;
+  dialog.dispatchEvent(new w.Event("close"));
+};
+let status = "authenticating",
+  submitted,
+  account,
+  checks = 0;
+const target = { server_id: "demo", space_id: "test-space" };
+const redirect = w.location.origin + "/oauth2redirect";
+const auth = {
+  ...target,
+  authorization_url:
+    "https://provider.test/auth?" +
+    new URLSearchParams({ redirect_uri: redirect, state: "abc" }),
+};
+w.fetch = async (path, opts) => {
+  const p = JSON.parse(opts.body);
+  const routes = {
+    "servers.authenticate": auth,
+    "servers.auth-status": { status },
+    "servers.callback": { accepted: true },
+    "servers.list": [{ ...target, name: "Demo", status, enabled: true }],
+    "manage.account-template": { fields: [] },
+    "manage.account": { ...target, server_id: "demo--personal" },
+    status: { gateway_url: "loopback", version: "test" },
+    "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
+    policy: { servers: { demo: target.space_id }, managed: [] },
+    ping: {},
+  };
+  const method = path.slice(5);
+  assert.ok(method in routes, method);
+  if (method === "servers.auth-status") {
+    checks++;
+    assert.deepEqual(p, target);
+  }
+  if (method === "servers.callback") submitted = p;
+  if (method === "manage.account") account = p;
+  return { ok: true, status: 200, json: async () => routes[method] };
+};
+w.eval(asset("app.js") + "\nwindow.start=signInServer;");
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+try {
+  find("#token").value = "test";
+  await find("#signin").onsubmit(new w.Event("submit"));
+  const click = async (text) => {
+    const node = [...w.document.querySelectorAll("button")].find(
+      (b) => b.textContent === text,
+    );
+    assert.ok(node, text);
+    await node.onclick();
+  };
+  await click("Add account");
+  find("[name=name]").value = "Personal";
+  find("[name=start]").value = "disabled";
+  await find("dialog form").onsubmit(new w.Event("submit"));
+  assert.equal(account.name, "Personal");
+  await w.start(target);
+  await settle();
+  const input = find("details input");
+  for (const link of [
+    "https://wrong.test/oauth2redirect?state=abc&code=x",
+    redirect + "?state=invalid&code=x",
+    redirect + "?state=abc&code=x&code=y",
+  ]) {
+    input.value = link;
+    await click("Complete sign-in");
+    assert.equal(submitted, undefined);
+    assert.ok(find("#dialogError").textContent);
+  }
+  input.value = redirect + "?state=abc&code=a%2Bb&iss=issuer";
+  await click("Complete sign-in");
+  assert.deepEqual(submitted, {
+    ...target,
+    callback: { state: "abc", code: "a+b", iss: "issuer" },
+  });
+  assert.equal(input.value, "");
+  assert.ok(dialog.open);
+  status = "connected";
+  await new Promise((resolve) => setTimeout(resolve, 2100));
+  assert.ok(!dialog.open);
+  assert.match(find("#notice").textContent, /demo connected/);
+  status = "authenticating";
+  await w.start(target);
+  await settle();
+  dialog.close();
+  const before = checks;
+  w.dispatchEvent(new w.Event("focus"));
+  await settle();
+  assert.equal(checks, before);
+  console.log(
+    "Console account, manual callback, polling and cancellation passed",
+  );
+} finally {
+  w.close();
+}

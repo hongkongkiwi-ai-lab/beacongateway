@@ -36,6 +36,9 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
     let server = || text("server_id");
     let name = || Ok::<_, anyhow::Error>(text("name")?.to_owned());
     match action {
+        "account" | "account-template" => {
+            return accounts::run(admin, p, action == "account-template").await
+        }
         "import" => {
             let params = mcpmux_control::ConfigImportParams {
                 file: "Browser input".into(),

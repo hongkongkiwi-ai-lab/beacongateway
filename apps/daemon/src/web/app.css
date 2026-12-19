@@ -405,3 +405,33 @@ pre {
     max-width: 180px;
   }
 }
+#detail details {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+#detail summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--green);
+}
+#detail details p,
+#detail [role="status"],
+#signin #done {
+  margin-top: 14px;
+}
+#done + p a {
+  background: transparent;
+  color: var(--green);
+  display: block;
+  text-align: center;
+  margin-top: 8px;
+}
+.row.account {
+  border-left: 3px solid #a9cfc2;
+  padding-left: 32px;
+  background: #f6faf9;
+}
+.row.account strong {
+  font-weight: 550;
+}

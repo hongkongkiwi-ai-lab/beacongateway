@@ -114,7 +114,7 @@ function form(title, fields, submit, initial = {}, hint = "") {
       node.spellcheck = false;
       node.placeholder = key === "args" ? '["--stdio"]' : '{"KEY": "value"}';
     }
-    if (kind === "number") node.type = "number";
+    if (kind === "number" || kind === "password") node.type = kind;
     if (key in initial)
       node.value =
         kind === "json" ? JSON.stringify(initial[key], null, 2) : initial[key];
@@ -243,26 +243,270 @@ function stats(obj) {
     block.append(d);
   }
 }
+function parseCallback(raw, authorization) {
+  const expected = authorization.searchParams.get("redirect_uri");
+  const state = authorization.searchParams.get("state");
+  let url;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    throw Error("Paste the full redirect URL from the browser address bar.");
+  }
+  const query = url.searchParams;
+  const target = new URL(url);
+  target.search = "";
+  if (
+    !expected ||
+    target.href !== new URL(expected).href ||
+    !state ||
+    query.get("state") !== state ||
+    ["state", "code", "iss", "error"].some((k) => query.getAll(k).length > 1)
+  ) {
+    throw Error(
+      "This link does not match the current sign-in. Use the redirect from the tab you just opened.",
+    );
+  }
+  if (query.has("error"))
+    throw Error("Access was declined. Start sign-in again.");
+  if (!query.get("code")?.trim())
+    throw Error("The link is missing the authorization code.");
+  return { state, code: query.get("code"), iss: query.get("iss") };
+}
+
 async function signInServer(p) {
-  const { authorization_url } = await api("servers.authenticate", p);
+  const { authorization_url, space_id, server_id } = await api(
+    "servers.authenticate",
+    p,
+  );
+  const target = { space_id, server_id };
   const url = new URL(authorization_url);
   if (
     url.protocol !== "https:" &&
     !(
-      /^http:$/.test(url.protocol) &&
+      url.protocol === "http:" &&
       ["localhost", "127.0.0.1"].includes(url.hostname)
     )
   )
     throw Error("Insecure sign-in URL");
-  const link = el("a", "Open " + url.host);
+  const link = el("a", "Continue to " + url.host);
   link.href = url.href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
-  modal(
-    "Authorize " + p.server_id,
-    el("p", "Complete sign-in in a new tab, then check the server status."),
-    link,
+  const status = el(
+    "p",
+    "Waiting for sign-in. This window will close when the server connects.",
   );
+  status.role = "status";
+  const manual = el("details");
+  const label = el("label", "Callback URL");
+  const input = el("input");
+  input.type = "url";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.placeholder = "Paste the full redirect URL";
+  label.append(input);
+  const submit = button(
+    "Complete sign-in",
+    async () => {
+      const callback = parseCallback(input.value, url);
+      await api("servers.callback", { ...target, callback });
+      if (!active()) return;
+      input.value = "";
+      manual.hidden = true;
+      $("#dialogError").textContent = "";
+      status.textContent = "Callback accepted. Checking the connection…";
+      check();
+    },
+    "primary",
+  );
+  manual.append(
+    el("summary", "Paste a callback URL instead"),
+    el(
+      "p",
+      "If the redirect cannot reach McpMux, copy the entire URL from the browser address bar after approving access.",
+    ),
+    label,
+    submit,
+  );
+  const retry = button("Start again", () => signInServer(target));
+  retry.hidden = true;
+  modal("Authorize " + server_id, link, status, manual, retry);
+
+  const channel =
+    "BroadcastChannel" in window ? new BroadcastChannel("mcpmux-oauth") : null;
+  let next,
+    checking = false,
+    stopped = false;
+  const active = () => !stopped && dialog.open && detail.contains(status);
+  function stop() {
+    stopped = true;
+    clearTimeout(next);
+    channel?.close();
+    window.removeEventListener("focus", check);
+    dialog.removeEventListener("close", stop);
+    input.value = "";
+  }
+  function failed(message) {
+    stop();
+    status.textContent = message;
+    link.hidden = manual.hidden = true;
+    retry.hidden = false;
+    $("#dialogError").textContent = "";
+  }
+  const deadline = Date.now() + 300000;
+  async function check() {
+    if (!active()) return stop();
+    if (checking) return;
+    clearTimeout(next);
+    checking = true;
+    try {
+      const result = await api("servers.auth-status", target);
+      if (!active()) return stop();
+      if (result.status === "connected") {
+        stop();
+        dialog.close();
+        report(server_id + " connected");
+        refresh().catch(report);
+        return;
+      }
+      if (
+        ["auth_required", "error", "disconnected", null].includes(result.status)
+      )
+        return failed(
+          "Sign-in did not finish. Check the server or start again.",
+        );
+      if (result.status === "connecting")
+        status.textContent = "Connecting to the server…";
+    } catch {
+      if (!active()) return stop();
+      status.textContent = "The console is unavailable. Retrying…";
+    } finally {
+      checking = false;
+    }
+    if (Date.now() >= deadline)
+      return failed("Sign-in timed out. Start again to get a new link.");
+    next = setTimeout(check, 2000);
+  }
+  dialog.addEventListener("close", stop);
+  window.addEventListener("focus", check);
+  if (channel) channel.onmessage = check;
+  check();
+}
+async function addAccount(s, target) {
+  const template = await api("manage.account-template", target);
+  const fields = [["name", "Account name (e.g. Personal or Yoked)"]];
+  if (template.needs_url) fields.push(["url", "New account endpoint URL"]);
+  if (template.needs_args)
+    fields.push(json("args", "Command arguments for this account", false));
+  if (template.registration)
+    fields.push([
+      "registration",
+      "Google OAuth application",
+      [
+        ["Use the same app with a separate Google login", "shared"],
+        ["Use a different OAuth application", "new"],
+      ],
+    ]);
+  template.fields.forEach((key, i) =>
+    fields.push([
+      "value" + i,
+      (template.stdio ? "Environment · " : "Header · ") + key,
+      "password",
+      true,
+    ]),
+  );
+  fields.push([
+    "start",
+    "After saving",
+    [
+      ["Connect now", "connect"],
+      ["Keep disabled", "disabled"],
+    ],
+  ]);
+  form(
+    "Add account to " + s.name,
+    fields,
+    async (d) => {
+      const values = Object.fromEntries(
+        template.fields.map((key, i) => [key, d["value" + i]]),
+      );
+      const saved = await api("manage.account", {
+        ...target,
+        name: d.name,
+        args: d.args,
+        url: d.url,
+        values,
+        reuse_registration: d.registration === "shared",
+      });
+      const account = { space_id: saved.space_id, server_id: saved.server_id };
+      if (d.start === "disabled") {
+        dialog.close();
+        report("Saved " + saved.server_id);
+        await refresh();
+        return;
+      }
+      modal(
+        "Connecting " + d.name,
+        el(
+          "p",
+          "Approve access if a browser window opens. You can close this dialog while McpMux connects.",
+        ),
+      );
+      const progress = detail.firstChild;
+      try {
+        const result = await api("servers.enable", account);
+        if (!dialog.open || !detail.contains(progress)) return;
+        if (result.status === "auth_required") await signInServer(account);
+        else {
+          dialog.close();
+          report(saved.server_id + " connected");
+        }
+      } catch (e) {
+        if (dialog.open && detail.contains(progress))
+          modal(
+            "Account saved",
+            el(
+              "p",
+              "Check the configuration for " +
+                saved.server_id +
+                " and retry from its server entry.",
+            ),
+            el("p", e.message, "danger"),
+          );
+      } finally {
+        if (token) await refresh();
+      }
+    },
+    {},
+    "Each account has its own endpoint and credentials. Enter fresh values where needed. Existing access tokens and profiles are never copied." +
+      (template.stdio
+        ? " Local helpers get a private home directory. Confirm the identity used by helpers that manage their own login."
+        : ""),
+  );
+  const input = detail.querySelector('[name="name"]');
+  const preview = el("small");
+  input.after(preview);
+  input.oninput = () => {
+    const suffix = input.value
+      .toLowerCase()
+      .match(/[a-z0-9]+/g)
+      ?.join("-");
+    preview.textContent = suffix
+      ? "/servers/" + s.server_id + "--" + suffix + "/mcp"
+      : "";
+  };
+  if (template.registration) {
+    const app = detail.querySelector('[name="registration"]');
+    app.onchange = () =>
+      template.fields.forEach((key, i) => {
+        if (!["GOOGLE_MCP_CLIENT_ID", "GOOGLE_MCP_CLIENT_SECRET"].includes(key))
+          return;
+        const field = detail.querySelector('[name="value' + i + '"]');
+        field.parentElement.hidden = app.value === "shared";
+        field.required = app.value !== "shared";
+      });
+    app.onchange();
+  }
 }
 function serverDialog(s, p, path, managed) {
   const b = el("div", null, "tools");
@@ -387,7 +631,15 @@ async function render(ticket) {
     );
     create.className = "primary";
     add(create);
-    for (const s of data) {
+    const ids = new Set(data.map((s) => s.server_id));
+    const parent = (id) =>
+      ids.has(id.split("--")[0]) ? id.split("--")[0] : id;
+    const ordered = [...data].sort(
+      (a, b) =>
+        parent(a.server_id).localeCompare(parent(b.server_id)) ||
+        a.server_id.length - b.server_id.length,
+    );
+    for (const s of ordered) {
       const p = { ...sp, server_id: s.server_id },
         path =
           policy.servers[s.server_id] === space
@@ -406,9 +658,22 @@ async function render(ticket) {
           ),
         ),
       ];
+      const isAccount = parent(s.server_id) !== s.server_id;
+      if (!isAccount)
+        tools.splice(
+          1,
+          0,
+          button("Add account", () => addAccount(s, p)),
+        );
       if (s.status === "auth_required")
         tools.unshift(button("Sign in", () => signInServer(p), "primary"));
-      row(s.name, path, tools, s.deferred ? "on demand" : s.status);
+      row(
+        s.name,
+        path,
+        tools,
+        !s.enabled ? "disabled" : s.deferred ? "on demand" : s.status,
+      );
+      if (isAccount) rows.lastChild.classList.add("account");
     }
   } else if (page === "Portals") {
     const configure = (id, portal) =>
