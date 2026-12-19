@@ -226,4 +226,4 @@ The installed launchd job checks on boot and every six hours. Inspect
 `update.log` in the service directory for the latest result. Create an
 empty `pause-updates` file there to pause automatic installation, then
 remove it to resume. The updater itself and launchd settings are maintained
-separately. The build cache is kept under `build`.
+separately. The build cache is kept under `~/Library/Caches/McpMuxHeadless`.

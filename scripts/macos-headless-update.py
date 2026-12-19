@@ -14,7 +14,7 @@ from http.client import HTTPConnection
 ROOT = Path(__file__).resolve().parent
 REMOTE = "https://github.com/hongkongkiwi-ai-lab/mcpmux.git"
 CURRENT = ROOT / "current"
-CACHE = ROOT / "build"
+CACHE = Path.home() / "Library/Caches/McpMuxHeadless"
 RELEASES = ROOT / "releases"
 
 
@@ -120,7 +120,7 @@ def update():
     ]
     if target == current.name:
         return "current " + target
-    CACHE.mkdir(exist_ok=True)
+    CACHE.mkdir(parents=True, exist_ok=True)
     source = CACHE / "source"
     if not source.exists():
         run("git", "init", "-q", source)
