@@ -27,7 +27,9 @@ use mcpmux_core::FeatureType;
 /// - Server management via ServerManager
 #[derive(Clone)]
 pub struct McpMuxGatewayHandler {
+    pub(super) search_cache: Arc<super::web_search::Cache>,
     pub(crate) policy: crate::server::LivePolicy,
+    pub(crate) portal: Option<(String, super::portal::Portal)>,
     pub(crate) endpoint: Option<(uuid::Uuid, String)>,
     pub services: Arc<ServiceContainer>,
     pub notification_bridge: Arc<MCPNotifier>,
@@ -36,7 +38,9 @@ pub struct McpMuxGatewayHandler {
 impl McpMuxGatewayHandler {
     pub fn new(services: Arc<ServiceContainer>, notification_bridge: Arc<MCPNotifier>) -> Self {
         Self {
+            search_cache: Default::default(),
             policy: Default::default(),
+            portal: None,
             endpoint: None,
             services,
             notification_bridge,
@@ -209,9 +213,13 @@ impl McpMuxGatewayHandler {
             McpError::internal_error("No space resolved (no default space configured)", None)
         })?;
         if self
-            .endpoint
+            .portal
             .as_ref()
-            .is_some_and(|(space, _)| *space != space_id)
+            .is_some_and(|(_, p)| p.space_id != space_id)
+            || self
+                .endpoint
+                .as_ref()
+                .is_some_and(|(space, _)| *space != space_id)
         {
             return Err(McpError::invalid_params(
                 "Endpoint outside resolved space",
@@ -221,7 +229,15 @@ impl McpMuxGatewayHandler {
         Ok((space_id, resolved.feature_set_ids))
     }
 
-    fn scope(&self, client: &str) -> Option<Vec<String>> {
+    fn cap_result(&self, result: CallToolResult) -> CallToolResult {
+        if let Some(max) = self.portal.as_ref().and_then(|(_, p)| p.max_result_bytes) {
+            if serde_json::to_vec(&result).map_or(true, |b| b.len() > max) {
+                return CallToolResult::error(vec![ContentBlock::text(format!("Operation completed. Result exceeded {max} bytes and was withheld. Do not repeat writes. Narrow the query or use pagination."))]);
+            }
+        }
+        result
+    }
+    pub(super) fn scope(&self, client: &str) -> Option<Vec<String>> {
         let policy = self.policy.read().expect("gateway policy");
         let allowed = policy
             .clients
@@ -236,6 +252,23 @@ impl McpMuxGatewayHandler {
             (None, Some(limit)) => Some(limit.clone()),
             (configured, None) => configured,
         };
+        if let Some(bound) = policy.bindings.get(client) {
+            if self.portal.as_ref().map(|(id, _)| id) != Some(bound) {
+                return Some(vec![]);
+            }
+        }
+        if let Some((id, p)) = &self.portal {
+            if policy.portals.get(id) != Some(p) {
+                return Some(vec![]);
+            }
+            return Some(
+                p.servers
+                    .iter()
+                    .filter(|s| allowed.as_ref().is_none_or(|ids| ids.contains(s)))
+                    .cloned()
+                    .collect(),
+            );
+        }
         match &self.endpoint {
             None => allowed,
             Some((space, id))
@@ -834,6 +867,22 @@ impl ServerHandler for McpMuxGatewayHandler {
             })
             .collect();
 
+        if let Some((_, p)) = &self.portal {
+            let sources = p.providers(
+                tools
+                    .iter()
+                    .filter(|f| {
+                        scope.as_ref().is_some_and(|ids| ids.contains(&f.server_id))
+                            && f.is_available
+                    })
+                    .map(|f| (f.server_id.as_str(), f.qualified_name())),
+            );
+            let mut projected = p.list(mcp_tools);
+            if !sources.is_empty() {
+                projected.push(super::web_search::definition(&sources));
+            }
+            return Ok(ListToolsResult::with_all_items(projected));
+        }
         // Append the resolved Space's built-in `mcpmux_*` (Tool Optimization)
         // tools. The set is empty when that built-in server is disabled for the
         // Space, and any individual tools the Space has turned off are filtered
@@ -894,6 +943,18 @@ impl ServerHandler for McpMuxGatewayHandler {
             .resolve_routing(session_id, &oauth_ctx.client_id)
             .await?;
 
+        let mut params = params;
+        if let Some(reply) = self
+            .portal_call(
+                &oauth_ctx.client_id,
+                &feature_set_ids,
+                scope.as_deref().unwrap_or_default(),
+                &mut params,
+            )
+            .await?
+        {
+            return Ok(self.cap_result(reply).into());
+        }
         // Intercept meta tools (mcpmux_*) BEFORE feature-set filtering, gated
         // by the resolved Space's built-in config. When the Tool Optimization
         // server (or this specific tool) is disabled for the Space we fall
@@ -946,6 +1007,7 @@ impl ServerHandler for McpMuxGatewayHandler {
         // structuredContent or protocol-level _meta from the upstream server.
         let result = tool_result.into_mcp_result();
 
+        let result = self.cap_result(result);
         // Log result summary - show content types and approximate sizes
         let content_summary: Vec<String> = result
             .content
@@ -1010,7 +1072,11 @@ impl ServerHandler for McpMuxGatewayHandler {
             &oauth_ctx.client_id,
         )
         .await;
-        let scope = self.scope(&oauth_ctx.client_id);
+        let scope = if self.portal.is_some() {
+            Some(vec![])
+        } else {
+            self.scope(&oauth_ctx.client_id)
+        };
         let (space_id, feature_set_ids) = self
             .resolve_routing(session_id_owned.as_deref(), &oauth_ctx.client_id)
             .await?;
@@ -1064,7 +1130,11 @@ impl ServerHandler for McpMuxGatewayHandler {
             &oauth_ctx.client_id,
         )
         .await;
-        let scope = self.scope(&oauth_ctx.client_id);
+        let scope = if self.portal.is_some() {
+            Some(vec![])
+        } else {
+            self.scope(&oauth_ctx.client_id)
+        };
         let (space_id, feature_set_ids) = self
             .resolve_routing(session_id_owned.as_deref(), &oauth_ctx.client_id)
             .await?;
@@ -1134,7 +1204,11 @@ impl ServerHandler for McpMuxGatewayHandler {
             &oauth_ctx.client_id,
         )
         .await;
-        let scope = self.scope(&oauth_ctx.client_id);
+        let scope = if self.portal.is_some() {
+            Some(vec![])
+        } else {
+            self.scope(&oauth_ctx.client_id)
+        };
         let (space_id, feature_set_ids) = self
             .resolve_routing(session_id_owned.as_deref(), &oauth_ctx.client_id)
             .await?;
@@ -1186,7 +1260,11 @@ impl ServerHandler for McpMuxGatewayHandler {
             &oauth_ctx.client_id,
         )
         .await;
-        let scope = self.scope(&oauth_ctx.client_id);
+        let scope = if self.portal.is_some() {
+            Some(vec![])
+        } else {
+            self.scope(&oauth_ctx.client_id)
+        };
         let (space_id, feature_set_ids) = self
             .resolve_routing(session_id_owned.as_deref(), &oauth_ctx.client_id)
             .await?;

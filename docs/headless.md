@@ -277,3 +277,47 @@ Set `plugins.updater.endpoints` to the complete list of trusted manifest URLs
 and `plugins.updater.pubkey` to the matching public key. A desktop release
 needs a published `latest.json` and signed artifacts. The headless updater
 does not use Tauri releases.
+
+## Project portals
+
+In the local console open **Portals**, create a portal and select specific
+server IDs in its space. Connect a Streamable HTTP client to
+`http://127.0.0.1:45818/portals/<id>/mcp`. Bind a dedicated client under
+**Clients → Portal** before handing out its key. Unbound clients retain
+their existing aggregate and direct routes. A binding restricts every key
+of that client. Portal settings and bindings persist in the daemon database.
+
+Portals expose tools only. Access is intersected with the active space,
+feature grants and client limits. Set `tools` to an array of exact qualified
+names or use `null` to inherit all granted tools on those servers. Each
+invocation goes to **Approvals** unless the name is listed in `automatic`.
+Review that list carefully, particularly for tools capable of running code.
+A result over `max_result_bytes` is withheld after execution. Avoid retrying
+writes. Reconnect clients after changing a portal.
+
+- `standard` keeps full tool schemas and per-tool client controls.
+- `minimal` keeps tool names with open argument objects and adds `query_tools`.
+- `compact` advertises `query_tools` and `call_tool`. Search with
+  `{"query":"projects"}`, then request the schema using
+  `{"query":"example_list_projects","exact":true}`. Pass the selected
+  name and an arguments object to `call_tool`. Discovery reads the cached
+  catalog, returns five summaries at a time and accepts an offset.
+
+### Optional federated search
+
+Setting `web_search` to true separately enables a dedicated public web
+search operation even if `tools` is empty. It requires the caller to have
+access to `parallel-search_web_search` on `parallel-search` or
+`omnisearch_execute` on `omnisearch` with Code Mode enabled. Keep the raw
+execute tool out of a search-only portal. Public searches run automatically.
+The default is Parallel when available, followed in preference by Brave.
+Select multiple providers explicitly with an argument such as
+`{"query":"Rust releases","sources":["parallel","brave","exa","kagi","tavily"]}`.
+Provider availability depends on upstream accounts. Each selected provider
+receives the query and may charge for it. Keep private data out of searches.
+
+The gateway merges up to ten links, skips duplicate URLs, and reports the
+number of usable hits per source. A failed provider can yield zero hits.
+Up to 128 nonempty provider responses are cached in memory for five minutes,
+scoped by client, portal, space, grants, source and query. Use `refresh:true`
+to bypass reads. Restarting clears the cache.

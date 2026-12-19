@@ -46,6 +46,52 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                 .await
                 .map_err(|err| anyhow::anyhow!(err.message));
         }
+        "portal" | "bind_portal" => {
+            let _lock = admin.lock.lock().await;
+            let (mut portals, mut bindings) = {
+                let policy = admin.policy.read().expect("policy");
+                (policy.portals.clone(), policy.bindings.clone())
+            };
+            let key = id()?.to_owned();
+            if action == "portal" {
+                anyhow::ensure!(
+                    !key.is_empty()
+                        && key.len() <= 64
+                        && key
+                            .bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                    "invalid portal ID"
+                );
+                if p["portal"].is_null() {
+                    anyhow::ensure!(
+                        !bindings.values().any(|v| v == &key),
+                        "Unbind clients first"
+                    );
+                    portals.remove(&key);
+                } else {
+                    let portal: mcpmux_gateway::mcp::portal::Portal =
+                        serde_json::from_value(p["portal"].clone())?;
+                    portal.validate()?;
+                    portals.insert(key, portal);
+                }
+            } else if p["portal"].is_null() {
+                bindings.remove(&key);
+            } else {
+                let name = text("portal")?;
+                anyhow::ensure!(portals.contains_key(name), "Unknown portal");
+                bindings.insert(key, name.to_owned());
+            }
+            repos
+                .app_settings
+                .set(
+                    "headless.portals",
+                    &serde_json::to_string(&(&portals, &bindings))?,
+                )
+                .await?;
+            let mut policy = admin.policy.write().expect("policy");
+            policy.portals = portals;
+            policy.bindings = bindings;
+        }
         "limits" => {
             let _lock = admin.lock.lock().await;
             let mut limits = admin.policy.read().expect("policy").limits.clone();

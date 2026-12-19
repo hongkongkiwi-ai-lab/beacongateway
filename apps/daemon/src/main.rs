@@ -137,6 +137,17 @@ async fn run(args: Args) -> anyhow::Result<()> {
     {
         policy.write().expect("gateway policy").limits = serde_json::from_str(&data)?;
     }
+    if let Some(data) = runtime
+        .repositories
+        .app_settings
+        .get("headless.portals")
+        .await?
+    {
+        let (portals, bindings) = serde_json::from_str(&data)?;
+        let mut guard = policy.write().expect("policy");
+        guard.portals = portals;
+        guard.bindings = bindings;
+    }
     let server = runtime
         .build_gateway_server(gw_config.clone())
         .await?

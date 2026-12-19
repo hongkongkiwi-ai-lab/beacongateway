@@ -14,7 +14,7 @@ let token = "",
 const groups = {
   Gateway: ["Servers", "Catalog", "Library", "Built-ins"],
   Access: ["Clients", "Credentials", "Approvals"],
-  Routing: ["Spaces", "Feature sets", "Workspaces"],
+  Routing: ["Portals", "Spaces", "Feature sets", "Workspaces"],
   System: ["Logs", "Configuration", "Diagnostics"],
 };
 function el(tag, text, cls) {
@@ -338,6 +338,7 @@ async function render(ticket) {
     Clients: "clients.list",
     Credentials: "manage.profiles",
     Approvals: "manage.approvals",
+    Portals: "policy",
     Spaces: "spaces.list",
     "Feature sets": "feature-sets.list",
     Workspaces: "workspaces.list",
@@ -409,6 +410,42 @@ async function render(ticket) {
         tools.unshift(button("Sign in", () => signInServer(p), "primary"));
       row(s.name, path, tools, s.deferred ? "on demand" : s.status);
     }
+  } else if (page === "Portals") {
+    const configure = (id, portal) =>
+      edit(
+        id ? "Edit portal" : "Create portal",
+        "manage.portal",
+        [
+          ...(id
+            ? []
+            : [["id", "Portal ID (lowercase letters, digits and hyphens)"]]),
+          ["portal", "Portal configuration", "json"],
+        ],
+        id ? { id } : {},
+        {
+          portal: portal || {
+            space_id: space,
+            servers: [],
+            mode: "compact",
+            tools: null,
+            automatic: [],
+            max_result_bytes: 32768,
+            web_search: false,
+          },
+        },
+        "Choose server IDs and standard, minimal or compact mode. Tools accepts qualified names or null for all granted tools. Only automatic names skip approval. Bind a client under Clients to restrict its other routes.",
+      );
+    add(configure());
+    for (const [id, portal] of Object.entries(policy.portals))
+      row(
+        id,
+        "/portals/" + id + "/mcp · " + portal.servers.join(", "),
+        [
+          configure(id, portal),
+          remove("Remove portal", "manage.portal", { id, portal: null }),
+        ],
+        portal.mode,
+      );
   } else if (page === "Clients") {
     add(
       edit(
@@ -432,6 +469,23 @@ async function render(ticket) {
           " · Limit " +
           (limit ? limit.join(", ") || "none" : "inherited"),
         [
+          button("Portal", () =>
+            form(
+              "Bind client to a portal",
+              [
+                [
+                  "portal",
+                  "Portal",
+                  [["Unbound", ""], ...Object.keys(policy.portals)],
+                  true,
+                ],
+              ],
+              (d) =>
+                run("manage.bind_portal", { id, portal: d.portal || null }),
+              { portal: policy.bindings[id] || "" },
+              "A bound client can only use the selected portal. Unbinding restores ordinary routes.",
+            ),
+          ),
           button("Keys", async () => {
             const list = el("div");
             for (const k of await api("manage.keys", { id }))

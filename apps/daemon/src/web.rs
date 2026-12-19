@@ -273,7 +273,7 @@ async fn api(
         }
         let policy = admin.policy.read().expect("gateway policy");
         return Json(
-            json!({"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits}),
+            json!({"portals":policy.portals,"bindings":policy.bindings,"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits}),
         )
         .into_response();
     }

@@ -16,7 +16,10 @@ pub mod discover_guard;
 pub mod handler;
 pub mod oauth_middleware;
 pub mod origin_guard;
+pub mod portal;
 
 pub use discover_guard::reject_server_discover;
 pub use handler::McpMuxGatewayHandler;
 pub use oauth_middleware::{mcp_oauth_middleware, MAX_MCP_REQUEST_BODY};
+
+mod web_search;

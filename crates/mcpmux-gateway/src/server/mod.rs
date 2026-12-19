@@ -252,6 +252,8 @@ async fn reject_foreign_requests(
 /// are injected through the constructor.
 #[derive(Default, Clone)]
 pub struct GatewayPolicy {
+    pub portals: std::collections::BTreeMap<String, crate::mcp::portal::Portal>,
+    pub bindings: std::collections::BTreeMap<String, String>,
     pub lazy_start: bool,
     pub managed_ids: std::collections::BTreeSet<String>,
     pub limits: std::collections::BTreeMap<String, Vec<String>>,
@@ -493,6 +495,40 @@ impl GatewayServer {
         // inside it, so unauthenticated requests still get the 401 first.
         let aggregate = service(handler.clone());
         let sessions = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let portal_handler = handler.clone();
+        let portal_service = service.clone();
+        let portal_sessions = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let portal_route = move |axum::extract::Path(id): axum::extract::Path<String>,
+                                 request: axum::extract::Request| {
+            use axum::response::IntoResponse;
+            use tower::ServiceExt;
+            let target = {
+                let policy = portal_handler.policy.read().expect("policy");
+                let mut cache = portal_sessions.lock().expect("portal sessions");
+                cache.retain(|name, (snapshot, _)| policy.portals.get(name) == Some(snapshot));
+                policy.portals.get(&id).map(|portal| {
+                    cache
+                        .entry(id.clone())
+                        .or_insert_with(|| {
+                            let mut h = portal_handler.clone();
+                            h.portal = Some((id, portal.clone()));
+                            (portal.clone(), portal_service(h))
+                        })
+                        .1
+                        .clone()
+                })
+            };
+            async move {
+                match target {
+                    Some(svc) => svc
+                        .oneshot(request)
+                        .await
+                        .expect("infallible MCP service")
+                        .into_response(),
+                    None => axum::http::StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+        };
         let scoped = move |axum::extract::Path(id): axum::extract::Path<String>,
                            request: axum::extract::Request| {
             use axum::response::IntoResponse;
@@ -524,6 +560,7 @@ impl GatewayServer {
             }
         };
         let mcp_routes = Router::new()
+            .route("/portals/{id}/mcp", axum::routing::any(portal_route))
             .route("/servers/{id}/mcp", axum::routing::any(scoped))
             .nest_service("/mcp", aggregate)
             .layer(middleware::from_fn(reject_server_discover))

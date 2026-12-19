@@ -178,6 +178,8 @@ impl Config {
             repo.update_inputs(&installed.id, values).await?;
         }
         Ok(GatewayPolicy {
+            portals: Default::default(),
+            bindings: Default::default(),
             lazy_start: self.lazy_start,
             managed_ids: self.servers.keys().cloned().collect(),
             limits: Default::default(),
@@ -213,6 +215,8 @@ pub async fn watch(
             let previous = {
                 let mut guard = policy.write().expect("gateway policy");
                 let mut next_policy = updated.clone();
+                next_policy.portals = guard.portals.clone();
+                next_policy.bindings = guard.bindings.clone();
                 next_policy.limits = guard.limits.clone();
                 for (id, space) in &guard.endpoints {
                     if !guard.managed_ids.contains(id) {
