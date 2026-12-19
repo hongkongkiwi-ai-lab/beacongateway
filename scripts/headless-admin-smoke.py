@@ -135,14 +135,14 @@ def wait_for(test, timeout=12):
     raise AssertionError("timed out")
 
 
-def bridge_check(signed_in):
+def bridge_check(signed_in, route="demo"):
     client = api("clients.create", {"name": "bridge test", "client_type": "custom"})
     api("manage.limits", {"id": client["id"], "servers": ["demo"]})
     key = root / "bridge.key"
     key.touch(mode=0o600)
     key.write_text(client["api_key"])
     cmd = [Path(os.getenv("BIN_DIR", "target/release")) / "mcpmux-cli", "bridge",
-           "demo", "--key-file", key, "--port", str(gateway_port)]
+           route, "--key-file", key, "--port", str(gateway_port)]
     child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     timer = threading.Timer(20, child.kill)
     timer.start()
@@ -201,12 +201,13 @@ for line in sys.stdin:
 """)
     helper.chmod(0o700)
     target = dict(server_id="mail", space_id=space)
-    api("servers.create", dict(**target, command=str(helper), env=dict(
+    api("servers.create", dict(**target, account_name="Main", command=str(helper), env=dict(
         GOOGLE_MCP_CLIENT_ID="fake-id", GOOGLE_MCP_CLIENT_SECRET="fake-registration",
         OTHER_KEY="private-original")))
+    assert api("policy")["aliases"]["mail--main"] == "mail"
     template = api("manage.account-template", target)
     assert template["registration"] and "fake-registration" not in str(template)
-    for name in ["Personal", "Yoked"]:
+    for name in ["Personal", "Work"]:
         account = api("manage.account", dict(**target, name=name, reuse_registration=True))
         ref = dict(space_id=space, server_id=account["server_id"])
         assert api("servers.enable", ref)["status"] == "connected"
@@ -218,8 +219,8 @@ for line in sys.stdin:
 
 def account_checks(space):
     source = dict(server_id="demo", space_id=space)
-    other = dict(server_id="demo--yoked", space_id=space)
-    request = dict(**source, name="Yoked")
+    other = dict(server_id="demo--work", space_id=space)
+    request = dict(**source, name="Work")
 
     def rejected(method, params):
         try:
@@ -234,6 +235,20 @@ def account_checks(space):
     assert result["server_id"] == other["server_id"] and not result["enabled"]
     assert api("policy")["servers"][other["server_id"]] == space
     rejected("manage.account", request)
+    api("manage.rename-account", dict(**source, name="Personal"))
+    api("manage.rename-account", dict(**source, name="Private"))
+    api("manage.add-alias", dict(**source, alias="mailbox"))
+    rejected("manage.add-alias", dict(**other, alias="mailbox"))
+    rejected("manage.rename-account", dict(**source, name="Work"))
+    rejected("manage.add-alias", dict(**source, alias="../bad"))
+    rejected("servers.create", dict(server_id="mailbox", command="test", space_id=space))
+    for alias in ["demo--personal", "demo--private", "mailbox"]:
+        assert api("policy")["aliases"][alias] == "demo"
+        bridge_check(True, alias)
+    api("manage.remove-alias", dict(**source, alias="mailbox"))
+    assert "mailbox" not in api("policy")["aliases"]
+    api("manage.rename-account", dict(**other, name="Business"))
+    assert api("policy")["aliases"]["demo--business"] == "demo--work"
     assert api("servers.enable", other)["status"] == "auth_required"
     auth = api("servers.authenticate", other)
     assert api("servers.auth-status", other)["status"] == "authenticating"
@@ -246,6 +261,8 @@ def account_checks(space):
     wait_for(lambda: api("servers.auth-status", other)["status"] == "connected")
     assert grants.count("authorization_code") == 2
     api("servers.remove", other)
+    assert "demo--business" not in api("policy")["aliases"]
+    assert result["id"] not in api("policy")["accounts"]
     assert api("servers.auth-status", source)["status"] == "connected"
     print("Account isolation, manual sign-in and replay protection passed")
 

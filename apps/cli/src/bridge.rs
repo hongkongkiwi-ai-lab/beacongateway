@@ -64,7 +64,7 @@ pub async fn run(server: &str, key_file: &Path, port: u16) -> Result<()> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let mut transport = StreamableHttpClientTransport::with_client(client, cfg);
-    let prefix = format!("{server}_");
+    let mut prefix = format!("{server}_");
     // Blocking stdin must not keep the Tokio runtime alive after disconnection.
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
     std::thread::spawn(move || {
@@ -86,6 +86,11 @@ pub async fn run(server: &str, key_file: &Path, port: u16) -> Result<()> {
             response=transport.receive()=>{
                 let Some(response)=response else{anyhow::bail!("McpMux closed the session. Check the local daemon and client access.")};
                 let mut msg=serde_json::to_value(response)?;
+                if msg.pointer("/result/protocolVersion").is_some() {
+                    if let Some(id) = msg.pointer("/result/_meta/mcpmux.dev~1serverId").and_then(Value::as_str) {
+                        prefix = format!("{id}_");
+                    }
+                }
                 unqualify(&mut msg,&prefix);
                 serde_json::to_writer(&mut stdout,&msg)?;
                 writeln!(stdout)?;

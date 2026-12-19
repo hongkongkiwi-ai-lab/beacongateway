@@ -394,7 +394,7 @@ async function signInServer(p) {
 }
 async function addAccount(s, target) {
   const template = await api("manage.account-template", target);
-  const fields = [["name", "Account name (e.g. Personal or Yoked)"]];
+  const fields = [["name", "Account name (e.g. Personal or Work)"]];
   if (template.needs_url) fields.push(["url", "New account endpoint URL"]);
   if (template.needs_args)
     fields.push(json("args", "Command arguments for this account", false));
@@ -508,7 +508,84 @@ async function addAccount(s, target) {
     app.onchange();
   }
 }
-function serverDialog(s, p, path, managed) {
+const initialName = [
+  "account_name",
+  "Account name (optional, defaults to Default)",
+  null,
+  true,
+];
+const endpoint = (id) => "/servers/" + id + "/mcp";
+
+function accountTitle(s, paths) {
+  const label =
+    paths?.label ??
+    (s.server_id.includes("--") ? s.name.split(" · ")[1] : null) ??
+    "Default";
+  const base = s.server_id.includes("--") ? s.name.split(" · ")[0] : s.name;
+  return { title: base + " · " + label, label };
+}
+
+function accountPaths(s, p, paths, scoped) {
+  const { title, label } = accountTitle(s, paths);
+  const preferred = paths?.preferred || s.server_id;
+  const list = el("div");
+  const controls = el("div", null, "tools");
+  controls.append(
+    edit(
+      "Rename account",
+      "manage.rename-account",
+      [["name", "Account name", null, true]],
+      p,
+      { name: label },
+      scoped
+        ? "The previous URL will keep working. Update clients to the new URL before removing an old alias, or those connections will stop working. Leave blank for Default."
+        : "This space uses the shared gateway URL. Renaming changes the display name only.",
+    ),
+  );
+  if (scoped) {
+    row("Preferred", endpoint(preferred), [], "", list);
+    if (preferred !== s.server_id)
+      row("Permanent", endpoint(s.server_id), [], "", list);
+    for (const alias of paths?.aliases || []) {
+      row(
+        "Alias",
+        endpoint(alias),
+        [
+          button(
+            "Remove",
+            async () => {
+              if (
+                confirm(
+                  "Remove " +
+                    endpoint(alias) +
+                    "? Clients using this path will stop working. Switch them to " +
+                    endpoint(preferred) +
+                    " first.",
+                )
+              )
+                await run("manage.remove-alias", { ...p, alias });
+            },
+            "danger",
+          ),
+        ],
+        "",
+        list,
+      );
+    }
+    controls.append(
+      edit(
+        "Add alias",
+        "manage.add-alias",
+        [["alias", "Alias (e.g. mail)"]],
+        p,
+        {},
+        "Enter a path name. For example, mail adds /servers/mail/mcp with the same credentials and permissions.",
+      ),
+    );
+  }
+  modal(title, list, controls);
+}
+function serverDialog(s, p, path, managed, paths) {
   const b = el("div", null, "tools");
   b.append(
     button("Features", async () =>
@@ -569,7 +646,15 @@ function serverDialog(s, p, path, managed) {
       ? el("small", "Remove this server in gateway.toml.")
       : remove("Remove server", "servers.remove", p),
   );
-  modal(s.name, el("pre", path), el("p", s.message || s.server_id), b);
+  modal(
+    accountTitle(s, paths).title,
+    el("pre", path),
+    el("p", s.message || s.server_id),
+    button("Account name and aliases", () =>
+      accountPaths(s, p, paths, path !== "/mcp"),
+    ),
+    b,
+  );
 }
 async function render(ticket) {
   const current = page,
@@ -618,6 +703,7 @@ async function render(ticket) {
       "servers.create",
       [
         serverField,
+        initialName,
         ["url", "HTTP URL", null, true],
         ["command", "Stdio command", null, true],
         json("args", "Arguments"),
@@ -640,10 +726,11 @@ async function render(ticket) {
         a.server_id.length - b.server_id.length,
     );
     for (const s of ordered) {
+      const paths = policy.accounts?.[s.id];
       const p = { ...sp, server_id: s.server_id },
         path =
           policy.servers[s.server_id] === space
-            ? "/servers/" + s.server_id + "/mcp"
+            ? endpoint(paths?.preferred || s.server_id)
             : "/mcp";
       const tools = [
         button(s.enabled ? "Disable" : "Enable", () =>
@@ -655,6 +742,7 @@ async function render(ticket) {
             p,
             path,
             policy.managed.includes(s.server_id) && path !== "/mcp",
+            paths,
           ),
         ),
       ];
@@ -668,8 +756,8 @@ async function render(ticket) {
       if (s.status === "auth_required")
         tools.unshift(button("Sign in", () => signInServer(p), "primary"));
       row(
-        s.name,
-        path,
+        accountTitle(s, paths).title,
+        [path, ...(paths?.aliases || []).map(endpoint)].join(" · "),
         tools,
         !s.enabled ? "disabled" : s.deferred ? "on demand" : s.status,
       );
@@ -1025,7 +1113,7 @@ async function render(ticket) {
           edit(
             "Install",
             "servers.add",
-            [json("inputs", "Inputs")],
+            [initialName, json("inputs", "Inputs")],
             { ...sp, server_id: d.id },
             {},
             "Review this definition and publisher before enabling it.",

@@ -183,6 +183,7 @@ impl Config {
             lazy_start: self.lazy_start,
             managed_ids: self.servers.keys().cloned().collect(),
             limits: Default::default(),
+            aliases: Default::default(),
             endpoints: self.servers.keys().map(|id| (id.clone(), space)).collect(),
             clients: self.clients.as_ref().map(|map| {
                 map.iter()
@@ -211,6 +212,14 @@ pub async fn watch(
                 next.registry == current.registry && next.lazy_start == current.lazy_start,
                 "registry and lazy_start changes require a restart"
             );
+            ensure!(
+                !next.servers.keys().any(|id| policy
+                    .read()
+                    .expect("gateway policy")
+                    .aliases
+                    .contains_key(id)),
+                "A managed server ID conflicts with an account alias"
+            );
             let updated = next.sync(&state.runtime).await?;
             let previous = {
                 let mut guard = policy.write().expect("gateway policy");
@@ -218,6 +227,7 @@ pub async fn watch(
                 next_policy.portals = guard.portals.clone();
                 next_policy.bindings = guard.bindings.clone();
                 next_policy.limits = guard.limits.clone();
+                next_policy.aliases = guard.aliases.clone();
                 for (id, space) in &guard.endpoints {
                     if !guard.managed_ids.contains(id) {
                         next_policy.endpoints.entry(id.clone()).or_insert(*space);

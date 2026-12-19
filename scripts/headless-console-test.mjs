@@ -40,6 +40,8 @@ w.fetch = async (path, opts) => {
     "servers.auth-status": { status },
     "servers.callback": { accepted: true },
     "servers.list": [{ ...target, name: "Demo", status, enabled: true }],
+    "manage.rename-account": {},
+    "manage.add-alias": {},
     "manage.account-template": { fields: [] },
     "manage.account": { ...target, server_id: "demo--personal" },
     status: { gateway_url: "loopback", version: "test" },
@@ -54,7 +56,12 @@ w.fetch = async (path, opts) => {
     assert.deepEqual(p, target);
   }
   if (method === "servers.callback") submitted = p;
-  if (method === "manage.account") account = p;
+  if (
+    ["manage.account", "manage.rename-account", "manage.add-alias"].includes(
+      method,
+    )
+  )
+    account = p;
   return { ok: true, status: 200, json: async () => routes[method] };
 };
 w.eval(asset("app.js") + "\nwindow.start=signInServer;");
@@ -69,6 +76,21 @@ try {
     assert.ok(node, text);
     await node.onclick();
   };
+  assert.match(find("#rows").textContent, /Demo · Default/);
+  await click("Add server");
+  assert.equal(find("[name=account_name]").required, false);
+  dialog.close();
+  for (const [action, field, value] of [
+    ["Rename account", "name", "Work"],
+    ["Add alias", "alias", "mailbox"],
+  ]) {
+    await click("Manage");
+    await click("Account name and aliases");
+    await click(action);
+    find("[name=" + field + "]").value = value;
+    await find("dialog form").onsubmit(new w.Event("submit"));
+    assert.equal(account[field], value);
+  }
   await click("Add account");
   find("[name=name]").value = "Personal";
   find("[name=start]").value = "disabled";

@@ -3,7 +3,7 @@ use super::*;
 use mcpmux_core::TransportConfig;
 use std::collections::HashMap;
 
-fn account_id(base: &str, label: &str) -> Result<String> {
+pub(super) fn account_id(base: &str, label: &str) -> Result<String> {
     let suffix = label
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|s| !s.is_empty())
@@ -141,6 +141,16 @@ pub(super) async fn run(admin: &Admin, p: Value, preview: bool) -> Result<Value>
     }
     let label = p["name"].as_str().context("Missing name")?.trim();
     params.server_id = account_id(id, label)?;
+    if admin
+        .policy
+        .read()
+        .expect("policy")
+        .endpoints
+        .get(id)
+        .is_some_and(|v| v.to_string() == space)
+    {
+        routes::available(admin, "", &params.server_id)?;
+    }
     params.name = Some(format!("{} · {}", source.display_name(), label));
     if needs_url {
         params.url = Some(

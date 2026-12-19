@@ -258,6 +258,8 @@ pub struct GatewayPolicy {
     pub managed_ids: std::collections::BTreeSet<String>,
     pub limits: std::collections::BTreeMap<String, Vec<String>>,
     pub endpoints: std::collections::BTreeMap<String, uuid::Uuid>,
+    /// Extra paths resolve directly to installation IDs before session and permission lookup.
+    pub aliases: std::collections::BTreeMap<String, String>,
     /// When set, an unknown authenticated client gets no servers.
     pub clients: Option<std::collections::BTreeMap<String, Vec<String>>>,
 }
@@ -537,6 +539,7 @@ impl GatewayServer {
                 let policy = handler.policy.read().expect("gateway policy");
                 let mut cache = sessions.lock().expect("endpoint sessions");
                 cache.retain(|(name, space), _| policy.endpoints.get(name) == Some(space));
+                let id = policy.aliases.get(&id).cloned().unwrap_or(id);
                 policy.endpoints.get(&id).map(|space| {
                     cache
                         .entry((id.clone(), *space))

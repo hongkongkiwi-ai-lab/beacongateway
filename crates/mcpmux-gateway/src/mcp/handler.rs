@@ -481,6 +481,18 @@ impl McpMuxGatewayHandler {
         let mut result = InitializeResult::new(info.capabilities);
         result.protocol_version = protocol_version;
         result.server_info = info.server_info;
+        if let Some((_, id)) = &self.endpoint {
+            if self
+                .scope(client)
+                .is_some_and(|allowed| allowed.contains(id))
+            {
+                result
+                    .meta
+                    .get_or_insert_default()
+                    .0
+                    .insert("mcpmux.dev/serverId".into(), serde_json::json!(id));
+            }
+        }
         // Scoped clients cannot see or invoke the management tools. Avoid
         // advertising them repeatedly when an IDE opens several endpoints.
         if self.scope(client).is_none() {

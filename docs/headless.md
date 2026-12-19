@@ -117,12 +117,25 @@ the auth-required state. It cannot predict provider revocations.
 
 ### Named accounts
 
+On **Add server** or **Install**, enter an optional account name. Leaving it
+blank uses **Default**. The server ID stays permanent for credentials,
+permissions, tool prefixes and existing client URLs.
+
 Choose **Servers → Add account** on the source row. Enter a name such as
-Personal or Yoked, supply any new credentials, then connect or save disabled.
-For example, adding Yoked to `gmail` creates `gmail--yoked`. Its default-space
-route is `/servers/gmail--yoked/mcp`. Give clients a separate key limited to
+Personal or Work, supply any new credentials, then connect or save disabled.
+For example, adding Work to `gmail` creates `gmail--work`. Its default-space
+route is `/servers/gmail--work/mcp`. Give clients a separate key limited to
 that ID. Existing unrestricted aggregate clients may see the new account
 after it connects. Review their permissions before enabling it.
+
+Under **Manage → Account name and aliases**, rename an account or add
+another path. For example, renaming Personal to Work makes
+`/servers/gmail--work/mcp` the preferred path while the previous path still
+works. An alias such as `inbox` adds `/servers/inbox/mcp` for the same account.
+Each path resolves directly to the same server without an HTTP redirect.
+You can remove extra aliases after switching clients to the preferred path.
+Removing a path breaks connections that use it. The permanent server ID
+always works. Only the default space has individual server paths.
 
 Each entry has its own OAuth state, token storage and server settings.
 The original entry is unchanged. Local commands get fresh home, XDG, MCP

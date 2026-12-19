@@ -36,6 +36,9 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
     let server = || text("server_id");
     let name = || Ok::<_, anyhow::Error>(text("name")?.to_owned());
     match action {
+        "rename-account" | "add-alias" | "remove-alias" => {
+            return routes::edit(admin, action, &p).await
+        }
         "account" | "account-template" => {
             return accounts::run(admin, p, action == "account-template").await
         }

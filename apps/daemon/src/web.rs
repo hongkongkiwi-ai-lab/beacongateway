@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 mod accounts;
 mod manage;
+mod routes;
 use mcpmux_gateway::services::{ApprovalBroker, ApprovalRequest};
 type Pending = Arc<std::sync::Mutex<Vec<ApprovalRequest>>>;
 struct Admin {
@@ -298,31 +299,7 @@ async fn callback(
 // Web-managed installs in the default space also get individual routes.
 async fn refresh_routes(admin: &Admin) -> Result<()> {
     let _guard = admin.lock.lock().await;
-    let repos = &admin.control.runtime.repositories;
-    let space = repos
-        .space
-        .get_default()
-        .await?
-        .context("no default space")?
-        .id;
-    let rows = repos
-        .installed_server
-        .list_for_space(&space.to_string())
-        .await?;
-    let mut policy = admin.policy.write().expect("gateway policy");
-    let managed = policy.managed_ids.clone();
-    policy.endpoints.retain(|id, _| managed.contains(id));
-    for row in rows {
-        let id = row.server_id;
-        if !matches!(id.as_str(), "" | "." | "..")
-            && id
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
-        {
-            policy.endpoints.entry(id).or_insert(space);
-        }
-    }
-    Ok(())
+    routes::refresh_locked(admin, &routes::load(admin).await?).await
 }
 
 async fn api(
@@ -384,14 +361,69 @@ async fn api(
         if refresh_routes(&admin).await.is_err() {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
+        let Ok(accounts) = routes::load(&admin).await else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
         let policy = admin.policy.read().expect("gateway policy");
         return Json(
-            json!({"portals":policy.portals,"bindings":policy.bindings,"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits}),
+            json!({"accounts":accounts,"aliases":policy.aliases,"portals":policy.portals,"bindings":policy.bindings,"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits}),
         )
         .into_response();
     }
     if params.get("include_secrets").is_some_and(|x| x != false) {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    let installing = matches!(method.as_str(), "servers.create" | "servers.add");
+    let account = params["account_name"]
+        .as_str()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let default_space = installing
+        && match params["space_id"].as_str() {
+            None => true,
+            Some(id) => admin
+                .control
+                .runtime
+                .repositories
+                .space
+                .get_default()
+                .await
+                .ok()
+                .flatten()
+                .is_some_and(|s| s.id.to_string() == id),
+        };
+    if default_space {
+        let raw = params["server_id"].as_str().unwrap_or_default();
+        let id = if method == "servers.create" {
+            mcpmux_core::UserServerEntry::normalize_server_id(raw)
+        } else {
+            raw.to_owned()
+        };
+        let check = routes::available(&admin, "", &id).and_then(|_| {
+            if account.is_empty() {
+                Ok(())
+            } else {
+                routes::available(&admin, &id, &routes::path(&account, &id)?)
+            }
+        });
+        if let Err(e) = check {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error":e.to_string()})),
+            )
+                .into_response();
+        }
+    }
+    let removing = method == "servers.remove";
+    let mut params = params;
+    if let Some(obj) = params.as_object_mut() {
+        obj.remove("account_name");
+    }
+    // Save the label before starting a potentially interactive connection.
+    let start_named = method == "servers.create" && !account.is_empty() && params["enable"] == true;
+    if start_named {
+        params["enable"] = json!(false);
     }
     let req = RequestEnvelope {
         version: 1,
@@ -400,7 +432,41 @@ async fn api(
         params,
     };
     match handlers::dispatch(&admin.control, &req).await {
-        Ok(value) => Json(value).into_response(),
+        Ok(mut value) => {
+            if removing {
+                let Ok(id) = serde_json::from_value(value["id"].clone()) else {
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                };
+                if routes::forget(&admin, id).await.is_err() {
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
+            }
+            if installing {
+                if refresh_routes(&admin).await.is_err() {
+                    return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+                }
+                if !account.is_empty() {
+                    let target = json!({"space_id":value["space_id"],"server_id":value["server_id"],"name":account});
+                    if let Err(e) = routes::edit(&admin, "rename-account", &target).await {
+                        return (StatusCode::BAD_REQUEST,Json(json!({"error":format!("Installed, but could not save the account name. {e}")}))).into_response();
+                    }
+                    if start_named {
+                        let mut start = req;
+                        start.method = "servers.enable".into();
+                        start.params =
+                            json!({"space_id":value["space_id"],"server_id":value["server_id"]});
+                        if let Err(err) = handlers::dispatch(&admin.control, &start).await {
+                            start.method = "servers.disable".into();
+                            let _ = handlers::dispatch(&admin.control, &start).await;
+                            return (StatusCode::BAD_REQUEST, Json(json!({"error":err.message})))
+                                .into_response();
+                        }
+                        value["enabled"] = json!(true);
+                    }
+                }
+            }
+            Json(value).into_response()
+        }
         Err(err) => (StatusCode::BAD_REQUEST, Json(json!({"error":err.message}))).into_response(),
     }
 }
