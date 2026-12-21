@@ -4,6 +4,12 @@ This fork builds two Rust executables. The daemon owns SQLite and the gateway.
 The CLI uses a local control socket. You can run both without Tauri, Node, a
 desktop keyring or a registry account.
 
+## Cloudflare Workers
+
+For a hosted web console and remote HTTP tools, see the
+[Workers deployment guide](../deploy/cloudflare/README.md). The Worker has its own
+client keys and configuration. Local process management stays in the daemon.
+
 ## Linux with Docker Compose
 
 ```sh
@@ -73,6 +79,10 @@ set `MCPMUX_ADMIN_PORT` to change the listener port.
   credentials, restarts and upstream sign-in. Configure TOML definitions in
   the file itself. In the default space, conventional server IDs added in the
   console also get individual routes.
+- **Stats** groups routed tool calls by client ID and server across spaces.
+  The daemon records the latest 5,000 events in SQLite while the console is
+  enabled. This is best effort. It excludes built-in and portal shortcuts.
+  Failed routing can appear as Unresolved. Keys for one client share its ID.
 - **Clients, Credentials and Approvals** manage keys, limits, space locks,
   reusable credential profiles, tool requests and incoming OAuth consent.
   Review the client ID and callback before approving a request you initiated.

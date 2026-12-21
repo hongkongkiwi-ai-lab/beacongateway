@@ -1,0 +1,15 @@
+{
+  "name": "mcpmux-worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "test": "node --test *.test.js",
+    "test:local": "node local-test.mjs"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "^4.1.9",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "otpauth": "^9.6.0"
+  }
+}

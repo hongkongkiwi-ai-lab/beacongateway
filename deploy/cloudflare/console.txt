@@ -1,0 +1,280 @@
+const consent = location.pathname === '/authorize';
+const member = consent || location.pathname === '/account';
+const query = new URLSearchParams(location.search);
+const loginLabel = $('#token').parentElement;
+loginLabel.firstChild.textContent = member ? 'Member sign-in key' : 'Administrator key';
+$('#signin p').textContent = consent
+  ? 'Review the access requested by ' + query.get('client_id') + '.'
+  : member
+    ? 'Sign in to manage your own API keys and connected apps.'
+    : 'Manage members, server access and usage.';
+if (!member) {
+  const label = el('label', 'Authenticator code');
+  const otp = el('input');
+  Object.assign(otp, {
+    id: 'otp',
+    inputMode: 'numeric',
+    autocomplete: 'one-time-code',
+    pattern: '[0-9]{6}',
+    required: true,
+  });
+  label.append(otp);
+  loginLabel.after(label);
+}
+const link = el('a', member ? 'Administrator sign-in' : 'Member sign-in');
+link.href = member ? '/' : '/account';
+$('#signin').append(link);
+$('#space').hidden = true;
+$('#version').textContent = 'Cloud gateway';
+$('#health').textContent = location.origin + '/mcp';
+navigation(
+  member
+    ? { Access: ['Client access'] }
+    : { Gateway: ['Servers', 'Stats'], Access: ['Client access', 'Members'] }
+);
+let timeout;
+async function api(action, body = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (member) headers.Authorization = 'Bearer ' + token;
+  const r = await fetch((member ? '/member/' : '/admin/') + action, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+    redirect: 'error',
+  });
+  if (r.status === 401) {
+    logout();
+    throw Error('Sign-in failed or expired. Check your credentials.');
+  }
+  if (!r.ok)
+    throw Error(
+      r.status === 429
+        ? 'Too many requests. Try again in a minute.'
+        : 'Request failed. Check your permissions and try again.'
+    );
+  return r.json();
+}
+function grantForm(servers, kind) {
+  const approve = kind === 'code';
+  const f = el('form');
+  const label = el('label', kind === 'member' ? 'Member name' : 'Client name');
+  const name = el('input');
+  Object.assign(name, { required: true, maxLength: 60 });
+  label.append(name);
+  const days = el('select');
+  for (const d of [1, 7, 30, 90]) days.add(new Option(d + ' days', d, false, d === 30));
+  const duration = el('label', 'Expires in');
+  duration.append(days);
+  if (approve)
+    f.append(
+      el(
+        'p',
+        'Return to ' +
+          query.get('redirect_uri') +
+          '. Access lasts up to one hour. Only approve an app you trust.'
+      )
+    );
+  else f.append(label, duration);
+  const set = serverPicker(servers);
+  f.append(el('p', 'Includes all current and future tools on selected servers.'));
+  const submit = el(
+    'button',
+    approve ? 'Allow access' : kind === 'member' ? 'Create member' : 'Issue key',
+    'primary'
+  );
+  f.append(set, submit);
+  if (approve)
+    f.append(
+      button('Deny', () => {
+        const u = new URL(query.get('redirect_uri'));
+        u.searchParams.set('error', 'access_denied');
+        if (query.has('state')) u.searchParams.set('state', query.get('state'));
+        location.replace(u.href);
+      })
+    );
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    const ticket = epoch;
+    try {
+      const selected = new FormData(f).getAll('server');
+      if (!selected.length) throw Error('Select at least one server.');
+      const result = await api(approve ? 'approve' : 'create', {
+        label: name.value,
+        kind,
+        servers: selected,
+        days: Number(days.value),
+        query: location.search.slice(1),
+      });
+      if (ticket !== epoch) return;
+      if (approve) {
+        location.replace(result.redirect);
+        return;
+      }
+      modal(
+        kind === 'member' ? 'Member sign-in key' : 'New API key',
+        el(
+          'p',
+          kind === 'member'
+            ? 'Share privately with this member for ' + location.origin + '/account. Shown once.'
+            : 'Save this bearer key now. It appears only once.'
+        ),
+        codeBlock(kind === 'member' ? 'Member sign-in key' : 'API bearer key', result.key),
+        el('div', '', 'dialog-actions')
+      );
+      const actionRow = detail.querySelector('.dialog-actions');
+      actionRow.append(button('I saved it', () => dialog.close(), 'primary'));
+      await refresh();
+    } catch (err) {
+      report(err);
+    } finally {
+      submit.disabled = false;
+    }
+  };
+  modal(
+    approve
+      ? 'Authorize ' + query.get('client_id')
+      : kind === 'member'
+        ? 'Add member'
+        : 'New API key',
+    f
+  );
+}
+const cloudSubtitles = {
+  Servers: 'Configured upstream MCP endpoints and permitted authentication methods.',
+  'Client access': 'Issued API bearer keys and active OAuth client connections.',
+  Members: 'Delegated member accounts who can issue their own scoped credentials at /account.',
+};
+async function refresh() {
+  const ticket = ++epoch;
+  const refreshBtn = $('#refresh');
+  refreshBtn.classList.add('loading');
+  try {
+    const data = await api(page === 'Stats' ? 'stats' : 'list');
+    if (ticket !== epoch) return;
+    rows.replaceChildren();
+    actions.replaceChildren();
+    if (page === 'Stats') return usage(data.events);
+    setSubtitle(cloudSubtitles[page] || '');
+    const members = page === 'Members';
+    const active = data.clients.filter((c) => c.expires > Date.now());
+    stats({
+      Servers: data.servers.length,
+      'Active keys': active.filter((c) => c.kind === 'key').length,
+      'OAuth connections': active.filter((c) => c.kind === 'oauth').length,
+    });
+    add(
+      button('Copy endpoint', async () => {
+        await navigator.clipboard.writeText(location.origin + '/mcp');
+        report('Endpoint copied');
+      })
+    );
+    if (page === 'Servers') {
+      setFilters([]);
+      if (data.publicServers.length)
+        add(
+          button('Copy anonymous endpoint', async () => {
+            await navigator.clipboard.writeText(location.origin + '/public/mcp');
+            report('Anonymous endpoint copied');
+          })
+        );
+      for (const id of data.servers) {
+        const modes = [
+          data.keyServers.includes(id) && 'API key',
+          data.oauthServers.includes(id) && 'OAuth',
+          data.publicServers.includes(id) && 'Anonymous',
+        ].filter(Boolean);
+        row(
+          id,
+          modes.join(' · ') || 'Disabled',
+          [],
+          active.filter((c) => c.kind !== 'member' && c.grants.includes(id)).length + ' grants'
+        );
+      }
+    } else {
+      const scoped = data.clients.filter((c) => (c.kind === 'member') === members);
+      setFilters(
+        scoped.length
+          ? [
+              ['All', ''],
+              ['Active', 'active'],
+              ['Expired', 'expired'],
+            ]
+          : []
+      );
+      add(
+        button(
+          members ? 'Add member' : 'New API key',
+          () => grantForm(members ? data.servers : data.keyServers, members ? 'member' : 'key'),
+          'primary'
+        )
+      );
+      for (const c of scoped) {
+        row(
+          c.label + ' · ' + c.id.slice(0, 8),
+          [
+            c.owner || data.actor,
+            c.kind,
+            c.grants.join(', '),
+            'Expires ' + new Date(c.expires).toLocaleString(),
+          ].join(' · '),
+          [
+            button(
+              'Revoke',
+              async () => {
+                if (
+                  confirm(
+                    'Revoke ' +
+                      c.label +
+                      (members ? ' and all their keys and OAuth connections' : '') +
+                      '?'
+                  )
+                ) {
+                  await api('revoke', { id: c.id });
+                  await refresh();
+                }
+              },
+              'danger'
+            ),
+          ],
+          c.expires > Date.now() ? 'active' : 'expired'
+        );
+      }
+    }
+    if (!rows.children.length)
+      rows.append(
+        emptyState(members ? 'Add a member to delegate access.' : 'No credentials issued yet.')
+      );
+    filter();
+    if (member) $('#version').textContent = data.actor;
+  } finally {
+    refreshBtn.classList.remove('loading');
+  }
+}
+$('#refresh').onclick = () => refresh().catch(report);
+$('#logout').onclick = async () => {
+  logout();
+  if (!member) await api('logout').catch(report);
+};
+$('#signin').onsubmit = async (e) => {
+  e.preventDefault();
+  const key = $('#token').value.trim();
+  const code = $('#otp')?.value;
+  $('#signin').reset();
+  $('#error').textContent = '';
+  try {
+    $('#version').textContent = 'Cloud gateway';
+    if (member) token = key;
+    else await api('login', { key, code });
+    await openPage('Client access');
+    $('#login').hidden = true;
+    $('#shell').hidden = false;
+    clearTimeout(timeout);
+    timeout = setTimeout(logout, 1800000);
+    if (consent) grantForm((await api('list')).oauthServers, 'code');
+  } catch (err) {
+    logout();
+    $('#error').textContent = err.message;
+  }
+};
+window.addEventListener('pagehide', logout);

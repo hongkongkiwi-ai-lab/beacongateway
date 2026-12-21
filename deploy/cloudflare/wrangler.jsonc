@@ -1,0 +1,25 @@
+{
+  "name": "mcpmux",
+  "main": "worker.js",
+  "build": {"command":"node build.mjs","watch_dir":"../../apps/daemon/src/web"},
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [{"binding":"USAGE","database_name":"mcpmux-usage","migrations_dir":"../../crates/mcpmux-storage/src/usage"}],
+  "durable_objects": { "bindings": [{ "name": "STATE", "class_name": "Gateway" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
+  "ratelimits": [
+    { "name": "LOGIN", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+    { "name": "TRAFFIC", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+  ],
+  "vars": {
+    "SERVER_AUTH": {},
+    "PUBLIC_SERVERS": {},
+    "OAUTH_CLIENTS": {},
+    "SERVERS": {
+      "cloudflare": "https://docs.mcp.cloudflare.com/mcp",
+      "context7": "https://mcp.context7.com/mcp",
+    },
+  },
+}
