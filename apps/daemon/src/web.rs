@@ -111,6 +111,27 @@ pub async fn start(
                 .web_redirect
                 .set(format!("{base}/oauth2redirect"));
         }
+        let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+        control.pool_service.usage.set(tx).expect("single console");
+        let database = control.runtime.database.clone();
+        tokio::spawn(async move {
+            while let Some((actor, server, failed)) = rx.recv().await {
+                let outcome = if failed { "failed" } else { "ok" };
+                if database
+                    .lock()
+                    .await
+                    .record_tool_usage(
+                        chrono::Utc::now().timestamp_millis(),
+                        &actor,
+                        &server,
+                        outcome,
+                    )
+                    .is_err()
+                {
+                    tracing::warn!("Could not store gateway event");
+                }
+            }
+        });
         origin = Some(base.clone());
         let pending = Pending::default();
         let queue = pending.clone();
@@ -151,7 +172,11 @@ pub async fn start(
                 get(|| async {
                     (
                         [("content-type", "text/javascript")],
-                        include_str!("web/app.js"),
+                        concat!(
+                            include_str!("web/common.js"),
+                            "\n",
+                            include_str!("web/app.js")
+                        ),
                     )
                 }),
             )
@@ -319,6 +344,19 @@ async fn api(
             .is_some_and(|v| v.as_bytes() != admin.origin.as_bytes())
     {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if method == "stats" {
+        return match admin
+            .control
+            .runtime
+            .database
+            .lock()
+            .await
+            .recent_gateway_events()
+        {
+            Ok(events) => Json(json!({"events":events})).into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
     }
     if method == "servers.callback" || method == "servers.auth-status" {
         let Some((space, server)) = params["space_id"]

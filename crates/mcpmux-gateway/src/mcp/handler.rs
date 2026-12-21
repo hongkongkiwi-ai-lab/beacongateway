@@ -1079,6 +1079,13 @@ impl ServerHandler for McpMuxGatewayHandler {
                 serde_json::to_value(params.arguments.unwrap_or_default()).unwrap_or_default(),
             )
             .await;
+        if let Some(tx) = self.services.pool_services.pool_service.usage.get() {
+            let (server, failed) = tool_result
+                .as_ref()
+                .map(|r| (r.server_id.clone(), r.is_error))
+                .unwrap_or_else(|_| ("Unresolved".into(), true));
+            let _ = tx.try_send((oauth_ctx.client_id.clone(), server, failed));
+        }
         if tool_result.is_err() {
             if let Some(login) = self.sign_in(&oauth_ctx.client_id).await {
                 return Self::sign_in_response(&context.peer, login);

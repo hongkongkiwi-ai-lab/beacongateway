@@ -11,7 +11,10 @@
   <body>
     <section id="login">
       <form id="signin">
-        <div class="brand"><i></i>McpMux</div>
+        <div class="brand">
+          <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M6.5 10v4M17.5 10v4M10 17.5h4"/></svg></i>
+          <span>McpMux</span>
+        </div>
         <h1>Gateway console</h1>
         <p>Enter the administrator token for this daemon.</p>
         <label
@@ -27,40 +30,58 @@
     </section>
     <div id="shell" hidden>
       <aside>
-        <div class="brand"><i></i>McpMux</div>
-        <nav></nav>
+        <div class="brand">
+          <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M6.5 10v4M17.5 10v4M10 17.5h4"/></svg></i>
+          <span>McpMux</span>
+        </div>
+        <nav aria-label="Console sections"></nav>
         <footer>
-          <small id="version"></small><button id="logout">Sign out</button>
+          <small id="version"></small>
+          <button id="logout" type="button">Sign out</button>
         </footer>
       </aside>
       <main>
         <header>
-          <span id="health">Connecting</span>
-          <div>
-            <select aria-label="Space" id="space"></select
-            ><button id="refresh">Refresh</button>
+          <div class="header-status">
+            <span id="health" title="Click to copy gateway URL">Connecting</span>
+          </div>
+          <div class="header-controls">
+            <select aria-label="Space" id="space"></select>
+            <button id="refresh" type="button" title="Refresh (r)">Refresh</button>
+            <button id="theme" type="button" aria-label="Toggle color theme" title="Toggle theme"></button>
           </div>
         </header>
         <section id="body">
-          <div class="heading">
-            <h1 id="title"></h1>
+          <div class="heading page-header">
+            <div class="page-title">
+              <h1 id="title"></h1>
+              <small id="subtitle" class="muted"></small>
+            </div>
             <div id="actions"></div>
           </div>
           <div id="metrics"></div>
-          <input
-            type="search"
-            placeholder="Search"
-            aria-label="Filter rows"
-            id="search"
-          />
+          <div id="toolbar" class="toolbar">
+            <div class="search-wrap">
+              <svg class="search-icon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4" stroke-linecap="round"/></svg>
+              <input
+                type="search"
+                placeholder="Search"
+                aria-label="Filter rows"
+                id="search"
+              />
+              <kbd class="search-kbd" aria-hidden="true">/</kbd>
+            </div>
+            <div id="filters" class="filters" role="group" aria-label="Status filters"></div>
+            <small id="resultCount" class="result-count muted"></small>
+          </div>
           <div id="rows"></div>
         </section>
       </main>
     </div>
     <dialog>
-      <div class="heading">
+      <div class="heading dialog-header">
         <h2></h2>
-        <button id="close" aria-label="Close">×</button>
+        <button id="close" type="button" aria-label="Close">×</button>
       </div>
       <div id="detail"></div>
     </dialog>

@@ -1,131 +1,85 @@
-"use strict";
-const $ = (s) => document.querySelector(s),
-  dialog = $("dialog"),
-  detail = $("#detail"),
-  rows = $("#rows"),
-  actions = $("#actions"),
-  search = $("#search");
-let token = "",
-  page = "Servers",
-  space = "",
-  epoch = 0,
-  timer,
-  snapshot = "";
+'use strict';
 const groups = {
-  Gateway: ["Servers", "Catalog", "Library", "Built-ins"],
-  Access: ["Clients", "Credentials", "Approvals"],
-  Routing: ["Portals", "Spaces", "Feature sets", "Workspaces"],
-  System: ["Logs", "Configuration", "Diagnostics"],
+  Gateway: ['Servers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
+  Access: ['Clients', 'Credentials', 'Approvals'],
+  Routing: ['Portals', 'Spaces', 'Feature sets', 'Workspaces'],
+  System: ['Logs', 'Configuration', 'Diagnostics'],
 };
-function el(tag, text, cls) {
-  const e = document.createElement(tag);
-  if (text != null) e.textContent = text;
-  if (cls) e.className = cls;
-  return e;
-}
-function report(err) {
-  const n = dialog.open ? $("#dialogError") : $("#notice");
-  n.textContent = err.message || err;
-  n.hidden = false;
-  if (n.id === "notice") {
-    clearTimeout(timer);
-    timer = setTimeout(() => (n.hidden = true), 5500);
-  }
-}
-function button(title, action, cls) {
-  const b = el("button", title, cls);
-  b.type = "button";
-  b.onclick = async () => {
-    b.disabled = true;
-    try {
-      await action();
-    } catch (e) {
-      report(e);
-    } finally {
-      b.disabled = false;
-    }
-  };
-  return b;
-}
-function logout() {
-  token = "";
-  epoch++;
-  dialog.close();
-  rows.replaceChildren();
-  $("#shell").hidden = true;
-  $("#login").hidden = false;
-  $("#token").value = "";
-  $("#token").focus();
-}
+
+const subtitles = {
+  Servers: 'Manage installed MCP servers, accounts, OAuth connections and endpoints.',
+  Catalog: 'Browse and install servers from the registry catalog.',
+  Library: 'Custom local server definitions saved to your daemon.',
+  'Built-ins': 'Toggle built-in gateway servers and individual tools.',
+  Clients: 'Manage connected MCP clients, API keys, portal bindings and access limits.',
+  Credentials: 'Reusable OAuth and secret credential profiles linked to servers.',
+  Approvals: 'Review pending client authorizations, tool calls and remembered grants.',
+  Portals: 'Scoped MCP endpoints exposing curated tool subsets to bound clients.',
+  Spaces: 'Isolated server environments and default routing space.',
+  'Feature sets': 'Group tools and rules into reusable access sets.',
+  Workspaces: 'Bind local project folders to spaces and feature sets.',
+  Logs: 'Inspect per-server runtime logs and configure log retention.',
+  Configuration: 'Gateway port, bulk import/export and active access policy.',
+  Diagnostics: 'Daemon health checks, connectivity and configuration status.',
+};
+
 async function api(method, params = {}) {
-  const r = await fetch("/api/" + method, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: "Bearer " + token,
-    },
+  const r = await fetch('/api/' + method, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
     body: JSON.stringify(params),
-    redirect: "error",
+    redirect: 'error',
   });
   if (r.status === 401) {
     logout();
-    throw Error("Check the administrator token and console origin.");
+    throw Error('Check the administrator token and console origin.');
   }
   const body = await r.json().catch(() => null);
-  if (!r.ok) throw Error(body?.error || "Request failed (" + r.status + ")");
+  if (!r.ok) throw Error(body?.error || 'Request failed (' + r.status + ')');
   return body;
 }
-function modal(title, ...items) {
-  $("dialog h2").textContent = title;
-  detail.replaceChildren(...items);
-  const e = el("p", "", "danger");
-  e.id = "dialogError";
-  e.role = "alert";
-  detail.append(e);
-  if (!dialog.open) dialog.showModal();
-}
-dialog.onclose = () => detail.replaceChildren();
-$("#close").onclick = () => dialog.close();
-function view(title, data) {
-  const text = typeof data === "string" ? data : JSON.stringify(data, null, 2);
-  modal(
-    title,
-    el("pre", text),
-    button("Copy", async () => {
-      await navigator.clipboard.writeText(text);
-      $("#dialogError").textContent = "Copied";
-    }),
-  );
-}
-function form(title, fields, submit, initial = {}, hint = "") {
-  const f = el("form"),
+
+function form(title, fields, submit, initial = {}, hint = '') {
+  const f = el('form'),
     inputs = [];
-  for (const [key, label, kind, optional] of fields) {
-    const l = el("label", label),
-      node = el(
-        Array.isArray(kind) ? "select" : kind === "json" ? "textarea" : "input",
-      );
-    if (Array.isArray(kind))
+  if (hint) f.append(el('p', hint));
+  for (const [key, label, kind = 'text', optional = false] of fields) {
+    const l = el('label', label);
+    let node;
+    if (Array.isArray(kind)) {
+      node = el('select');
       for (const option of kind)
-        node.add(
-          new Option(...(Array.isArray(option) ? option : [option, option])),
-        );
-    if (kind === "json") {
+        node.add(new Option(...(Array.isArray(option) ? option : [option, option])));
+    } else {
+      node = el(kind === 'json' ? 'textarea' : 'input');
       node.spellcheck = false;
-      node.placeholder = key === "args" ? '["--stdio"]' : '{"KEY": "value"}';
+      node.placeholder =
+        key === 'args' ? '["--stdio"]' : kind === 'json' ? '{"KEY": "value"}' : '';
+      if (kind !== 'json')
+        node.type = kind === 'number' || kind === 'password' ? kind : 'text';
+      if (kind === 'json') {
+        node.oninput = () => {
+          const v = node.value.trim();
+          if (!v) return node.classList.remove('invalid');
+          try {
+            JSON.parse(v);
+            node.classList.remove('invalid');
+          } catch {
+            node.classList.add('invalid');
+          }
+        };
+      }
     }
-    if (kind === "number" || kind === "password") node.type = kind;
     if (key in initial)
-      node.value =
-        kind === "json" ? JSON.stringify(initial[key], null, 2) : initial[key];
+      node.value = kind === 'json' ? JSON.stringify(initial[key], null, 2) : initial[key];
     node.name = key;
     node.required = !optional;
-    node.autocomplete = "off";
+    node.autocomplete = 'off';
     l.append(node);
     f.append(l);
     inputs.push([key, node, kind]);
   }
-  const save = el("button", "Continue", "primary");
+  const save = el('button', 'Continue', 'primary');
   f.append(save);
   f.onsubmit = async (ev) => {
     ev.preventDefault();
@@ -134,9 +88,9 @@ function form(title, fields, submit, initial = {}, hint = "") {
       const data = {};
       for (const [key, node, kind] of inputs) {
         const v = node.value.trim();
-        if (v)
-          data[key] =
-            kind === "json" ? JSON.parse(v) : kind === "number" ? Number(v) : v;
+        if (!v) continue;
+        data[key] =
+          kind === 'json' ? JSON.parse(v) : kind === 'number' ? Number(v) : v;
       }
       await submit(data);
     } catch (e) {
@@ -145,195 +99,144 @@ function form(title, fields, submit, initial = {}, hint = "") {
       save.disabled = false;
     }
   };
-  modal(title, el("p", hint), f);
+  modal(title, f);
+  return f;
 }
+
 async function run(method, p = {}, show = false) {
   let result;
   try {
     result = await api(method, p);
   } catch (error) {
-    if (method === "servers.create") {
-      // A handshake can fail after the definition has already been saved.
+    if (
+      method === 'servers.create' &&
+      (await api('servers.list', { space_id: p.space_id })).some(
+        (row) => row.server_id === p.server_id && !row.enabled
+      )
+    ) {
+      dialog.close();
+      report(new Error('Server saved but connection failed. ' + error.message));
       await refresh();
-      if (
-        (await api("servers.list", { space_id: p.space_id })).some(
-          (row) => row.server_id === p.server_id && !row.enabled,
-        )
-      ) {
-        dialog.close();
-        report(
-          new Error("Server saved but connection failed. " + error.message),
-        );
-        return;
-      }
+      return;
     }
     throw error;
   }
   if (show || result?.api_key)
     view(
-      result?.api_key ? "Save this key now" : "Result",
-      result?.api_key || result.content || result,
+      result?.api_key ? 'Save this key now' : 'Result',
+      result?.api_key || result.content || result
     );
   else {
     dialog.close();
-    report("Saved");
+    report('Saved');
   }
   await refresh();
 }
-function edit(
-  label,
-  method,
-  fields,
-  params = {},
-  initial = {},
-  hint = "",
-  show = false,
-) {
-  return button(label, () =>
-    form(
-      label,
-      fields,
-      (d) => run(method, { ...params, ...d }, show),
-      initial,
-      hint,
-    ),
+
+function edit(label, method, fields, params = {}, initial = {}, hint = '', cls = '') {
+  return button(
+    label,
+    () => form(label, fields, (d) => run(method, { ...params, ...d }), initial, hint),
+    cls
   );
 }
-function remove(label, method, p) {
+
+function remove(label, method, p = {}, text = 'Remove this item?') {
   return button(
     label,
     () => {
-      if (confirm(label + "? This takes effect immediately."))
+      if (confirm(label + '? ' + text + ' This takes effect immediately.'))
         return run(method, p);
     },
-    "danger",
+    'danger'
   );
 }
-const nameField = ["name", "Name"],
-  serverField = ["server_id", "Server ID"],
-  json = (k, l, optional = true) => [k, l + " (JSON)", "json", optional];
-function add(...items) {
-  actions.append(...items);
-}
-function row(name, desc, buttons = [], status = "", container = rows) {
-  const e = el("div", null, "row"),
-    label = el("div"),
-    tools = el("div", null, "tools");
-  label.append(el("strong", name), el("small", desc));
-  tools.append(...buttons);
-  e.append(label);
-  if (status)
-    e.append(el("span", status.replaceAll("_", " "), "badge " + status));
-  e.append(tools);
-  container.append(e);
-}
-function filter() {
-  for (const r of rows.children)
-    r.hidden = !r.textContent
-      .toLowerCase()
-      .includes(search.value.toLowerCase());
-}
-search.oninput = filter;
-function stats(obj) {
-  const block = $("#metrics");
-  block.replaceChildren();
-  for (const [k, v] of Object.entries(obj)) {
-    const d = el("div", k, "stat");
-    d.append(el("b", v));
-    block.append(d);
-  }
-}
+
+const nameField = ['name', 'Name'],
+  serverField = ['server_id', 'Server ID'],
+  json = (k, l, optional = true) => [k, l + ' (JSON)', 'json', optional];
+
 function parseCallback(raw, authorization) {
-  const expected = authorization.searchParams.get("redirect_uri");
-  const state = authorization.searchParams.get("state");
+  const expected = authorization.searchParams.get('redirect_uri'),
+    state = authorization.searchParams.get('state');
   let url;
   try {
     url = new URL(raw.trim());
   } catch {
-    throw Error("Paste the full redirect URL from the browser address bar.");
+    throw Error('Paste the full redirect URL from the browser address bar.');
   }
   const query = url.searchParams;
-  const target = new URL(url);
-  target.search = "";
-  if (
-    !expected ||
-    target.href !== new URL(expected).href ||
-    !state ||
-    query.get("state") !== state ||
-    ["state", "code", "iss", "error"].some((k) => query.getAll(k).length > 1)
-  ) {
-    throw Error(
-      "This link does not match the current sign-in. Use the redirect from the tab you just opened.",
-    );
+  if (expected) {
+    const target = new URL(expected);
+    if (url.origin !== target.origin || url.pathname !== target.pathname)
+      throw Error('Paste the full redirect URL ending in ' + target.pathname + '.');
   }
-  if (query.has("error"))
-    throw Error("Access was declined. Start sign-in again.");
-  if (!query.get("code")?.trim())
-    throw Error("The link is missing the authorization code.");
-  return { state, code: query.get("code"), iss: query.get("iss") };
+  if (state && query.get('state') !== state)
+    throw Error('This link does not match the current sign-in. Use the redirect from the tab you just opened.');
+  if (query.has('error'))
+    throw Error('Access was declined. Start sign-in again.');
+  if (query.getAll('code').length > 1)
+    throw Error('This link has more than one authorization code.');
+  if (!query.get('code')?.trim())
+    throw Error('This link is missing the authorization code.');
+  return { state, code: query.get('code'), iss: query.get('iss') };
 }
 
 async function signInServer(p) {
-  const { authorization_url, space_id, server_id } = await api(
-    "servers.authenticate",
-    p,
-  );
-  const target = { space_id, server_id };
-  const url = new URL(authorization_url);
+  const { authorization_url, space_id, server_id } = await api('servers.authenticate', p);
+  const target = { space_id, server_id },
+    url = new URL(authorization_url);
   if (
-    url.protocol !== "https:" &&
+    url.protocol !== 'https:' &&
     !(
-      url.protocol === "http:" &&
-      ["localhost", "127.0.0.1"].includes(url.hostname)
+      url.protocol === 'http:' &&
+      ['localhost', '127.0.0.1'].includes(url.hostname)
     )
   )
-    throw Error("Insecure sign-in URL");
-  const link = el("a", "Continue to " + url.host);
+    throw Error('Insecure sign-in URL');
+  const link = el('a', 'Continue to ' + url.host);
   link.href = url.href;
-  link.target = "_blank";
-  link.rel = "noopener noreferrer";
-  const status = el(
-    "p",
-    "Waiting for sign-in. This window will close when the server connects.",
-  );
-  status.role = "status";
-  const manual = el("details");
-  const label = el("label", "Callback URL");
-  const input = el("input");
-  input.type = "url";
-  input.autocomplete = "off";
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  const status = el('p', 'Waiting for sign-in in the browser window...');
+  status.role = 'status';
+  const manual = el('details'),
+    label = el('label', 'Full redirect URL'),
+    input = el('input');
+  input.type = 'url';
   input.spellcheck = false;
-  input.placeholder = "Paste the full redirect URL";
+  input.placeholder = 'Paste the full redirect URL';
   label.append(input);
   const submit = button(
-    "Complete sign-in",
+    'Complete sign-in',
     async () => {
       const callback = parseCallback(input.value, url);
-      await api("servers.callback", { ...target, callback });
+      await api('servers.callback', { ...target, callback });
       if (!active()) return;
-      input.value = "";
+      input.value = '';
       manual.hidden = true;
-      $("#dialogError").textContent = "";
-      status.textContent = "Callback accepted. Checking the connection…";
+      $('#dialogError').textContent = '';
+      status.textContent = 'Callback accepted. Checking the connection...';
       check();
     },
-    "primary",
+    'primary'
   );
   manual.append(
-    el("summary", "Paste a callback URL instead"),
+    el('summary', 'Paste a callback URL instead'),
     el(
-      "p",
-      "If the redirect cannot reach McpMux, copy the entire URL from the browser address bar after approving access.",
+      'p',
+      'If the redirect cannot reach McpMux, copy the entire URL from the browser address bar after approving access.'
     ),
     label,
-    submit,
+    submit
   );
-  const retry = button("Start again", () => signInServer(target));
+  const retry = button(
+    'Start again',
+    () => signInServer(target),
+    'primary'
+  );
   retry.hidden = true;
-  modal("Authorize " + server_id, link, status, manual, retry);
-
-  const channel =
-    "BroadcastChannel" in window ? new BroadcastChannel("mcpmux-oauth") : null;
+  modal('Sign in to ' + server_id, link, status, manual, retry);
   let next,
     checking = false,
     stopped = false;
@@ -342,16 +245,15 @@ async function signInServer(p) {
     stopped = true;
     clearTimeout(next);
     channel?.close();
-    window.removeEventListener("focus", check);
-    dialog.removeEventListener("close", stop);
-    input.value = "";
+    window.removeEventListener('focus', check);
+    dialog.removeEventListener('close', stop);
   }
   function failed(message) {
     stop();
     status.textContent = message;
     link.hidden = manual.hidden = true;
     retry.hidden = false;
-    $("#dialogError").textContent = "";
+    $('#dialogError').textContent = '';
   }
   const deadline = Date.now() + 300000;
   async function check() {
@@ -360,390 +262,577 @@ async function signInServer(p) {
     clearTimeout(next);
     checking = true;
     try {
-      const result = await api("servers.auth-status", target);
+      const result = await api('servers.auth-status', target);
       if (!active()) return stop();
-      if (result.status === "connected") {
+      if (result.status === 'connected') {
         stop();
         dialog.close();
-        report(server_id + " connected");
+        report(server_id + ' connected');
         refresh().catch(report);
         return;
       }
-      if (
-        ["auth_required", "error", "disconnected", null].includes(result.status)
-      )
-        return failed(
-          "Sign-in did not finish. Check the server or start again.",
-        );
-      if (result.status === "connecting")
-        status.textContent = "Connecting to the server…";
+      if (['error', 'disconnected', 'auth_required'].includes(result.status))
+        return failed('Sign-in did not finish. Check the server or start again.');
+      status.textContent = 'Connecting to the server...';
     } catch {
       if (!active()) return stop();
-      status.textContent = "The console is unavailable. Retrying…";
+      status.textContent = 'The console is unavailable. Retrying...';
     } finally {
       checking = false;
+      if (Date.now() >= deadline)
+        return failed('Sign-in timed out. Start again to get a new link.');
+      if (active()) next = setTimeout(check, 2000);
     }
-    if (Date.now() >= deadline)
-      return failed("Sign-in timed out. Start again to get a new link.");
-    next = setTimeout(check, 2000);
   }
-  dialog.addEventListener("close", stop);
-  window.addEventListener("focus", check);
+  dialog.addEventListener('close', stop);
+  window.addEventListener('focus', check);
+  const channel =
+    'BroadcastChannel' in window ? new BroadcastChannel('mcpmux-oauth') : null;
   if (channel) channel.onmessage = check;
   check();
 }
+
 async function addAccount(s, target) {
-  const template = await api("manage.account-template", target);
-  const fields = [["name", "Account name (e.g. Personal or Work)"]];
-  if (template.needs_url) fields.push(["url", "New account endpoint URL"]);
+  const template = await api('manage.account-template', target),
+    fields = [['name', 'Account name (for example Personal or Work)']];
+  if (template.needs_url) fields.push(['url', 'New account endpoint URL']);
   if (template.needs_args)
-    fields.push(json("args", "Command arguments for this account", false));
+    fields.push(json('args', 'Command arguments for this account', false));
   if (template.registration)
     fields.push([
-      "registration",
-      "Google OAuth application",
+      'registration',
+      'Google OAuth application',
       [
-        ["Use the same app with a separate Google login", "shared"],
-        ["Use a different OAuth application", "new"],
+        ['use the same app with a separate Google login', 'shared'],
+        ['use a different OAuth application', 'new'],
       ],
     ]);
-  template.fields.forEach((key, i) =>
+  for (const key of template.fields)
     fields.push([
-      "value" + i,
-      (template.stdio ? "Environment · " : "Header · ") + key,
-      "password",
+      'v_' + key,
+      (template.stdio ? 'Environment: ' : 'Header: ') + key,
+      'password',
       true,
-    ]),
-  );
+    ]);
   fields.push([
-    "start",
-    "After saving",
+    'start',
+    'After saving',
     [
-      ["Connect now", "connect"],
-      ["Keep disabled", "disabled"],
+      ['Connect now', 'connect'],
+      ['Keep disabled', 'disabled'],
     ],
   ]);
-  form(
-    "Add account to " + s.name,
+  const f = form(
+    'Add account to ' + s.name,
     fields,
     async (d) => {
       const values = Object.fromEntries(
-        template.fields.map((key, i) => [key, d["value" + i]]),
-      );
-      const saved = await api("manage.account", {
-        ...target,
-        name: d.name,
-        args: d.args,
-        url: d.url,
-        values,
-        reuse_registration: d.registration === "shared",
-      });
-      const account = { space_id: saved.space_id, server_id: saved.server_id };
-      if (d.start === "disabled") {
+          template.fields.map((key, i) => [key, d['v_' + key]]).filter(([, v]) => v)
+        ),
+        result = await api('manage.account', {
+          ...target,
+          name: d.name,
+          url: d.url,
+          args: d.args,
+          values,
+          reuse_registration: d.registration !== 'new',
+        }),
+        account = { space_id: target.space_id, server_id: result.saved.server_id };
+      if (d.start === 'disabled') {
         dialog.close();
-        report("Saved " + saved.server_id);
+        report('Saved ' + result.saved.server_id);
         await refresh();
         return;
       }
       modal(
-        "Connecting " + d.name,
-        el(
-          "p",
-          "Approve access if a browser window opens. You can close this dialog while McpMux connects.",
-        ),
+        'Connecting ' + d.name,
+        el('p', 'Approve access if a browser window opens. You can close this dialog while McpMux connects.'),
+        el('progress')
       );
       const progress = detail.firstChild;
       try {
-        const result = await api("servers.enable", account);
+        const result = await api('servers.enable', account);
         if (!dialog.open || !detail.contains(progress)) return;
-        if (result.status === "auth_required") await signInServer(account);
+        if (result.status === 'auth_required') await signInServer(account);
         else {
           dialog.close();
-          report(saved.server_id + " connected");
+          report(result.saved.server_id + ' connected');
+          await refresh();
         }
       } catch (e) {
-        if (dialog.open && detail.contains(progress))
-          modal(
-            "Account saved",
-            el(
-              "p",
-              "Check the configuration for " +
-                saved.server_id +
-                " and retry from its server entry.",
-            ),
-            el("p", e.message, "danger"),
-          );
-      } finally {
-        if (token) await refresh();
+        if (!dialog.open || !detail.contains(progress)) return;
+        modal(
+          'Account saved',
+          el(
+            'p',
+            'Check the configuration for ' +
+              result.saved.server_id +
+              ' and retry from its server entry.'
+          ),
+          el('p', e.message, 'danger')
+        );
+        await refresh();
       }
     },
     {},
-    "Each account has its own endpoint and credentials. Enter fresh values where needed. Existing access tokens and profiles are never copied." +
+    'Each account has its own sign-in and credentials. Enter fresh values only if existing access tokens should not be copied.' +
       (template.stdio
-        ? " Local helpers get a private home directory. Confirm the identity used by helpers that manage their own login."
-        : ""),
+        ? ' Local helpers get a private home directory. Confirm the identity used by helpers that manage their own login.'
+        : '')
   );
-  const input = detail.querySelector('[name="name"]');
-  const preview = el("small");
+  const input = detail.querySelector('[name="name"]'),
+    preview = el('small');
   input.after(preview);
   input.oninput = () => {
     const suffix = input.value
       .toLowerCase()
       .match(/[a-z0-9]+/g)
-      ?.join("-");
-    preview.textContent = suffix
-      ? "/servers/" + s.server_id + "--" + suffix + "/mcp"
-      : "";
+      ?.join('-');
+    preview.textContent = suffix ? '/servers/' + s.server_id + '--' + suffix + '/mcp' : '';
   };
   if (template.registration) {
     const app = detail.querySelector('[name="registration"]');
     app.onchange = () =>
       template.fields.forEach((key, i) => {
-        if (!["GOOGLE_MCP_CLIENT_ID", "GOOGLE_MCP_CLIENT_SECRET"].includes(key))
-          return;
-        const field = detail.querySelector('[name="value' + i + '"]');
-        field.parentElement.hidden = app.value === "shared";
-        field.required = app.value !== "shared";
+        if (!['GOOGLE_MCP_CLIENT_ID', 'GOOGLE_MCP_CLIENT_SECRET'].includes(key)) return;
+        const field = detail.querySelector('[name="v_' + key + '"]');
+        field.parentElement.hidden = app.value === 'shared';
+        field.required = app.value === 'new';
       });
     app.onchange();
   }
 }
-const initialName = [
-  "account_name",
-  "Account name (optional, defaults to Default)",
-  null,
+
+const accountNameField = [
+  'account_name',
+  'Account name (optional, defaults to Default)',
+  'text',
   true,
 ];
-const endpoint = (id) => "/servers/" + id + "/mcp";
-
-function accountTitle(s, paths) {
+const endpoint = (id) => '/servers/' + id + '/mcp';
+const accountTitle = (s, paths) => {
   const label =
-    paths?.label ??
-    (s.server_id.includes("--") ? s.name.split(" · ")[1] : null) ??
-    "Default";
-  const base = s.server_id.includes("--") ? s.name.split(" · ")[0] : s.name;
-  return { title: base + " · " + label, label };
-}
+    paths?.label ?? (s.server_id.includes('--') ? s.server_id.split('--')[1] : null) ?? 'Default';
+  const base = s.server_id.includes('--') ? s.server_id.split('--')[0] : s.name;
+  return { title: base + ' · ' + label, label };
+};
 
 function accountPaths(s, p, paths, scoped) {
-  const { title, label } = accountTitle(s, paths);
-  const preferred = paths?.preferred || s.server_id;
-  const list = el("div");
-  const controls = el("div", null, "tools");
+  const { title, label } = accountTitle(s, paths),
+    preferred = paths?.preferred || s.server_id;
+  const list = el('div', null, 'modal-list'),
+    controls = el('div', null, 'dialog-actions');
   controls.append(
     edit(
-      "Rename account",
-      "manage.rename-account",
-      [["name", "Account name", null, true]],
+      'Rename account',
+      'manage.rename-account',
+      [['name', 'Account name', 'text', true]],
       p,
       { name: label },
       scoped
-        ? "The previous URL will keep working. Update clients to the new URL before removing an old alias, or those connections will stop working. Leave blank for Default."
-        : "This space uses the shared gateway URL. Renaming changes the display name only.",
-    ),
+        ? 'Previous URLs keep working. Update clients to the new URL before removing an old alias, or those connections will stop working. Leave blank for Default.'
+        : 'This space uses the shared gateway URL. Renaming changes the display name only.'
+    )
   );
   if (scoped) {
-    row("Preferred", endpoint(preferred), [], "", list);
+    row('Preferred', endpoint(preferred), [], 'active', list);
     if (preferred !== s.server_id)
-      row("Permanent", endpoint(s.server_id), [], "", list);
-    for (const alias of paths?.aliases || []) {
+      row('Server ID', endpoint(s.server_id), [], '', list);
+    for (const alias of paths?.aliases || [])
       row(
-        "Alias",
+        'Alias',
         endpoint(alias),
         [
           button(
-            "Remove",
+            'Remove',
             async () => {
               if (
                 confirm(
-                  "Remove " +
+                  'Remove alias ' +
                     endpoint(alias) +
-                    "? Clients using this path will stop working. Switch them to " +
+                    '? Clients using this path will stop working. Switch them to ' +
                     endpoint(preferred) +
-                    " first.",
+                    ' first.'
                 )
               )
-                await run("manage.remove-alias", { ...p, alias });
+                await run('manage.remove-alias', { ...p, alias });
             },
-            "danger",
+            'danger'
           ),
         ],
-        "",
-        list,
+        '',
+        list
       );
-    }
     controls.append(
       edit(
-        "Add alias",
-        "manage.add-alias",
-        [["alias", "Alias (e.g. mail)"]],
+        'Add alias',
+        'manage.add-alias',
+        [['alias', 'Alias (e.g. mail)']],
         p,
         {},
-        "Enter a path name. For example, mail adds /servers/mail/mcp with the same credentials and permissions.",
-      ),
+        'For example, mail adds /servers/mail/mcp with the same credentials and permissions.'
+      )
     );
   }
-  modal(title, list, controls);
+  modal(
+    title,
+    el(
+      'p',
+      scoped
+        ? 'MCP clients can connect through any URL listed here.'
+        : 'Only the default space uses per-server URLs.'
+    ),
+    controls,
+    list
+  );
 }
+
+function logsView(title, data) {
+  if (!Array.isArray(data) || !data.length || typeof data[0] !== 'object')
+    return view(title, data);
+  const query = el('input');
+  query.type = 'search';
+  query.placeholder = 'Filter logs…';
+  query.setAttribute('aria-label', 'Filter logs');
+  const level = el('select');
+  level.setAttribute('aria-label', 'Filter log level');
+  for (const [label, value] of [
+    ['All levels', ''],
+    ['Error', 'error'],
+    ['Warn', 'warn'],
+    ['Info', 'info'],
+    ['Debug', 'debug'],
+  ])
+    level.add(new Option(label, value));
+  let rawMode = false;
+  const rawBtn = button('Raw JSON', () => {
+    rawMode = !rawMode;
+    rawBtn.textContent = rawMode ? 'Formatted' : 'Raw JSON';
+    render();
+  });
+  const copyBtn = button('Copy', async () => {
+    await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+    $('#dialogError').classList.remove('danger');
+    $('#dialogError').textContent = 'Copied';
+  });
+  const controls = el('div', null, 'inline-filter');
+  controls.append(query, level, rawBtn, copyBtn);
+  const body = el('div');
+
+  function render() {
+    body.replaceChildren();
+    if (rawMode) {
+      body.append(el('pre', JSON.stringify(data, null, 2)));
+      return;
+    }
+    const q = query.value.trim().toLowerCase();
+    const lvl = level.value;
+    const list = el('div', null, 'modal-list');
+    let count = 0;
+    for (const entry of data) {
+      const rawLevel = String(entry.level || entry.severity || 'info').toLowerCase();
+      if (lvl && !rawLevel.includes(lvl)) continue;
+      const msg =
+        entry.message || entry.msg || entry.text || JSON.stringify(entry);
+      const ts = entry.timestamp || entry.time || entry.at || '';
+      const timeStr = ts
+        ? new Date(ts).toLocaleTimeString(undefined, { hour12: false })
+        : '';
+      if (q && !(rawLevel + ' ' + msg + ' ' + timeStr).toLowerCase().includes(q))
+        continue;
+      const item = el('div', null, 'log-entry');
+      const badgeKind = rawLevel.includes('err')
+        ? 'error'
+        : rawLevel.includes('warn')
+          ? 'warn'
+          : rawLevel.includes('info')
+            ? 'ok'
+            : '';
+      item.append(
+        el('span', timeStr || '—', 'log-time'),
+        el('span', rawLevel, 'badge ' + badgeKind),
+        el('span', msg)
+      );
+      list.append(item);
+      count++;
+    }
+    if (!count) list.append(emptyState('No matching log entries.'));
+    body.append(list);
+  }
+  query.oninput = level.onchange = render;
+  render();
+  modal(title, controls, body);
+}
+
+function featuresView(title, data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data))
+    return view(title, data);
+  const sections = [
+    ['Tools', Array.isArray(data.tools) ? data.tools : []],
+    ['Resources', Array.isArray(data.resources) ? data.resources : []],
+    ['Prompts', Array.isArray(data.prompts) ? data.prompts : []],
+  ].filter(([, list]) => list.length > 0);
+  if (!sections.length) return view(title, data);
+
+  const query = el('input');
+  query.type = 'search';
+  query.placeholder = 'Filter tools, resources, prompts…';
+  query.setAttribute('aria-label', 'Filter features');
+  let rawMode = false;
+  const rawBtn = button('Raw JSON', () => {
+    rawMode = !rawMode;
+    rawBtn.textContent = rawMode ? 'Structured' : 'Raw JSON';
+    render();
+  });
+  const copyBtn = button('Copy', async () => {
+    await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
+    $('#dialogError').classList.remove('danger');
+    $('#dialogError').textContent = 'Copied';
+  });
+  const controls = el('div', null, 'inline-filter');
+  controls.append(query, rawBtn, copyBtn);
+  const body = el('div');
+
+  function render() {
+    body.replaceChildren();
+    if (rawMode) {
+      body.append(el('pre', JSON.stringify(data, null, 2)));
+      return;
+    }
+    const q = query.value.trim().toLowerCase();
+    const list = el('div', null, 'modal-list');
+    let count = 0;
+    for (const [heading, items] of sections) {
+      const matched = items.filter((item) => {
+        const name = item.name || item.uri || '';
+        const desc = item.description || '';
+        return !q || (name + ' ' + desc).toLowerCase().includes(q);
+      });
+      if (!matched.length) continue;
+      list.append(sectionHeader(heading, matched.length));
+      for (const item of matched) {
+        const name = item.name || item.uri || 'Unnamed';
+        const desc = item.description || item.mimeType || '';
+        row(
+          name,
+          desc,
+          [button('Schema', () => view(name, item))],
+          item.enabled === false ? 'disabled' : '',
+          list
+        );
+        count++;
+      }
+    }
+    if (!count) list.append(emptyState('No matching features.'));
+    body.append(list);
+  }
+  query.oninput = render;
+  render();
+  modal(title, controls, body);
+}
+
 function serverDialog(s, p, path, managed, paths) {
-  const b = el("div", null, "tools");
-  b.append(
-    button("Features", async () =>
-      view("Features", await api("servers.features", p)),
+  const inspectTools = el('div', null, 'tools'),
+    configTools = el('div', null, 'tools'),
+    lifeTools = el('div', null, 'tools');
+  inspectTools.append(
+    button('Features', async () =>
+      featuresView('Features · ' + s.name, await api('servers.features', p))
     ),
-    button("Details", async () =>
-      view("Details", await api("servers.inspect", p)),
+    button('Details', async () =>
+      view('Details · ' + s.name, await api('servers.inspect', p))
     ),
-    button("Logs", async () => view("Server logs", await api("logs.list", p))),
+    button('Logs', async () =>
+      logsView('Server logs · ' + s.name, await api('logs.list', p))
+    )
+  );
+  configTools.append(
     edit(
-      "Configure",
-      "servers.configure",
+      'Configure',
+      'servers.configure',
       [
-        json("inputs", "Inputs"),
-        json("env", "Environment"),
-        json("args", "Arguments"),
-        json("headers", "Headers"),
+        json('inputs', 'Inputs'),
+        json('env', 'Environment'),
+        json('args', 'Arguments'),
+        json('headers', 'Headers'),
       ],
       p,
       {},
-      "Enter changed keys only. Use null to remove a key. Restart to apply changes.",
+      'Enter changed keys only. Use null to remove a key. Restart to apply changes.'
     ),
-    button("Link profile", async () => {
-      const profiles = await api("manage.profiles");
+    button('Account name and aliases', () =>
+      accountPaths(s, p, paths, path !== '/mcp')
+    ),
+    button('Link profile', async () => {
+      const profiles = await api('manage.profiles');
       form(
-        "Credential profile",
+        'Credential profile',
         [
           [
-            "profile_id",
-            "Profile",
+            'profile_id',
+            'Profile',
             [
-              ["Unlink", "none"],
-              ...profiles
-                .filter((x) => x.server_id === p.server_id)
-                .map((x) => [x.name, x.id]),
+              ['None (server-owned credentials)', 'none'],
+              ...profiles.map((x) => [x.name, x.id]),
             ],
           ],
         ],
         (d) =>
-          run("manage.link", {
+          run('manage.link', {
             ...p,
-            profile_id: d.profile_id === "none" ? null : d.profile_id,
+            profile_id: d.profile_id === 'none' ? null : d.profile_id,
           }),
+        { profile_id: 'none' }
       );
     }),
     edit(
-      "Export",
-      "config.export",
-      [["format", "Format", ["cursor", "claude", "vscode"]]],
-      p,
+      'Export',
+      'config.export',
+      [['format', 'Format', ['cursor', 'claude', 'vscode']]],
+      { space_id: space, server_ids: [s.server_id] },
       {},
-      "Secrets are omitted.",
-      true,
-    ),
-    button("Authenticate", () => signInServer(p)),
-    button("Restart", () => run("manage.restart", p)),
+      'Secrets are omitted.'
+    )
+  );
+  lifeTools.append(
+    button('Authenticate', () => signInServer(p)),
+    button('Restart', () => run('manage.restart', p)),
     managed
-      ? el("small", "Remove this server in gateway.toml.")
-      : remove("Remove server", "servers.remove", p),
+      ? el('small', 'Remove this server in gateway.toml.')
+      : remove('Remove server', 'servers.remove', p)
   );
-  modal(
-    accountTitle(s, paths).title,
-    el("pre", path),
-    el("p", s.message || s.server_id),
-    button("Account name and aliases", () =>
-      accountPaths(s, p, paths, path !== "/mcp"),
-    ),
-    b,
-  );
+
+  const items = [];
+  if (s.message) items.push(el('p', s.message, s.status === 'error' ? 'danger' : ''));
+  const fullUrl =
+    path === '/mcp' ? $('#health').textContent : new URL(path, location.origin).href;
+  items.push(codeBlock('MCP endpoint', fullUrl));
+
+  const s1 = el('div', null, 'modal-section');
+  s1.append(el('h3', 'Inspect & debug'), inspectTools);
+  const s2 = el('div', null, 'modal-section');
+  s2.append(el('h3', 'Configuration'), configTools);
+  const s3 = el('div', null, 'modal-section');
+  s3.append(el('h3', 'Lifecycle'), lifeTools);
+  items.push(s1, s2, s3);
+
+  modal(accountTitle(s, paths).title, ...items);
 }
+
+const queries = {
+  Servers: 'servers.list',
+  Catalog: 'registry.list',
+  Library: 'library.list',
+  'Built-ins': 'manage.builtins',
+  Clients: 'clients.list',
+  Credentials: 'manage.profiles',
+  Approvals: 'manage.approvals',
+  Portals: 'policy',
+  Spaces: 'spaces.list',
+  'Feature sets': 'feature-sets.list',
+  Workspaces: 'workspaces.list',
+  Logs: 'servers.list',
+  Configuration: 'port.get',
+  Diagnostics: 'doctor',
+};
+
 async function render(ticket) {
   const current = page,
-    sp = { space_id: space };
-  const method = {
-    Servers: "servers.list",
-    Catalog: "registry.list",
-    Library: "library.list",
-    "Built-ins": "manage.builtins",
-    Clients: "clients.list",
-    Credentials: "manage.profiles",
-    Approvals: "manage.approvals",
-    Portals: "policy",
-    Spaces: "spaces.list",
-    "Feature sets": "feature-sets.list",
-    Workspaces: "workspaces.list",
-    Logs: "servers.list",
-    Configuration: "port.get",
-    Diagnostics: "doctor",
-  }[current];
+    sp = { space_id: space },
+    method = queries[current];
   const data = await api(
     method,
-    ["Servers", "Logs", "Feature sets", "Workspaces", "Built-ins"].includes(
-      page,
-    )
+    ['Servers', 'Logs', 'Feature sets', 'Workspaces', 'Built-ins'].includes(current)
       ? sp
-      : {},
+      : {}
   );
-  const policy = await api("policy");
+  const policy = await api('policy');
   if (ticket !== epoch) return;
+
+  // Update sidebar attention badges in background
+  if (current === 'Servers' && Array.isArray(data)) {
+    const needsAuth = data.filter((x) => x.status === 'auth_required').length;
+    setNavBadge('Servers', needsAuth, 'warn');
+  } else if (current === 'Approvals' && data) {
+    const pendingTotal =
+      (data.consents?.length || 0) + (data.requests?.length || 0);
+    setNavBadge('Approvals', pendingTotal, 'warn');
+  }
+
   const state = JSON.stringify([current, space, data, policy]);
   if (state === snapshot) return;
   snapshot = state;
   rows.replaceChildren();
   actions.replaceChildren();
   stats({});
+  setFilters();
+  setSubtitle(subtitles[current] || '');
   search.hidden = !Array.isArray(data);
-  if (page === "Servers") {
+
+  if (page === 'Servers') {
+    const needsAuth = data.filter((x) => x.status === 'auth_required').length;
+    const connected = data.filter((x) => x.status === 'connected').length;
     stats({
       Installed: data.length,
-      Connected: data.filter((x) => x.status === "connected").length,
-      "Needs sign-in": data.filter((x) => x.status === "auth_required").length,
+      Connected: connected,
+      'Needs sign-in': needsAuth,
+      Disabled: data.filter((x) => !x.enabled).length,
     });
+    setFilters(
+      [
+        ['All', ''],
+        ['Connected', 'connected'],
+        ['Needs sign-in', 'auth_required'],
+        ['On demand', 'on_demand'],
+        ['Disabled', 'disabled'],
+        ['Error', 'error'],
+      ],
+      (r, f) =>
+        f === 'on_demand'
+          ? r.dataset.status === 'on demand' || r.dataset.status === 'on_demand'
+          : r.dataset.status === f
+    );
     const create = edit(
-      "Add server",
-      "servers.create",
+      'Add server',
+      'servers.create',
       [
         serverField,
-        initialName,
-        ["url", "HTTP URL", null, true],
-        ["command", "Stdio command", null, true],
-        json("args", "Arguments"),
-        json("headers", "Headers"),
-        json("env", "Environment"),
-        json("inputs", "Inputs"),
+        accountNameField,
+        ['url', 'HTTP URL', 'text', true],
+        ['command', 'Stdio command', 'text', true],
+        json('args', 'Arguments'),
+        json('headers', 'Headers'),
+        json('env', 'Environment'),
+        json('inputs', 'Inputs'),
       ],
       { ...sp, enable: true },
       {},
-      "Enter a URL or a trusted executable. Commands run with the daemon’s permissions.",
+      'Enter a URL or a trusted executable. Commands run with the daemon\'s permissions.',
+      'primary'
     );
-    create.className = "primary";
     add(create);
-    const ids = new Set(data.map((s) => s.server_id));
-    const parent = (id) =>
-      ids.has(id.split("--")[0]) ? id.split("--")[0] : id;
+    const ids = new Set(data.map((s) => s.server_id)),
+      parent = (id) => (id.split('--')[0] !== id && ids.has(id.split('--')[0]) ? id.split('--')[0] : id);
     const ordered = [...data].sort(
       (a, b) =>
         parent(a.server_id).localeCompare(parent(b.server_id)) ||
-        a.server_id.length - b.server_id.length,
+        a.server_id.length - b.server_id.length
     );
     for (const s of ordered) {
-      const paths = policy.accounts?.[s.id];
       const p = { ...sp, server_id: s.server_id },
+        paths = policy.accounts?.[s.server_id],
         path =
-          policy.servers[s.server_id] === space
+          policy.endpoints?.[s.server_id] ||
+          (policy.servers[s.server_id]
             ? endpoint(paths?.preferred || s.server_id)
-            : "/mcp";
+            : '/mcp');
       const tools = [
-        button(s.enabled ? "Disable" : "Enable", () =>
-          run(s.enabled ? "servers.disable" : "servers.enable", p),
+        button(
+          s.enabled ? 'Disable' : 'Enable',
+          () => run(s.enabled ? 'servers.disable' : 'servers.enable', p)
         ),
-        button("Manage", () =>
-          serverDialog(
-            s,
-            p,
-            path,
-            policy.managed.includes(s.server_id) && path !== "/mcp",
-            paths,
-          ),
+        button('Manage', () =>
+          serverDialog(s, p, path, policy.managed.includes(s.server_id), paths)
         ),
       ];
       const isAccount = parent(s.server_id) !== s.server_id;
@@ -751,543 +840,695 @@ async function render(ticket) {
         tools.splice(
           1,
           0,
-          button("Add account", () => addAccount(s, p)),
+          button('Add account', () => addAccount(s, p))
         );
-      if (s.status === "auth_required")
-        tools.unshift(button("Sign in", () => signInServer(p), "primary"));
-      row(
+      if (s.status === 'auth_required')
+        tools.unshift(button('Sign in', () => signInServer(p), 'primary'));
+      const statusLabel = !s.enabled
+        ? 'disabled'
+        : s.deferred
+          ? 'on demand'
+          : s.status;
+      const r = row(
         accountTitle(s, paths).title,
-        [path, ...(paths?.aliases || []).map(endpoint)].join(" · "),
+        [path, ...(paths?.aliases || []).map(endpoint)].join(' · '),
         tools,
-        !s.enabled ? "disabled" : s.deferred ? "on demand" : s.status,
+        statusLabel
       );
-      if (isAccount) rows.lastChild.classList.add("account");
+      if (isAccount) r.classList.add('account');
     }
-  } else if (page === "Portals") {
+  } else if (page === 'Portals') {
+    const portalEntries = Object.entries(policy.portals);
+    const boundClients = Object.keys(policy.bindings).length;
+    stats({
+      Portals: portalEntries.length,
+      'Bound clients': boundClients,
+      'Available servers': Object.keys(policy.servers).length,
+    });
     const configure = (id, portal) =>
       edit(
-        id ? "Edit portal" : "Create portal",
-        "manage.portal",
+        id ? 'Edit' : 'Create portal',
+        'manage.portal',
         [
-          ...(id
-            ? []
-            : [["id", "Portal ID (lowercase letters, digits and hyphens)"]]),
-          ["portal", "Portal configuration", "json"],
+          ['id', 'Portal ID (lowercase letters, digits and hyphens)'],
+          json('portal', 'Portal configuration', false),
         ],
-        id ? { id } : {},
+        {},
         {
+          id: id || '',
           portal: portal || {
             space_id: space,
             servers: [],
-            mode: "compact",
+            mode: 'compact',
             tools: null,
             automatic: [],
             max_result_bytes: 32768,
             web_search: false,
           },
         },
-        "Choose server IDs and standard, minimal or compact mode. Tools accepts qualified names or null for all granted tools. Only automatic names skip approval. Bind a client under Clients to restrict its other routes.",
+        'Choose server IDs and standard, minimal or compact mode. Tools accepts qualified names or null for all granted tools. Only automatic names skip approval. Bind a client under Clients to restrict its other routes.',
+        id ? '' : 'primary'
       );
     add(configure());
-    for (const [id, portal] of Object.entries(policy.portals))
+    for (const [id, portal] of portalEntries)
       row(
         id,
-        "/portals/" + id + "/mcp · " + portal.servers.join(", "),
+        '/portals/' +
+          id +
+          '/mcp · ' +
+          (portal.servers.join(', ') || 'no servers'),
         [
           configure(id, portal),
-          remove("Remove portal", "manage.portal", { id, portal: null }),
+          remove('Remove', 'manage.portal', { id, portal: null }),
         ],
-        portal.mode,
+        portal.mode
       );
-  } else if (page === "Clients") {
+  } else if (page === 'Clients') {
+    const bound = data.filter((c) => policy.bindings[c.id]).length;
+    const customLimits = data.filter((c) => policy.clients[c.id]).length;
+    stats({
+      Clients: data.length,
+      'Bound to portal': bound,
+      'Custom access': customLimits,
+    });
     add(
       edit(
-        "Create client",
-        "clients.create",
-        [nameField],
-        { client_type: "custom" },
+        'Create client',
+        'clients.create',
+        [
+          nameField,
+          ['client_type', 'Type', ['custom', 'cursor', 'claude', 'vscode']],
+        ],
         {},
-        "Save the API key when it appears. Review the client’s grants before sharing it.",
-      ),
+        {},
+        'Save the API key shown next. Review the client\'s grants before sharing it.',
+        'primary'
+      )
     );
     for (const c of data) {
       const id = c.id,
         limit = policy.limits[id],
-        configured = policy.clients ? policy.clients[id] || [] : ["*"];
+        configured = policy.clients[id];
+      const desc = [
+        id,
+        policy.bindings[id] ? 'portal: ' + policy.bindings[id] : null,
+        limit
+          ? 'limit: ' + limit.join(', ')
+          : configured
+            ? 'configured: ' + (configured.join(', ') || 'none')
+            : 'inherited access',
+      ]
+        .filter(Boolean)
+        .join(' · ');
       row(
         c.name,
-        id +
-          " · Configured " +
-          (configured.join(", ") || "none") +
-          " · Limit " +
-          (limit ? limit.join(", ") || "none" : "inherited"),
+        desc,
         [
-          button("Portal", () =>
+          button('Portal', () =>
             form(
-              "Bind client to a portal",
+              'Bind client to a portal',
               [
                 [
-                  "portal",
-                  "Portal",
-                  [["Unbound", ""], ...Object.keys(policy.portals)],
-                  true,
+                  'portal',
+                  'Portal',
+                  [['Unbound', ''], ...Object.keys(policy.portals)],
                 ],
               ],
-              (d) =>
-                run("manage.bind_portal", { id, portal: d.portal || null }),
-              { portal: policy.bindings[id] || "" },
-              "A bound client can only use the selected portal. Unbinding restores ordinary routes.",
-            ),
+              (d) => run('manage.bind_portal', { id, portal: d.portal || null }),
+              { portal: policy.bindings[id] || '' },
+              'A bound client can only use the selected portal. Unbinding restores ordinary routes.'
+            )
           ),
-          button("Keys", async () => {
-            const list = el("div");
-            for (const k of await api("manage.keys", { id }))
+          button('Keys', async () => {
+            const list = el('div', null, 'modal-list');
+            const keys = await api('manage.keys', { id });
+            for (const k of keys)
               row(
                 k.label || k.key_prefix,
                 k.key_prefix,
-                k.revoked
-                  ? []
-                  : [remove("Revoke", "manage.revoke", { id: k.key_id })],
-                k.revoked ? "revoked" : "active",
-                list,
+                [
+                  remove('Revoke', 'manage.revoke', { id: k.key_id }),
+                ],
+                k.revoked ? 'revoked' : 'active',
+                list
               );
+            if (!keys.length) list.append(emptyState('No API keys issued yet.'));
             modal(
-              c.name,
-              list,
-              edit("Issue key", "manage.issue", [["label", "Label"]], { id }),
+              c.name + ' keys',
+              el('div', null, 'dialog-actions').appendChild(
+                edit('Issue key', 'manage.issue', [['label', 'Label']], { id }, {}, '', 'primary')
+              ).parentElement,
+              list
             );
           }),
-          button("Access", () =>
-            form(
-              "Limit servers",
-              [["ids", "Server IDs, comma separated", null, true]],
-              (d) =>
-                run("manage.limits", {
-                  id,
-                  servers:
-                    d.ids === "*"
-                      ? null
-                      : (d.ids || "")
-                          .split(",")
-                          .map((x) => x.trim())
-                          .filter(Boolean),
-                }),
-              { ids: limit ? limit.join(", ") : "*" },
-              "Use * to inherit TOML and workspace permissions. Leave blank to deny all servers.",
-            ),
-          ),
+          button('Access', () => {
+            const servers = [
+              ...new Set([
+                ...Object.keys(policy.servers),
+                ...(limit || []),
+              ]),
+            ].sort();
+            const picker = serverPicker(servers, limit || []),
+              extra = el('input');
+            extra.placeholder = 'Other server IDs, comma separated';
+            extra.setAttribute('aria-label', 'Other server IDs');
+            const bar = el('div', null, 'dialog-actions');
+            bar.append(
+              button(
+                'Save limits',
+                () => {
+                  const selected = [
+                    ...picker.querySelectorAll('input:checked'),
+                  ].map((input) => input.value);
+                  const others = extra.value
+                    .split(',')
+                    .map((id) => id.trim())
+                    .filter(Boolean);
+                  return run('manage.limits', {
+                    id,
+                    servers: [...new Set([...selected, ...others])],
+                  });
+                },
+                'primary'
+              ),
+              button('Inherit permissions', () =>
+                run('manage.limits', { id, servers: null })
+              )
+            );
+            modal(
+              'Server access · ' + c.name,
+              el(
+                'p',
+                'Limits apply to every key for this client. Choose no servers to deny access, or inherit configured permissions.'
+              ),
+              picker,
+              extra,
+              bar
+            );
+          }),
           edit(
-            "Pin space",
-            "manage.lock",
-            [["space_id", "Space ID", null, true]],
+            'Pin space',
+            'manage.lock',
+            [['space_id', 'Space ID', 'text', true]],
             { id },
-            { space_id: c.locked_space_id || "" },
-            "Leave blank to release the pin.",
+            { space_id: c.locked_space_id || '' },
+            'Leave blank to release the pin.'
           ),
-          remove("Delete", "clients.delete", { id }),
+          remove('Delete', 'clients.delete', { id }),
         ],
+        policy.bindings[id] ? 'portal' : ''
       );
     }
-  } else if (page === "Credentials") {
+  } else if (page === 'Credentials') {
+    const linkedCount = data.reduce((sum, p) => sum + (p.server_count || 0), 0);
+    stats({
+      Profiles: data.length,
+      'Linked servers': linkedCount,
+    });
     add(
-      edit("New profile", "manage.profile-create", [
-        nameField,
-        serverField,
-        json("values", "Secret values", false),
-      ]),
+      edit(
+        'New profile',
+        'manage.profile-create',
+        [
+          nameField,
+          serverField,
+          ['slug', 'Slug', 'text', true],
+          json('values', 'Secrets', false),
+        ],
+        {},
+        {},
+        '',
+        'primary'
+      )
     );
     for (const c of data)
-      row(c.name, c.server_id + " · " + (c.input_keys || []).join(", "), [
-        edit("Rename", "manage.profile-rename", [nameField], { id: c.id }, c),
-        edit(
-          "Rotate",
-          "manage.profile-update",
-          [nameField, json("values", "Replacement secrets", false)],
-          { id: c.id },
-          c,
-          "Replaces the profile and reconnects linked servers.",
-        ),
-        remove("Delete", "manage.profile-delete", { id: c.id }),
-      ]);
-  } else if (page === "Approvals") {
-    for (const c of data.consents) {
-      const respond = async (approve) => {
-        const answer = await api("manage.consent", { id: c.id, approve });
-        const link = el("a", "Return to client");
-        link.href = answer.redirect;
-        link.rel = "noreferrer";
-        link.target = "_blank";
-        modal("Complete client sign-in", link);
-        await refresh();
-      };
-      row(c.name || c.client, c.redirect, [
-        button("Review", () =>
-          modal(
-            "Client sign-in",
-            el(
-              "p",
-              "Approve only a request you initiated. Match the request ID, client ID and callback address.",
-            ),
-            el("pre", JSON.stringify(c, null, 2)),
-            button("Deny", () => respond(false)),
-            button("Approve", () => respond(true), "primary"),
+      row(
+        c.name,
+        [c.server_id, c.server_count + ' servers'].join(' · '),
+        [
+          edit('Rename', 'manage.profile-rename', [nameField], { id: c.id }, c),
+          edit(
+            'Rotate',
+            'manage.profile-update',
+            [json('values', 'Replacement secrets', false)],
+            { id: c.id },
+            {},
+            'Replaces the profile and reconnects linked servers.'
           ),
-        ),
-      ]);
+          remove('Delete', 'manage.profile-delete', { id: c.id }),
+        ]
+      );
+  } else if (page === 'Approvals') {
+    const consents = data.consents || [],
+      requests = data.requests || [],
+      grants = data.grants || [];
+    stats({
+      'Pending sign-ins': consents.length,
+      'Tool requests': requests.length,
+      'Session grants': grants.length,
+    });
+    if (consents.length) {
+      rows.append(sectionHeader('Pending client sign-ins', consents.length));
+      for (const c of consents) {
+        const respond = async (approve) => {
+          const answer = await api('manage.consent', { id: c.id, approve });
+          const link = el('a', 'Return to client');
+          link.href = answer.redirect;
+          link.target = '_blank';
+          link.rel = 'noreferrer';
+          modal('Complete client sign-in', link);
+          await refresh();
+        };
+        row(
+          c.name || c.client,
+          c.redirect,
+          [
+            button('Review', () => {
+              const bar = el('div', null, 'dialog-actions');
+              bar.append(
+                button('Approve', () => respond(true), 'primary'),
+                button('Deny', () => respond(false), 'danger')
+              );
+              modal(
+                'Client sign-in',
+                el(
+                  'p',
+                  'Approve only a request you started. Match the client ID and callback address.'
+                ),
+                codeBlock('Request details', JSON.stringify(c, null, 2)),
+                bar
+              );
+            }),
+          ],
+          'pending'
+        );
+      }
     }
-    for (const r of data.requests)
-      row(r.payload.summary, r.client_id, [
-        button("Review", () => {
-          const decide = (decision) =>
-            run("manage.respond", { id: r.request_id, decision });
-          modal(
-            "Review request",
-            el("pre", JSON.stringify(r, null, 2)),
-            button("Deny", () => decide("deny")),
-            button("Allow once", () => decide("allow_once"), "primary"),
-            ...(r.payload.allow_always
-              ? [
-                  button("Allow for session", () =>
-                    decide("always_for_this_session_and_client"),
-                  ),
-                ]
-              : []),
-          );
-        }),
-      ]);
-    for (const grant of data.grants)
-      row(grant[1], grant.join(" · "), [
-        remove("Revoke", "manage.forget", { grant }),
-      ]);
-  } else if (page === "Built-ins") {
+    if (requests.length) {
+      rows.append(sectionHeader('Pending tool requests', requests.length));
+      for (const r of requests)
+        row(
+          r.payload.summary,
+          r.client_id,
+          [
+            button('Review', () => {
+              const decide = (decision) =>
+                run('manage.respond', { id: r.request_id, decision });
+              const bar = el('div', null, 'dialog-actions');
+              bar.append(
+                button('Allow once', () => decide('allow_once'), 'primary'),
+                button('Allow session', () =>
+                  decide('allow_always_for_this_session_and_client')
+                ),
+                button('Deny', () => decide('deny'), 'danger')
+              );
+              modal(
+                'Review request',
+                codeBlock('Payload', JSON.stringify(r, null, 2)),
+                bar
+              );
+            }),
+          ],
+          r.payload.allow_always ? 'session' : 'once'
+        );
+    }
+    if (grants.length) {
+      rows.append(sectionHeader('Remembered session grants', grants.length));
+      for (const grant of grants)
+        row(grant.join(' · '), 'Saved session grant', [
+          remove('Revoke', 'manage.forget', { grant }),
+        ]);
+    }
+  } else if (page === 'Built-ins') {
+    const enabledServers = data.filter((b) => b.enabled).length;
+    const totalTools = data.reduce((sum, b) => sum + (b.tools?.length || 0), 0);
+    stats({
+      'Built-in servers': data.length,
+      Enabled: enabledServers,
+      Tools: totalTools,
+    });
     for (const b of data) {
       const toggle = (v, tool) =>
-        button(v ? "Disable" : "Enable", () =>
-          run("manage.toggle", { ...sp, server_id: b.id, enabled: !v, tool }),
+        button(v ? 'Disable' : 'Enable', () =>
+          run('manage.toggle', {
+            ...sp,
+            server_id: b.id,
+            enabled: !v,
+            tool,
+          })
         );
-      row(
-        b.name,
-        b.description,
-        [toggle(b.enabled)],
-        b.enabled ? "enabled" : "disabled",
-      );
-      for (const t of b.tools)
-        row(t.name, t.description, [toggle(t.enabled, t.name)]);
+      row(b.name, b.description, [toggle(b.enabled)], b.enabled ? 'enabled' : 'disabled');
+      for (const t of b.tools) {
+        const r = row(
+          t.name,
+          t.description,
+          [toggle(t.enabled, t.name)],
+          t.enabled ? 'enabled' : 'disabled'
+        );
+        r.classList.add('child-row');
+      }
     }
-  } else if (page === "Spaces") {
-    add(edit("New space", "spaces.create", [nameField]));
+  } else if (page === 'Spaces') {
+    const def = data.find((s) => s.is_default);
+    stats({
+      Spaces: data.length,
+      'Default space': def ? def.name : '—',
+    });
+    add(edit('New space', 'spaces.create', [nameField], {}, {}, '', 'primary'));
     for (const s of data) {
       const p = { space_id: s.id };
       row(
         s.name,
         s.id,
         [
-          button("Directories", async () => {
-            const list = el("div");
-            for (const d of await api("base-dirs.list", p))
+          button('Directories', async () => {
+            const list = el('div', null, 'modal-list');
+            const dirs = await api('base-dirs.list', p);
+            for (const d of dirs)
               row(
                 d.path,
-                d.id,
-                [remove("Remove", "base-dirs.remove", { id: d.id })],
-                "",
-                list,
+                '',
+                [remove('Remove', 'base-dirs.remove', { id: d.id })],
+                '',
+                list
               );
-            modal(
-              "Base directories",
-              list,
+            if (!dirs.length) list.append(emptyState('No base directories configured.'));
+            const bar = el('div', null, 'dialog-actions');
+            bar.append(
               edit(
-                "Add directory",
-                "base-dirs.add",
-                [["path", "Absolute path"]],
+                'Add directory',
+                'base-dirs.add',
+                [['path', 'Absolute path']],
                 p,
-              ),
+                {},
+                '',
+                'primary'
+              )
             );
+            modal('Base directories · ' + s.name, bar, list);
           }),
-          edit("Rename", "manage.rename", [nameField], { id: s.id }, s),
+          edit('Rename', 'manage.rename', [nameField], { id: s.id }, s),
           ...(s.is_default
             ? []
             : [
-                button("Make default", () => run("spaces.set-default", p)),
-                remove("Delete", "spaces.delete", p),
+                button('Make default', () => run('spaces.set-default', p)),
+                remove('Delete', 'spaces.delete', p),
               ]),
         ],
-        s.is_default ? "default" : "",
+        s.is_default ? 'default' : ''
       );
     }
-  } else if (page === "Feature sets") {
-    add(edit("New feature set", "feature-sets.create", [nameField], sp));
+  } else if (page === 'Feature sets') {
+    stats({
+      'Feature sets': data.length,
+    });
+    add(edit('New feature set', 'feature-sets.create', [nameField], sp, {}, '', 'primary'));
     for (const f of data) {
       const p = { ...sp, feature_set_id: f.id };
       row(f.name, f.id, [
-        button("Members", async () =>
-          view(f.name, await api("feature-sets.get", { id: f.id })),
+        button('Members', async () =>
+          view('Members · ' + f.name, await api('feature-sets.get', { id: f.id }))
         ),
-        edit(
-          "Add rule",
-          "feature-sets.add-member",
-          [
-            serverField,
-            ["mode", "Mode", ["include", "exclude"]],
-            ["name", "Name contains", null, true],
-          ],
-          p,
-        ),
-        edit(
-          "Remove member",
-          "feature-sets.remove-member",
-          [["feature_id", "Feature ID"]],
-          p,
-        ),
-        edit("Rename", "feature-sets.update", [nameField], { id: f.id }, f),
-        remove("Delete", "feature-sets.delete", { id: f.id }),
+        edit('Add rule', 'feature-sets.add-member', [
+          serverField,
+          ['mode', 'Mode', ['include', 'exclude']],
+          ['pattern', 'Name contains', 'text', true],
+        ], p),
+        edit('Remove member', 'feature-sets.remove-member', [['feature_id', 'Feature ID']], p),
+        edit('Rename', 'feature-sets.update', [nameField], { id: f.id }, f),
+        remove('Delete', 'feature-sets.delete', { id: f.id }),
       ]);
     }
-  } else if (page === "Workspaces") {
+  } else if (page === 'Workspaces') {
+    stats({
+      Bindings: data.length,
+    });
     add(
       edit(
-        "Bind workspace",
-        "workspaces.bind",
+        'Bind workspace',
+        'workspaces.bind',
         [
-          ["path", "Root or identifier"],
-          ["binding_type", "Type", ["path", "id"]],
-          json("feature_set_ids", "Feature set IDs", false),
+          ['path', 'Root or identifier'],
+          ['binding_type', 'Type', ['path', 'id']],
+          json('feature_set_ids', 'Feature set IDs', false),
         ],
         sp,
         { feature_set_ids: [] },
+        '',
+        'primary'
       ),
-      edit(
-        "Client snippet",
-        "workspace.config",
-        [
-          ["path", "Workspace path"],
-          ["client", "Client", ["cursor", "claude-code", "vscode", "opencode"]],
-        ],
-        {},
-        {},
-        "",
-        true,
-      ),
+      edit('Client snippet', 'workspace.config', [
+        ['path', 'Workspace path'],
+        ['client', 'Client', ['cursor', 'claude-code', 'vscode', 'opencode']],
+      ])
     );
     for (const w of data)
-      row(w.workspace_root, w.feature_set_ids.join(", "), [
-        remove("Unbind", "workspaces.unbind", { id: w.id }),
+      row(w.workspace_root, w.feature_set_ids.join(', ') || 'Default feature sets', [
+        remove('Unbind', 'workspaces.unbind', { id: w.id }),
       ]);
-  } else if (page === "Logs") {
+  } else if (page === 'Logs') {
     add(
       edit(
-        "Retention",
-        "manage.retention",
-        [["days", "Days to keep (0 keeps all)", "number"]],
+        'Retention',
+        'manage.retention',
+        [['days', 'Days to keep (0 keeps all)', 'number']],
         {},
         {},
-        "Saving immediately deletes logs older than this limit.",
-      ),
+        'Saving immediately deletes logs older than this limit.'
+      )
     );
     for (const s of data)
       row(s.name, s.server_id, [
-        remove("Clear logs", "manage.clear", { ...sp, server_id: s.server_id }),
-        button("View logs", async () =>
-          view(
-            s.name,
-            await api("logs.list", {
-              ...sp,
-              server_id: s.server_id,
-              limit: 200,
-            }),
-          ),
+        button('View logs', async () =>
+          logsView('Logs · ' + s.name, await api('logs.list', { ...sp, server_id: s.server_id, limit: 200 }))
         ),
+        remove('Clear logs', 'manage.clear', { ...sp, server_id: s.server_id }),
       ]);
-  } else if (page === "Catalog") {
+  } else if (page === 'Catalog') {
+    const installedCount = data.filter((d) => d.installed).length;
+    stats({
+      'Catalog entries': data.length,
+      Installed: installedCount,
+      Available: data.length - installedCount,
+    });
+    setFilters(
+      [
+        ['All', ''],
+        ['Installed', 'installed'],
+        ['Available', 'available'],
+      ],
+      (r, f) =>
+        f === 'available' ? !r.dataset.status : r.dataset.status === f
+    );
     add(
-      button("Refresh catalog", async () => {
-        await api("registry.list", { refresh: true });
+      button('Refresh catalog', async () => {
+        await api('registry.list', { refresh: true });
         await refresh();
-      }),
+      })
     );
     for (const d of data)
       row(
         d.name,
-        d.id + " · " + d.transport + " · " + d.auth,
+        d.id + ' · ' + d.transport,
         [
-          button("Details", () => view(d.name, d)),
+          button('Details', () => view(d.name, d)),
           edit(
-            "Install",
-            "servers.add",
-            [initialName, json("inputs", "Inputs")],
+            'Install',
+            'servers.add',
+            [accountNameField, json('inputs', 'Inputs')],
             { ...sp, server_id: d.id },
             {},
-            "Review this definition and publisher before enabling it.",
+            'Review this definition and publisher before enabling it.',
+            d.installed ? '' : 'primary'
           ),
         ],
-        d.installed ? "installed" : "",
+        d.installed ? 'installed' : ''
       );
-  } else if (page === "Library") {
+  } else if (page === 'Library') {
+    stats({
+      'Saved definitions': data.length,
+    });
     const save = (d) =>
       edit(
-        d ? "Edit" : "Save definition",
-        "library.save",
-        [json("definition", "Server definition", false)],
+        d ? 'Edit' : 'Save definition',
+        'library.save',
+        [json('definition', 'Server definition', false)],
         {},
         d ? { definition: d } : {},
+        '',
+        d ? '' : 'primary'
       );
     add(save());
     for (const d of data)
       row(d.name, d.id, [
         save(d),
-        remove("Delete", "library.delete", { server_id: d.id }),
+        remove('Delete', 'library.delete', { server_id: d.id }),
       ]);
-  } else if (page === "Configuration") {
-    row("Gateway port", data.active_port + " · Changes apply after restart", [
-      edit("Change", "port.set", [["port", "Port", "number"]]),
-      button("Reset", () => run("port.clear")),
-    ]);
+  } else if (page === 'Configuration') {
     row(
-      "Server configuration",
-      "Import an mcpServers JSON file on the daemon host.",
+      'Gateway port',
+      'Active port ' + data.active_port + ' · Changes apply after restart',
       [
-        edit(
-          "Validate",
-          "config.validate",
-          [["file", "Absolute path"]],
-          {},
-          {},
-          "",
-          true,
-        ),
-        button("Paste JSON", () =>
-          form(
-            "Preview configuration",
-            [json("document", "Configuration with mcpServers", false)],
-            async (d) => {
-              const preview = await api("manage.import", {
-                ...sp,
-                ...d,
-                dry_run: true,
-              });
-              modal(
-                "Confirm replacement",
-                el(
-                  "p",
-                  "Review commands, environment names and removals. Only apply a configuration you trust.",
-                ),
-                el("pre", JSON.stringify(preview, null, 2)),
-                button(
-                  "Apply import",
-                  () =>
-                    run("manage.import", { ...sp, ...d, dry_run: false }, true),
-                  "primary",
-                ),
-              );
-            },
-          ),
-        ),
-        button("Import", () =>
-          form("Preview import", [["file", "Absolute path"]], async (d) => {
-            const preview = await api("config.import", {
-              ...sp,
-              ...d,
-              dry_run: true,
-            });
-            modal(
-              "Confirm changes",
-              el("pre", JSON.stringify(preview, null, 2)),
-              button(
-                "Apply import",
-                () => run("config.import", { ...sp, ...d }, true),
-                "primary",
-              ),
-            );
-          }),
-        ),
-        button("Export", () => run("config.export-space", sp, true)),
+        edit('Change port', 'port.set', [['port', 'Port', 'number']]),
+        button('Reset', () => run('port.clear')),
       ],
+      String(data.active_port)
     );
-    row("Access policy", "Effective access also depends on feature sets.", [
-      button("Inspect", () => view("Policy", policy)),
+    row(
+      'Server configuration',
+      'Import an mcpServers JSON file from the daemon host or paste JSON directly',
+      [
+        edit('Validate file', 'config.validate', [['file', 'Absolute path']]),
+        button('Paste JSON', () =>
+          form(
+            'Preview configuration',
+            [json('document', 'Configuration with mcpServers', false)],
+            async (d) => {
+              const preview = await api('manage.import', { ...sp, ...d, dry_run: true });
+              const bar = el('div', null, 'dialog-actions');
+              bar.append(
+                button(
+                  'Apply import',
+                  () => run('manage.import', { ...sp, ...d, dry_run: false }),
+                  'primary'
+                )
+              );
+              modal(
+                'Confirm replacement',
+                el(
+                  'p',
+                  'Review commands, environment names and removals. Only apply a configuration you trust.'
+                ),
+                codeBlock('Preview diff', JSON.stringify(preview, null, 2)),
+                bar
+              );
+            }
+          )
+        ),
+        button('Import', () =>
+          form('Preview import', [['file', 'Absolute path']], async (d) => {
+            const preview = await api('config.import', { ...sp, ...d, dry_run: true });
+            const bar = el('div', null, 'dialog-actions');
+            bar.append(
+              button(
+                'Apply import',
+                () => run('config.import', { ...sp, ...d, dry_run: false }),
+                'primary'
+              )
+            );
+            modal(
+              'Confirm changes',
+              codeBlock('Preview diff', JSON.stringify(preview, null, 2)),
+              bar
+            );
+          })
+        ),
+        button('Export', () => run('config.export-space', sp, true)),
+      ]
+    );
+    row('Access policy', 'Effective access also depends on feature sets.', [
+      button('Inspect', () => view('Policy', policy)),
     ]);
-  } else if (page === "Diagnostics") {
-    for (const c of data.checks)
-      row(c.id, c.message + " " + (c.hint || ""), [], c.status);
+  } else if (page === 'Diagnostics') {
+    const checks = data.checks || [];
+    const okCount = checks.filter((c) => ['ok', 'pass', 'passed'].includes(c.status)).length;
+    const issueCount = checks.length - okCount;
+    stats({
+      'Total checks': checks.length,
+      Healthy: okCount,
+      Issues: issueCount,
+    });
+    setFilters(
+      [
+        ['All', ''],
+        ['Healthy', 'ok'],
+        ['Issues', 'issue'],
+      ],
+      (r, f) => {
+        const isOk = ['ok', 'pass', 'passed'].includes(r.dataset.status);
+        return f === 'ok' ? isOk : !isOk;
+      }
+    );
+    for (const c of checks)
+      row(c.id, c.message + (c.hint ? ' · ' + c.hint : ''), [], c.status);
   }
+
   if (!rows.children.length)
     rows.append(
-      el(
-        "div",
-        page === "Servers"
-          ? "Add an HTTP or stdio server to this space."
-          : "No entries yet.",
-        "empty",
-      ),
+      emptyState(
+        page === 'Servers'
+          ? 'Add an HTTP or stdio server to this space.'
+          : 'No entries yet.'
+      )
     );
   filter();
 }
+
 async function refresh() {
   const ticket = ++epoch;
-  const [status, spaces] = await Promise.all([
-    api("status"),
-    api("spaces.list"),
-  ]);
-  if (ticket !== epoch) return;
-  $("#health").textContent = status.gateway_url;
-  $("#version").textContent = "v" + status.version;
-  if (!spaces.some((s) => s.id === space))
-    space = (spaces.find((s) => s.is_default) || spaces[0])?.id;
-  $("#space").replaceChildren(
-    ...spaces.map((s) => new Option(s.name, s.id, false, s.id === space)),
-  );
-  await render(ticket);
+  const refreshBtn = $('#refresh');
+  refreshBtn?.classList.add('loading');
+  try {
+    const [status, spaces] = await Promise.all([
+      api('status'),
+      api('spaces.list'),
+    ]);
+    if (ticket !== epoch) return;
+    $('#health').textContent = status.gateway_url;
+    $('#version').textContent = 'v' + status.version;
+    if (!spaces.some((s) => s.id === space))
+      space = (spaces.find((s) => s.is_default) || spaces[0])?.id;
+    $('#space').replaceChildren(
+      ...spaces.map((s) => new Option(s.name, s.id, false, s.id === space))
+    );
+    if (page === 'Stats') {
+      const data = await api('stats');
+      if (ticket === epoch) {
+        search.hidden = false;
+        usage(data.events);
+      }
+      return;
+    }
+    await render(ticket);
+  } finally {
+    refreshBtn?.classList.remove('loading');
+  }
 }
-async function openPage(title) {
-  page = title;
-  $("#title").textContent = title;
-  search.value = "";
-  search.placeholder = "Search " + title.toLowerCase();
-  for (const b of document.querySelectorAll("nav button"))
-    b.classList.toggle("active", b.textContent === title);
-  rows.replaceChildren();
-  actions.replaceChildren();
-  stats({});
-  snapshot = "";
-  await refresh();
-}
-for (const [label, names] of Object.entries(groups))
-  $("nav").append(
-    el("small", label),
-    ...names.map((n) => button(n, () => openPage(n))),
-  );
-$("#space").onchange = (e) => {
+
+navigation(groups);
+$('#space').onchange = (e) => {
   space = e.target.value;
   openPage(page).catch(report);
 };
-$("#refresh").onclick = () => refresh().catch(report);
-$("#logout").onclick = logout;
-$("#signin").onsubmit = async (e) => {
+$('#refresh').onclick = () => {
+  snapshot = '';
+  refresh().catch(report);
+};
+$('#logout').onclick = logout;
+$('#signin').onsubmit = async (e) => {
   e.preventDefault();
-  token = $("#token").value.trim();
-  $("#error").textContent = "";
+  token = $('#token').value.trim();
+  $('#error').textContent = '';
   try {
-    await api("ping");
-    $("#login").hidden = true;
-    $("#shell").hidden = false;
-    $("#token").value = "";
-    const target = location.pathname.match(/^\/auth\/([^/]+)$/);
-    space = new URLSearchParams(location.search).get("space") || "";
-    await openPage("Servers");
+    await api('ping');
+    $('#login').hidden = true;
+    $('#shell').hidden = false;
+    $('#token').value = '';
+    const target = location.pathname.match(/^\/auth\/([^/]+)$/),
+      id = new URLSearchParams(location.search).get('space') || '';
+    space = id;
+    await openPage('Servers');
     if (target) {
       const server_id = decodeURIComponent(target[1]);
       modal(
-        "Authorize " + server_id,
-        el("p", "Start sign-in for the selected server?"),
-        button(
-          "Continue",
-          () => signInServer({ space_id: space, server_id }),
-          "primary",
-        ),
+        'Authorize ' + server_id,
+        el('p', 'Start sign-in for the selected server?'),
+        button('Continue', () => signInServer({ space_id: space, server_id }), 'primary')
       );
     }
   } catch (err) {
-    if ($("#login").hidden) report(err);
-    else $("#error").textContent = err.message;
+    if ($('#login').hidden) report(err);
+    else $('#error').textContent = err.message;
   }
 };
 setInterval(() => {
@@ -1295,7 +1536,7 @@ setInterval(() => {
     token &&
     !dialog.open &&
     !document.hidden &&
-    ["Servers", "Approvals"].includes(page)
+    ['Servers', 'Approvals'].includes(page)
   )
     refresh().catch(report);
 }, 5000);

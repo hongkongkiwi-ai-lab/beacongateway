@@ -96,6 +96,7 @@ class H(BaseHTTPRequestHandler):
                 capabilities={"tools": {}},
                 serverInfo=dict(name="mock", version="1"),
             ),
+            "tools/call": {"content": [{"type": "text", "text": "pong"}]},
             "tools/list": {
                 "tools": [{"name": "ping", "inputSchema": {"type": "object"}}]
             },
@@ -165,6 +166,12 @@ def bridge_check(signed_in, route="demo"):
         tool, = listing["result"]["tools"]
         if signed_in:
             assert tool["name"] == "ping", tool
+            reply = rpc(3, "tools/call", {"name": "ping", "arguments": {}})
+            assert reply["result"]["content"][0]["text"] == "pong", reply
+            wait_for(lambda: any(
+                e["actor"] == client["id"] and e["server"] == "demo" and e["outcome"] == "ok"
+                for e in api("stats")["events"]
+            ))
         else:
             assert tool["name"] == "mcpmux_sign_in", tool
             reply = rpc(3, "tools/call", {"name":tool["name"],"arguments":{}})
@@ -362,6 +369,7 @@ with (
     try:
         wait_for(lambda: api("servers.list") == [])
         inbound()
+        assert api("stats") == {"events": []}
         space = api("spaces.list")[0]["id"]
         preview = api(
             "manage.import",

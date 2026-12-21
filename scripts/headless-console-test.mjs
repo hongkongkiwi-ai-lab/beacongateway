@@ -47,6 +47,12 @@ w.fetch = async (path, opts) => {
     status: { gateway_url: "loopback", version: "test" },
     "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
     policy: { servers: { demo: target.space_id }, managed: [] },
+    stats: {
+      events: [{
+        actor: "Test client", credential: "Test client", server: "demo",
+        at: Date.now(), outcome: "ok", action: "Tool call",
+      }],
+    },
     ping: {},
   };
   const method = path.slice(5);
@@ -64,7 +70,7 @@ w.fetch = async (path, opts) => {
     account = p;
   return { ok: true, status: 200, json: async () => routes[method] };
 };
-w.eval(asset("app.js") + "\nwindow.start=signInServer;");
+w.eval(asset("common.js") + "\n" + asset("app.js") + "\nwindow.start=signInServer;");
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 try {
   find("#token").value = "test";
@@ -77,6 +83,14 @@ try {
     await node.onclick();
   };
   assert.match(find("#rows").textContent, /Demo · Default/);
+  await click("Stats");
+  assert.match(find("#rows").textContent, /Test client/);
+  assert.equal(w.document.querySelectorAll(".bars button").length, 24);
+  await click("Details");
+  assert.match(find("#detail").textContent, /Tool call/);
+  dialog.close();
+  await click("Servers");
+  assert.equal(find(".scope-note"), null);
   await click("Add server");
   assert.equal(find("[name=account_name]").required, false);
   dialog.close();

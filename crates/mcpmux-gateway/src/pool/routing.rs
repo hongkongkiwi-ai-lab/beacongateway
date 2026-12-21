@@ -50,6 +50,7 @@ pub struct RoutedResource {
 /// Result of a tool call
 #[derive(Debug)]
 pub struct ToolCallResult {
+    pub(crate) server_id: String,
     pub content: Vec<Value>,
     pub is_error: bool,
     pub structured_content: Option<Value>,
@@ -57,8 +58,9 @@ pub struct ToolCallResult {
 }
 
 impl ToolCallResult {
-    fn from_mcp_result(result: CallToolResult) -> Self {
+    fn from_mcp_result(result: CallToolResult, server_id: String) -> Self {
         Self {
+            server_id,
             content: result
                 .content
                 .into_iter()
@@ -342,7 +344,7 @@ impl RoutingService {
                         .map_err(|_| anyhow!("Tool call timed out after {:?}", TOOL_CALL_TIMEOUT))?
                         .map_err(|e| anyhow!("MCP call failed: {}", e))?;
 
-                    Ok(ToolCallResult::from_mcp_result(res))
+                    Ok(ToolCallResult::from_mcp_result(res, server_id))
                 }
                 None => Err(anyhow!("Server instance has no active client")),
             }
@@ -1076,7 +1078,7 @@ mod tests {
         upstream.content = vec![ContentBlock::text("search completed")];
         upstream.meta = Some(meta.clone());
 
-        let routed = ToolCallResult::from_mcp_result(upstream);
+        let routed = ToolCallResult::from_mcp_result(upstream, "test".into());
         let forwarded = routed.into_mcp_result();
 
         assert_eq!(

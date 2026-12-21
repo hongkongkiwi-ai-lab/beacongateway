@@ -3,18 +3,22 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="data:," />
     <title>{{title}} · McpMux</title>
     <link rel="stylesheet" href="/app.css" />
     <script defer src="/callback.js"></script>
   </head>
   <body>
     <main id="login">
-      <section id="signin">
-        <div class="brand"><i></i>McpMux</div>
+      <section id="signin" class="callback-card">
+        <div class="brand">
+          <i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M10 6.5h4M6.5 10v4M17.5 10v4M10 17.5h4"/></svg></i>
+          <span>McpMux</span>
+        </div>
         <h1>{{title}}</h1>
         <p>{{message}}</p>
-        <button class="primary" id="done">Close this tab</button>
-        <p><a href="/">Open console</a></p>
+        <button class="primary" id="done" type="button">Close this tab</button>
+        <p class="callback-link"><a href="/">Open console</a></p>
       </section>
     </main>
   </body>

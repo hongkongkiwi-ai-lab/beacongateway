@@ -168,6 +168,11 @@ const MIGRATIONS: &[Migration] = &[
         name: "credential_profiles",
         sql: include_str!("migrations/027_credential_profiles.sql"),
     },
+    Migration {
+        version: 28,
+        name: "gateway_events",
+        sql: include_str!("usage/0028_usage.sql"),
+    },
 ];
 
 /// A stored ciphertext with the context it is bound to (see
@@ -188,6 +193,37 @@ const SECURE_DELETE_VACUUM_KEY: &str = "storage.secure_delete_vacuumed";
 /// SQLite database wrapper.
 pub struct Database {
     conn: Connection,
+}
+
+impl Database {
+    pub fn record_tool_usage(
+        &self,
+        at: i64,
+        actor: &str,
+        server: &str,
+        outcome: &str,
+    ) -> Result<()> {
+        self.connection().execute(
+            "INSERT INTO gateway_events(at,actor,credential,action,server,outcome)
+             VALUES(?1,?2,?2,'Tool call',?3,?4)",
+            rusqlite::params![at, actor, server, outcome],
+        )?;
+        Ok(())
+    }
+
+    pub fn recent_gateway_events(&self) -> Result<Vec<serde_json::Value>> {
+        let mut query=self.connection().prepare(
+            "SELECT at,actor,credential,action,server,outcome FROM gateway_events ORDER BY seq DESC LIMIT 5000",
+        )?;
+        let rows = query.query_map([], |r| {
+            Ok(serde_json::json!({
+                "at":r.get::<_,i64>(0)?, "actor":r.get::<_,String>(1)?,
+                "credential":r.get::<_,String>(2)?, "action":r.get::<_,String>(3)?,
+                "server":r.get::<_,String>(4)?, "outcome":r.get::<_,String>(5)?
+            }))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
 }
 
 impl Database {

@@ -75,6 +75,8 @@ pub struct PoolStats {
 
 /// Pool Service - main orchestrator for server connections
 pub struct PoolService {
+    pub usage: std::sync::OnceLock<tokio::sync::mpsc::Sender<(String, String, bool)>>,
+
     /// Active server instances keyed by (space_id, server_id)
     instances: DashMap<(Uuid, String), Arc<ServerInstance>>,
     /// Per-(space, server) connect mutex. Serializes `connect_server` so two
@@ -104,6 +106,7 @@ impl PoolService {
         Self {
             instances: DashMap::new(),
             connect_locks: DashMap::new(),
+            usage: Default::default(),
             shutting_down: AtomicBool::new(false),
             connection_service,
             feature_service,
