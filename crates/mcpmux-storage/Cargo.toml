@@ -22,9 +22,11 @@ uuid.workspace = true
 chrono.workspace = true
 hex.workspace = true
 ring.workspace = true
-keyring.workspace = true
 zeroize.workspace = true
 sha2 = "0.10"
+
+[target.'cfg(not(target_os = "freebsd"))'.dependencies]
+keyring.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-dpapi = "0.1"

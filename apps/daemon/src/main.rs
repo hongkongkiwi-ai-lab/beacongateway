@@ -39,10 +39,11 @@ async fn main() -> ExitCode {
 
 /// Flag combinations the daemon refuses to start with.
 fn check_args(args: &Args) -> anyhow::Result<()> {
-    if args.auth_disabled && args.public_base_url.is_some() {
+    let bind_ip = normalize_bind_host(&args.host)?;
+    if args.auth_disabled && (args.public_base_url.is_some() || !bind_ip.is_loopback()) {
         anyhow::bail!(
-            "--auth-disabled can't be combined with --public-base-url: anyone who reaches \
-             the public URL would get tool access without signing in{}",
+            "--auth-disabled can't be combined with --public-base-url or a non-loopback --host: \
+             anyone who reaches the gateway would get tool access without signing in{}",
             if std::env::var_os("INVOCATION_ID").is_some() {
                 // Started by systemd: most likely a unit from an older version.
                 ". Re-run `mcpmuxd service install` to regenerate the unit"
@@ -52,6 +53,28 @@ fn check_args(args: &Args) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+fn normalize_bind_host(raw: &str) -> anyhow::Result<std::net::IpAddr> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("localhost") {
+        return Ok(std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST));
+    }
+    let bare = trimmed
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(trimmed);
+    bare.parse::<std::net::IpAddr>()
+        .map_err(|_| anyhow::anyhow!("invalid --host IP address: {raw:?} (expected an IP like 127.0.0.1, 0.0.0.0, ::1, or ::)"))
+}
+
+fn local_connect_host(ip: std::net::IpAddr) -> String {
+    match ip {
+        std::net::IpAddr::V4(v4) if v4.is_unspecified() => "127.0.0.1".to_string(),
+        std::net::IpAddr::V6(v6) if v6.is_unspecified() => "[::1]".to_string(),
+        std::net::IpAddr::V6(v6) => format!("[{v6}]"),
+        std::net::IpAddr::V4(v4) => v4.to_string(),
+    }
 }
 
 async fn run(args: Args) -> anyhow::Result<()> {
@@ -108,7 +131,9 @@ async fn run(args: Args) -> anyhow::Result<()> {
         "mcpmuxd runtime ready"
     );
 
-    let bind_host = "127.0.0.1";
+    let bind_ip = normalize_bind_host(&args.host)?;
+    let bind_host = bind_ip.to_string();
+    let probe_host = local_connect_host(bind_ip);
     let preferred_port = match args.port {
         Some(port) => port,
         None => runtime
@@ -118,7 +143,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
             .unwrap_or(mcpmux_core::DEFAULT_GATEWAY_PORT),
     };
     let gw_config = GatewayConfig {
-        host: bind_host.to_string(),
+        host: bind_host.clone(),
         port: preferred_port,
         public_base_url: args.public_base_url.clone(),
         enable_cors: true,
@@ -197,7 +222,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
 
     // Post-spawn /health probe. systemd-journal readers see "ready" as
     // soon as this returns Ok.
-    let probe_url = format!("http://{}:{}/health", bind_host, preferred_port);
+    let probe_url = format!("http://{}:{}/health", probe_host, preferred_port);
     let health_cfg = HealthCheckConfig::new(probe_url.clone(), Duration::from_secs(2));
     match wait_for_health(&health_cfg).await {
         HealthStatus::Ok {
@@ -243,7 +268,13 @@ async fn run(args: Args) -> anyhow::Result<()> {
         server_manager: control_server_manager,
         pid: std::process::id(),
         version: env!("CARGO_PKG_VERSION"),
-        gateway_origin: format!("http://{}:{}", bind_host, preferred_port),
+        gateway_origin: gw_config
+            .public_base_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|url| !url.is_empty())
+            .map(|url| url.trim_end_matches('/').to_string())
+            .unwrap_or_else(|| format!("http://{}:{}", probe_host, preferred_port)),
         port: preferred_port,
     });
     web::start(control_state.clone(), policy.clone(), broker).await?;
@@ -304,11 +335,12 @@ fn map_key_policy(arg: KeyProviderArg) -> KeyProviderPolicy {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_args, Args};
+    use super::{check_args, local_connect_host, normalize_bind_host, Args};
     use clap::Parser;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
     #[test]
-    fn auth_cannot_be_disabled_behind_a_public_url() {
+    fn auth_cannot_be_disabled_behind_a_public_url_or_network_bind() {
         let args = Args::parse_from([
             "mcpmuxd",
             "--auth-disabled",
@@ -317,12 +349,49 @@ mod tests {
         ]);
         assert!(check_args(&args).is_err());
 
+        let args = Args::parse_from(["mcpmuxd", "--auth-disabled", "--host", "0.0.0.0"]);
+        assert!(check_args(&args).is_err());
+
+        let args = Args::parse_from(["mcpmuxd", "--auth-disabled", "--host", "192.168.1.10"]);
+        assert!(check_args(&args).is_err());
+
         assert!(check_args(&Args::parse_from(["mcpmuxd", "--auth-disabled"])).is_ok());
+        assert!(check_args(&Args::parse_from(["mcpmuxd", "--host", "0.0.0.0"])).is_ok());
         assert!(check_args(&Args::parse_from([
             "mcpmuxd",
             "--public-base-url",
             "https://mcp.example.com"
         ]))
         .is_ok());
+    }
+
+    #[test]
+    fn bind_host_normalization_and_probe_host() {
+        assert_eq!(
+            normalize_bind_host("localhost").unwrap(),
+            IpAddr::V4(Ipv4Addr::LOCALHOST)
+        );
+        assert_eq!(
+            normalize_bind_host("0.0.0.0").unwrap(),
+            IpAddr::V4(Ipv4Addr::UNSPECIFIED)
+        );
+        assert_eq!(
+            normalize_bind_host("[::1]").unwrap(),
+            IpAddr::V6(Ipv6Addr::LOCALHOST)
+        );
+        assert!(normalize_bind_host("not-an-ip").is_err());
+
+        assert_eq!(
+            local_connect_host(IpAddr::V4(Ipv4Addr::UNSPECIFIED)),
+            "127.0.0.1"
+        );
+        assert_eq!(
+            local_connect_host(IpAddr::V6(Ipv6Addr::UNSPECIFIED)),
+            "[::1]"
+        );
+        assert_eq!(
+            local_connect_host(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50))),
+            "192.168.1.50"
+        );
     }
 }

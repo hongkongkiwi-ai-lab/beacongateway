@@ -2,6 +2,7 @@
 !Cargo.toml
 !Cargo.lock
 !branding.toml
+!docker-entrypoint.sh
 !crates/
 !apps/
 !tests/rust/

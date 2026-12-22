@@ -30,6 +30,69 @@ struct Admin {
     origin: String,
 }
 
+fn is_lan_host(host: &str) -> bool {
+    let bare = host
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or(host);
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                let octets = v4.octets();
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    // RFC 6598 / Tailscale CGNAT (100.64.0.0/10)
+                    || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 64)
+            }
+            std::net::IpAddr::V6(v6) => {
+                let seg0 = v6.segments()[0];
+                v6.is_loopback()
+                    // ULA fc00::/7
+                    || (seg0 & 0xfe00) == 0xfc00
+                    // Link-local fe80::/10
+                    || (seg0 & 0xffc0) == 0xfe80
+            }
+        };
+    }
+    let lower = bare.to_ascii_lowercase();
+    lower == "localhost"
+        || !lower.contains('.')
+        || lower.ends_with(".local")
+        || lower.ends_with(".lan")
+        || lower.ends_with(".home.arpa")
+        || lower.ends_with(".internal")
+}
+
+fn valid_admin_origin(raw: &str) -> Result<url::Url> {
+    let url = url::Url::parse(raw)?;
+    ensure!(
+        url.scheme() == "https"
+            || (url.scheme() == "http" && url.host_str().is_some_and(is_lan_host)),
+        "use HTTPS, loopback, or a LAN/private origin"
+    );
+    ensure!(
+        url.username().is_empty() && url.password().is_none(),
+        "credentials in URL"
+    );
+    Ok(url)
+}
+
+fn admin_default_host(bind_host: &str) -> String {
+    let bare = bind_host
+        .trim()
+        .strip_prefix('[')
+        .and_then(|h| h.strip_suffix(']'))
+        .unwrap_or_else(|| bind_host.trim());
+    match bare.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) if v4.is_unspecified() => "127.0.0.1".to_string(),
+        Ok(std::net::IpAddr::V6(v6)) if v6.is_unspecified() => "[::1]".to_string(),
+        Ok(std::net::IpAddr::V6(v6)) => format!("[{v6}]"),
+        Ok(std::net::IpAddr::V4(v4)) => v4.to_string(),
+        Err(_) => "127.0.0.1".to_string(),
+    }
+}
+
 fn valid_origin(raw: &str) -> Result<url::Url> {
     let url = url::Url::parse(raw)?;
     ensure!(
@@ -93,15 +156,20 @@ pub async fn start(
             token.len() >= 32 && token.bytes().all(|b| b.is_ascii_graphic()),
             "use an administrator token of at least 32 printable characters"
         );
+        let host = env::var("MCPMUX_ADMIN_HOST").unwrap_or_else(|_| "127.0.0.1".into());
         let port: u16 = env::var("MCPMUX_ADMIN_PORT")
             .unwrap_or_else(|_| "45820".into())
             .parse()?;
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+        let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
         let base = env::var("MCPMUX_ADMIN_ORIGIN").unwrap_or_else(|_| {
-            format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port())
+            format!(
+                "http://{}:{}",
+                admin_default_host(&host),
+                listener.local_addr().unwrap().port()
+            )
         });
         ensure!(
-            valid_origin(&base)?.origin().ascii_serialization() == base,
+            valid_admin_origin(&base)?.origin().ascii_serialization() == base,
             "set MCPMUX_ADMIN_ORIGIN to a bare origin"
         );
         if env::var("MCPMUX_WEB_CALLBACK").as_deref() == Ok("1") {
@@ -563,5 +631,41 @@ async fn notify(
                 tracing::warn!("Auth webhook delivery failed");
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{admin_default_host, valid_admin_origin, valid_origin};
+
+    #[test]
+    fn admin_origin_allows_https_loopback_and_lan_only() {
+        assert!(valid_admin_origin("https://mcp.example.com").is_ok());
+        assert!(valid_admin_origin("http://127.0.0.1:45820").is_ok());
+        assert!(valid_admin_origin("http://localhost:45820").is_ok());
+        assert!(valid_admin_origin("http://192.168.1.20:45820").is_ok());
+        assert!(valid_admin_origin("http://10.0.0.5:45820").is_ok());
+        assert!(valid_admin_origin("http://172.16.4.2:45820").is_ok());
+        assert!(valid_admin_origin("http://100.64.0.10:45820").is_ok());
+        assert!(valid_admin_origin("http://truenas.local:45820").is_ok());
+        assert!(valid_admin_origin("http://truenas:45820").is_ok());
+
+        // Plain HTTP on public origins must be rejected
+        assert!(valid_admin_origin("http://example.com:45820").is_err());
+        assert!(valid_admin_origin("http://8.8.8.8:45820").is_err());
+        assert!(valid_admin_origin("https://user:pass@mcp.example.com").is_err());
+
+        // Webhook / OAuth redirect validator stays strict (HTTPS or loopback only)
+        assert!(valid_origin("http://192.168.1.20:45820").is_err());
+        assert!(valid_origin("https://mcp.example.com").is_ok());
+        assert!(valid_origin("http://127.0.0.1:45820").is_ok());
+    }
+
+    #[test]
+    fn admin_default_host_maps_unspecified_to_loopback() {
+        assert_eq!(admin_default_host("0.0.0.0"), "127.0.0.1");
+        assert_eq!(admin_default_host("::"), "[::1]");
+        assert_eq!(admin_default_host("192.168.1.10"), "192.168.1.10");
+        assert_eq!(admin_default_host("127.0.0.1"), "127.0.0.1");
     }
 }

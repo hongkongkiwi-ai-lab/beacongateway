@@ -88,7 +88,15 @@ impl Default for GatewayConfig {
 impl GatewayConfig {
     /// Get the socket address
     pub fn addr(&self) -> SocketAddr {
-        format!("{}:{}", self.host, self.port)
+        let host = self.host.trim();
+        let bare = host
+            .strip_prefix('[')
+            .and_then(|h| h.strip_suffix(']'))
+            .unwrap_or(host);
+        if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+            return SocketAddr::new(ip, self.port);
+        }
+        format!("{}:{}", host, self.port)
             .parse()
             .expect("Invalid address")
     }

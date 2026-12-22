@@ -5,18 +5,27 @@
 //! - macOS: Keychain
 //! - Linux: Secret Service (GNOME Keyring, KWallet)
 
-use anyhow::{Context, Result};
+#[cfg(not(target_os = "freebsd"))]
+use anyhow::Context;
+use anyhow::Result;
+#[cfg(not(target_os = "freebsd"))]
 use keyring::Entry;
+#[cfg(not(target_os = "freebsd"))]
 use mcpmux_core::branding;
+#[cfg(not(target_os = "freebsd"))]
 use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
 
-use crate::crypto::{generate_master_key, KEY_SIZE};
+#[cfg(not(target_os = "freebsd"))]
+use crate::crypto::generate_master_key;
+use crate::crypto::KEY_SIZE;
 
 /// Key name for the master encryption key.
+#[cfg(not(target_os = "freebsd"))]
 const MASTER_KEY_NAME: &str = "master-encryption-key";
 
 /// Key name for the JWT signing secret.
+#[cfg(not(target_os = "freebsd"))]
 const JWT_SIGNING_SECRET_NAME: &str = "jwt-signing-secret";
 
 /// Trait for providing the master encryption key.
@@ -38,10 +47,12 @@ pub trait MasterKeyProvider: Send + Sync {
 /// OS Keychain-based master key provider.
 ///
 /// Stores the master key in the platform's native secure storage.
+#[cfg(not(target_os = "freebsd"))]
 pub struct KeychainKeyProvider {
     entry: Entry,
 }
 
+#[cfg(not(target_os = "freebsd"))]
 impl KeychainKeyProvider {
     /// Create a new keychain key provider.
     pub fn new() -> Result<Self> {
@@ -60,6 +71,7 @@ impl KeychainKeyProvider {
     }
 }
 
+#[cfg(not(target_os = "freebsd"))]
 impl KeychainKeyProvider {
     /// The key stored in the keychain, without creating one. `Ok(None)` when
     /// the keychain works but holds no McpMux key; `Err` when the keychain
@@ -87,6 +99,7 @@ impl KeychainKeyProvider {
     }
 }
 
+#[cfg(not(target_os = "freebsd"))]
 impl MasterKeyProvider for KeychainKeyProvider {
     fn get_or_create_key(&self) -> Result<Zeroizing<[u8; KEY_SIZE]>> {
         // Try to get existing key
@@ -146,9 +159,40 @@ impl MasterKeyProvider for KeychainKeyProvider {
     }
 }
 
+#[cfg(not(target_os = "freebsd"))]
 impl Default for KeychainKeyProvider {
     fn default() -> Self {
         Self::new().expect("Failed to create keychain provider")
+    }
+}
+
+/// Stub OS keychain master key provider on FreeBSD (headless servers use file-based key storage).
+#[cfg(target_os = "freebsd")]
+pub struct KeychainKeyProvider;
+
+#[cfg(target_os = "freebsd")]
+impl KeychainKeyProvider {
+    pub fn new() -> Result<Self> {
+        anyhow::bail!("OS keychain is not supported on FreeBSD; use file-based key storage")
+    }
+
+    pub fn try_get_existing_key(&self) -> Result<Option<Zeroizing<[u8; KEY_SIZE]>>> {
+        anyhow::bail!("OS keychain is not supported on FreeBSD; use file-based key storage")
+    }
+}
+
+#[cfg(target_os = "freebsd")]
+impl MasterKeyProvider for KeychainKeyProvider {
+    fn get_or_create_key(&self) -> Result<Zeroizing<[u8; KEY_SIZE]>> {
+        anyhow::bail!("OS keychain is not supported on FreeBSD; use file-based key storage")
+    }
+
+    fn key_exists(&self) -> bool {
+        false
+    }
+
+    fn delete_key(&self) -> Result<()> {
+        Ok(())
     }
 }
 
@@ -178,10 +222,12 @@ pub trait JwtSecretProvider: Send + Sync {
 /// OS Keychain-based JWT signing secret provider.
 ///
 /// Stores the JWT signing secret in the platform's native secure storage.
+#[cfg(not(target_os = "freebsd"))]
 pub struct KeychainJwtSecretProvider {
     entry: Entry,
 }
 
+#[cfg(not(target_os = "freebsd"))]
 impl KeychainJwtSecretProvider {
     /// Create a new keychain JWT secret provider.
     pub fn new() -> Result<Self> {
@@ -200,6 +246,7 @@ impl KeychainJwtSecretProvider {
     }
 }
 
+#[cfg(not(target_os = "freebsd"))]
 impl JwtSecretProvider for KeychainJwtSecretProvider {
     fn get_or_create_secret(&self) -> Result<Zeroizing<[u8; JWT_SECRET_SIZE]>> {
         debug!("[Keychain] Attempting to retrieve JWT signing secret from keychain");
@@ -284,9 +331,36 @@ impl JwtSecretProvider for KeychainJwtSecretProvider {
     }
 }
 
+#[cfg(not(target_os = "freebsd"))]
 impl Default for KeychainJwtSecretProvider {
     fn default() -> Self {
         Self::new().expect("Failed to create JWT secret provider")
+    }
+}
+
+/// Stub OS keychain JWT secret provider on FreeBSD (headless servers use file-based key storage).
+#[cfg(target_os = "freebsd")]
+pub struct KeychainJwtSecretProvider;
+
+#[cfg(target_os = "freebsd")]
+impl KeychainJwtSecretProvider {
+    pub fn new() -> Result<Self> {
+        anyhow::bail!("OS keychain is not supported on FreeBSD; use file-based key storage")
+    }
+}
+
+#[cfg(target_os = "freebsd")]
+impl JwtSecretProvider for KeychainJwtSecretProvider {
+    fn get_or_create_secret(&self) -> Result<Zeroizing<[u8; JWT_SECRET_SIZE]>> {
+        anyhow::bail!("OS keychain is not supported on FreeBSD; use file-based key storage")
+    }
+
+    fn secret_exists(&self) -> bool {
+        false
+    }
+
+    fn delete_secret(&self) -> Result<()> {
+        Ok(())
     }
 }
 
