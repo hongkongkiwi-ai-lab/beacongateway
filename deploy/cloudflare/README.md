@@ -83,11 +83,15 @@ separate private deployment repository rather than committing them here.
 
 Edit `vars.SERVERS` in your Wrangler configuration to add trusted HTTPS MCP
 endpoints. IDs must start with a lowercase letter and contain at most 32
-lowercase letters, digits, underscores or hyphens. Use bare endpoints without
-redirects, credentials, queries or fragments. For optional upstream bearer
-authentication set a Worker secret named `UPSTREAM_<id>`. Remove or replace
-that secret **before** changing an endpoint. Never reuse a credential across
-providers. Existing grants only work while both ID and URL match.
+lowercase letters, digits, underscores or hyphens. Use HTTPS endpoints without
+redirects, credentials, or fragments (pinned query strings are allowed). For
+optional upstream bearer authentication set a Worker secret named
+`UPSTREAM_<id>`. For upstream servers that expect a custom API-key header
+instead of `Authorization: Bearer`, also map the server ID in
+`vars.UPSTREAM_HEADERS` (for example `{"context7": "CONTEXT7_API_KEY"}`), which
+sends the raw `UPSTREAM_<id>` secret value under that header name. Remove or
+replace that secret **before** changing an endpoint. Never reuse a credential
+across providers. Existing grants only work while both ID and URL match.
 
 Every grant includes all present and future tools on that server, acting
 with the same upstream identity. Tool names use `server.tool`. Only enable

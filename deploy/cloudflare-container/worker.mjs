@@ -1,0 +1,64 @@
+import { Container } from '@cloudflare/containers';
+
+const GATEWAY_PORT = 45818;
+const ADMIN_PORT = 45820;
+
+const CONSOLE_PATHS = new Set(['/', '/app.js', '/app.css', '/callback.js', '/oauth2redirect']);
+
+function isConsolePath(pathname) {
+  return CONSOLE_PATHS.has(pathname) || pathname.startsWith('/api/') || pathname.startsWith('/auth/');
+}
+
+function containerEnv(env) {
+  const vars = {
+    MCPMUX_DATA_DIR: '/data',
+    MCPMUX_HOST: '0.0.0.0',
+    MCPMUX_PORT: String(GATEWAY_PORT),
+    MCPMUX_ADMIN_HOST: '0.0.0.0',
+    MCPMUX_ADMIN_PORT: String(ADMIN_PORT),
+    MCPMUX_KEY_PROVIDER: 'file',
+    MCPMUX_WEB_CALLBACK: '1',
+    RUST_LOG: env.RUST_LOG || 'info',
+  };
+  for (const key of [
+    'MCPMUX_PUBLIC_BASE_URL',
+    'MCPMUX_ADMIN_ORIGIN',
+    'MCPMUX_ADMIN_TOKEN',
+    'MCPMUX_SPACE_CONFIG_B64',
+    'MCPMUX_GATEWAY_TOML_B64',
+  ]) {
+    if (env[key]) vars[key] = env[key];
+  }
+  return vars;
+}
+
+export class McpMuxContainer extends Container {
+  defaultPort = GATEWAY_PORT;
+  requiredPorts = [GATEWAY_PORT];
+  pingEndpoint = 'localhost/health';
+  sleepAfter = '10m';
+  enableInternet = true;
+  envVars = containerEnv(this.env);
+
+  async fetch(request) {
+    const { pathname } = new URL(request.url);
+    const consoleRoute = isConsolePath(pathname);
+    if (consoleRoute && !this.env.MCPMUX_ADMIN_TOKEN) {
+      return new Response('Admin console disabled', { status: 404 });
+    }
+    const targetPort = consoleRoute ? ADMIN_PORT : GATEWAY_PORT;
+    const ports = consoleRoute ? [GATEWAY_PORT, ADMIN_PORT] : [GATEWAY_PORT];
+    await this.startAndWaitForPorts(ports, {
+      instanceGetTimeoutMS: 30000,
+      portReadyTimeoutMS: 60000,
+    });
+    return this.containerFetch(request, targetPort);
+  }
+}
+
+export default {
+  fetch(request, env) {
+    const id = env.MCPMUX.idFromName('primary');
+    return env.MCPMUX.get(id).fetch(request);
+  },
+};

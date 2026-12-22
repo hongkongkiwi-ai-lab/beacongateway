@@ -17,6 +17,7 @@
     "SERVER_AUTH": {},
     "PUBLIC_SERVERS": {},
     "OAUTH_CLIENTS": {},
+    "UPSTREAM_HEADERS": {},
     "SERVERS": {
       "cloudflare": "https://docs.mcp.cloudflare.com/mcp",
       "context7": "https://mcp.context7.com/mcp",

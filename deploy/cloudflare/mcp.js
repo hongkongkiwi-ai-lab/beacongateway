@@ -14,15 +14,21 @@ const identity = { name: 'mcpmux', version: '1.0.0' };
 
 async function upstream(env, id, run) {
   const url = new URL(env.SERVERS[id]);
-  if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash)
     throw Error();
   const token = env['UPSTREAM_' + id];
+  const headerName = env.UPSTREAM_HEADERS?.[id];
+  if (
+    headerName !== undefined &&
+    (typeof headerName !== 'string' || !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/.test(headerName))
+  )
+    throw Error();
   const signal = AbortSignal.timeout(25000);
   const transport = new StreamableHTTPClientTransport(url, {
     fetch: (input, init) => {
       if (String(input) !== url.href) throw Error();
       const headers = new Headers(init.headers);
-      if (token) headers.set('authorization', 'Bearer ' + token);
+      if (token) headers.set(headerName || 'authorization', headerName ? token : 'Bearer ' + token);
       return fetch(url, { ...init, headers, redirect: 'manual', signal }).then((response) => {
         if (response.status >= 300 && response.status < 400) throw Error();
         return response;

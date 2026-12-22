@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mcp } from './mcp.js';
 
 const url = 'https://server.example/mcp';
-async function rpc(method, params = {}, endpoint = url, record) {
+async function rpc(method, params = {}, endpoint = url, record, extraEnv = {}) {
   const request = new Request('https://gateway.example/mcp', {
     method: 'POST',
     headers: {
@@ -15,7 +15,12 @@ async function rpc(method, params = {}, endpoint = url, record) {
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   });
   return (
-    await mcp(request, { SERVERS: { docs: endpoint }, UPSTREAM_docs: 'private' }, ['docs'], record)
+    await mcp(
+      request,
+      { SERVERS: { docs: endpoint }, UPSTREAM_docs: 'private', ...extraEnv },
+      ['docs'],
+      record
+    )
   ).json();
 }
 
@@ -72,4 +77,37 @@ test('lists qualified tools and strips only the server prefix on calls', async (
     async (...e) => events.push(e)
   );
   assert.deepEqual(events, [['docs', 'ok']]);
+});
+
+test('allows pinned query strings and custom upstream auth headers', async (t) => {
+  const fetch = t.mock.method(globalThis, 'fetch', async (_, init) => {
+    if (init.method === 'GET') return new Response(null, { status: 405 });
+    const { method, id } = JSON.parse(init.body);
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    const results = {
+      initialize: {
+        protocolVersion: '2025-11-25',
+        capabilities: { tools: {} },
+        serverInfo: { name: 'docs', version: '1' },
+      },
+      'tools/list': { tools: [{ name: 'ping', inputSchema: { type: 'object' } }] },
+    };
+    return Response.json({ jsonrpc: '2.0', id, result: results[method] });
+  });
+  const queryUrl = 'https://server.example/mcp?tools=catalog';
+  const res = await rpc('tools/list', {}, queryUrl, undefined, {
+    UPSTREAM_HEADERS: { docs: 'CONTEXT7_API_KEY' },
+  });
+  assert.equal(res.result.tools[0].name, 'docs.ping');
+  const [target, init] = fetch.mock.calls[0].arguments;
+  assert.equal(String(target), queryUrl);
+  assert.equal(init.headers.get('context7_api_key'), 'private');
+  assert.equal(init.headers.has('authorization'), false);
+
+  assert.equal((await rpc('tools/list', {}, 'https://server.example/mcp#frag')).error.code, -32603);
+  assert.equal(
+    (await rpc('tools/list', {}, url, undefined, { UPSTREAM_HEADERS: { docs: 'bad header\r\n' } }))
+      .error.code,
+    -32603
+  );
 });
