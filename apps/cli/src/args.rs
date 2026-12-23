@@ -126,6 +126,11 @@ pub enum Command {
         #[command(subcommand)]
         command: WorkspaceCommand,
     },
+    /// Encrypted multi-machine config sync and hub/spoke OAuth routing.
+    Sync {
+        #[command(subcommand)]
+        command: SyncCommand,
+    },
 }
 
 #[derive(Debug, Clone, Subcommand)]
@@ -492,5 +497,78 @@ pub enum WorkspaceCommand {
         /// cursor|claude-code|vscode|opencode|zed|codex
         #[arg(long, value_name = "CLIENT")]
         client: String,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SyncRole {
+    Hub,
+    Spoke,
+}
+
+#[derive(Debug, Clone, Subcommand)]
+pub enum SyncCommand {
+    /// Initialize multi-machine sync config, encryption key, and git repo.
+    Init {
+        /// Machine role: hub (hosts shared OAuth MCPs) or spoke (proxies hub_servers).
+        #[arg(long, value_enum)]
+        role: SyncRole,
+        /// Git remote URL for the private sync repo.
+        #[arg(long, value_name = "URL")]
+        remote: Option<String>,
+        /// Local checkout directory for the sync repo.
+        #[arg(long, value_name = "DIR")]
+        repo: Option<PathBuf>,
+        /// 64-char hex AES-256 sync key to write to key-file.
+        #[arg(long, value_name = "HEX")]
+        key: Option<String>,
+        /// Path to the AES-256 sync key file (default: <data-dir>/sync.key).
+        #[arg(long, value_name = "FILE")]
+        key_file: Option<PathBuf>,
+        /// Generate a new random AES-256 sync key.
+        #[arg(long)]
+        generate_key: bool,
+        /// Base URL of the remote OAuth hub (required for spokes).
+        #[arg(long, value_name = "URL")]
+        hub_url: Option<String>,
+        /// Hub client API key to save to hub-api-key-file (for spokes).
+        #[arg(long, value_name = "TOKEN")]
+        hub_api_key: Option<String>,
+        /// Path to the hub client API key file (default: <data-dir>/hub.key).
+        #[arg(long, value_name = "FILE")]
+        hub_api_key_file: Option<PathBuf>,
+        /// Comma-separated server IDs that stay local to this machine.
+        #[arg(long, value_name = "IDS")]
+        local_only: Option<String>,
+        /// Comma-separated server IDs hosted on the hub and proxied by spokes.
+        #[arg(long, value_name = "IDS")]
+        hub_servers: Option<String>,
+    },
+    /// Show sync configuration, git state, and manifest summary.
+    Status,
+    /// Export local servers, encrypt bundle.enc, commit, and push to git.
+    Push {
+        #[arg(long, value_name = "SPACE")]
+        space: Option<String>,
+        #[arg(short = 'm', long, value_name = "MSG")]
+        message: Option<String>,
+        /// Push local definitions of hub_servers even from a spoke (for initial bootstrap).
+        #[arg(long)]
+        include_hub_defs: bool,
+        /// Commit locally without running `git push`.
+        #[arg(long)]
+        no_git_push: bool,
+    },
+    /// Pull encrypted bundle from git, merge with local-only servers, and import into mcpmuxd.
+    Pull {
+        #[arg(long, value_name = "SPACE")]
+        space: Option<String>,
+        /// Show what would change without importing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Use current local checkout without running `git pull`.
+        #[arg(long)]
+        no_git_pull: bool,
     },
 }

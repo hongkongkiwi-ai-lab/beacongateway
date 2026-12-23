@@ -31,6 +31,13 @@ serde.workspace = true
 serde_json.workspace = true
 
 anyhow.workspace = true
+chrono.workspace = true
+dirs.workspace = true
+hex.workspace = true
+ring.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3.14"

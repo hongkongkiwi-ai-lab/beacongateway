@@ -3,6 +3,7 @@
 pub mod args;
 mod bridge;
 pub mod client;
+pub mod sync;
 
 use std::collections::HashMap;
 use std::io::IsTerminal;
@@ -30,10 +31,20 @@ pub async fn run(cli: Cli) -> Result<ExitCode> {
         bridge::run(server, key_file, *port).await?;
         return Ok(ExitCode::SUCCESS);
     }
+    if let Command::Sync { command } = &cli.command {
+        sync::run(
+            cli.data_dir.as_deref(),
+            cli.socket.as_deref(),
+            &cli.output,
+            command,
+        )
+        .await?;
+        return Ok(ExitCode::SUCCESS);
+    }
     let mut client = ControlClient::connect(cli.data_dir.as_deref(), cli.socket.as_deref()).await?;
 
     match &cli.command {
-        Command::Bridge { .. } => unreachable!(),
+        Command::Bridge { .. } | Command::Sync { .. } => unreachable!(),
         Command::Daemon {
             command: DaemonCommand::Status,
         } => {
