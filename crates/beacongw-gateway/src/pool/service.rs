@@ -659,6 +659,37 @@ impl PoolService {
         self.get_instance(space_id, server_id)
             .and_then(|instance| instance.get_url())
     }
+
+    /// Disconnect connected instances that have been idle longer than `idle_timeout`.
+    /// Cached features stay in SQLite so `tools/list` and `query_tools` continue working
+    /// and the next `call_tool` transparently reconnects on demand.
+    pub async fn disconnect_idle(&self, idle_timeout: std::time::Duration) -> usize {
+        let stale: Vec<(Uuid, String)> = self
+            .instances
+            .iter()
+            .filter_map(|entry| {
+                let idle = entry.value().idle_duration()?;
+                if idle >= idle_timeout {
+                    Some(entry.key().clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let mut disconnected = 0;
+        for (space_id, server_id) in stale {
+            if self.disconnect_server(space_id, &server_id).await.is_ok() {
+                info!(
+                    space_id = %space_id,
+                    server_id = %server_id,
+                    idle_secs = idle_timeout.as_secs(),
+                    "[PoolService] Scaled idle server to zero"
+                );
+                disconnected += 1;
+            }
+        }
+        disconnected
+    }
 }
 
 /// Info about an installed server for reconnection

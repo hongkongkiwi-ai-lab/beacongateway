@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 mod accounts;
 mod manage;
+mod peers;
 mod routes;
 use beacongw_gateway::services::{ApprovalBroker, ApprovalRequest};
 type Pending = Arc<std::sync::Mutex<Vec<ApprovalRequest>>>;
@@ -28,6 +29,7 @@ struct Admin {
     policy: LivePolicy,
     token: Zeroizing<String>,
     origin: String,
+    peers: peers::PeerRuntime,
 }
 
 fn is_lan_host(host: &str) -> bool {
@@ -219,7 +221,10 @@ pub async fn start(
             policy,
             token,
             origin: base,
+            peers: peers::PeerRuntime::new(),
         });
+        let _ = peers::load_or_create_identity(&admin).await;
+        peers::spawn_sync_loop(admin.clone());
         refresh_routes(&admin).await?;
         // CLI and control-socket mutations also happen with the console closed.
         let routes = admin.clone();
@@ -263,6 +268,9 @@ pub async fn start(
                 }),
             )
             .route("/api/{method}", post(api))
+            .route("/peer/v1/pair", post(peers::peer_pair))
+            .route("/peer/v1/sync", post(peers::peer_sync))
+            .route("/peer/v1/proxy/{server_id}/call", post(peers::peer_proxy_call))
             .layer(axum::middleware::map_response(secure))
             .with_state(admin);
         tracing::info!(address=%listener.local_addr()?, "Management listener ready");
@@ -472,7 +480,7 @@ async fn api(
         };
         let policy = admin.policy.read().expect("gateway policy");
         return Json(
-            json!({"accounts":accounts,"aliases":policy.aliases,"portals":policy.portals,"bindings":policy.bindings,"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits}),
+            json!({"accounts":accounts,"aliases":policy.aliases,"portals":policy.portals,"bindings":policy.bindings,"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits,"unified_mode":policy.unified_mode,"unified_eager_tools":policy.unified_eager_tools,"idle_timeout_secs":policy.idle_timeout_secs,"lazy_start":policy.lazy_start}),
         )
         .into_response();
     }

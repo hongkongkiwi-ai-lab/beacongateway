@@ -339,6 +339,8 @@ pub struct InstanceStats {
     pub state: InstanceState,
     /// When instance was connected (if connected)
     pub connected_at: Option<Instant>,
+    /// Last request/tool activity (for idle scale-to-zero)
+    pub last_activity: Option<Instant>,
     /// Last connection attempt
     pub last_attempt: Option<Instant>,
     /// Consecutive failures
@@ -354,6 +356,7 @@ impl Default for InstanceStats {
         Self {
             state: InstanceState::Disconnected,
             connected_at: None,
+            last_activity: None,
             last_attempt: None,
             consecutive_failures: 0,
             requests_served: 0,
@@ -450,14 +453,30 @@ impl ServerInstance {
 
     /// Update state to connected with discovered features.
     pub fn mark_connected(&self, features: DiscoveredFeatures, connection: McpClientConnection) {
+        let now = Instant::now();
         let mut stats = self.stats.write();
         stats.state = InstanceState::Connected;
-        stats.connected_at = Some(Instant::now());
+        stats.connected_at = Some(now);
+        stats.last_activity = Some(now);
         stats.consecutive_failures = 0;
         stats.last_error = None;
 
         *self.features.write() = Some(features);
         *self.client.write() = Some(connection);
+    }
+
+    /// Touch last_activity to keep the instance warm.
+    pub fn touch(&self) {
+        self.stats.write().last_activity = Some(Instant::now());
+    }
+
+    /// How long this instance has been idle (None if not connected).
+    pub fn idle_duration(&self) -> Option<Duration> {
+        let stats = self.stats.read();
+        if stats.state != InstanceState::Connected {
+            return None;
+        }
+        stats.last_activity.or(stats.connected_at).map(|t| t.elapsed())
     }
 
     /// Explicitly close the client before this instance is released.
@@ -487,13 +506,16 @@ impl ServerInstance {
 
     /// Record a successful request.
     pub fn record_success(&self) {
-        self.stats.write().requests_served += 1;
+        let mut stats = self.stats.write();
+        stats.requests_served += 1;
+        stats.last_activity = Some(Instant::now());
     }
 
     /// Record a failed request.
     pub fn record_failure(&self, error: &str) {
         let mut stats = self.stats.write();
         stats.consecutive_failures += 1;
+        stats.last_activity = Some(Instant::now());
         stats.last_error = Some(error.to_string());
     }
 
@@ -521,7 +543,11 @@ impl ServerInstance {
         F: FnOnce(&McpClient) -> R,
     {
         let guard = self.client.read();
-        guard.as_ref().and_then(|conn| conn.client().map(f))
+        let out = guard.as_ref().and_then(|conn| conn.client().map(f));
+        if out.is_some() {
+            self.touch();
+        }
+        out
     }
 
     /// Get the server URL from the instance key (for HTTP/SSE transports).

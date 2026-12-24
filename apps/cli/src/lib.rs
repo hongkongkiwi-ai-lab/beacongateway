@@ -24,11 +24,22 @@ use client::ControlClient;
 pub async fn run(cli: Cli) -> Result<ExitCode> {
     if let Command::Bridge {
         server,
+        unified,
+        portal,
         key_file,
         port,
     } = &cli.command
     {
-        bridge::run(server, key_file, *port).await?;
+        let target = if *unified {
+            bridge::BridgeTarget::Unified
+        } else if let Some(portal_id) = portal {
+            bridge::BridgeTarget::Portal(portal_id.as_str())
+        } else if let Some(server_id) = server {
+            bridge::BridgeTarget::Server(server_id.as_str())
+        } else {
+            bail!("provide a server ID, --portal <id>, or --unified");
+        };
+        bridge::run(target, key_file, *port).await?;
         return Ok(ExitCode::SUCCESS);
     }
     if let Command::Sync { command } = &cli.command {

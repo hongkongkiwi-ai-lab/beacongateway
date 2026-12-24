@@ -34,15 +34,42 @@ fn unqualify(msg: &mut Value, prefix: &str) {
     }
 }
 
-pub async fn run(server: &str, key_file: &Path, port: u16) -> Result<()> {
+pub enum BridgeTarget<'a> {
+    Server(&'a str),
+    Portal(&'a str),
+    Unified,
+}
+
+fn validate_id(id: &str, label: &str) -> Result<()> {
     ensure!(
-        !server.is_empty()
-            && server
+        !id.is_empty()
+            && id
                 .bytes()
                 .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
-            && !matches!(server, "." | ".."),
-        "invalid server ID"
+            && !matches!(id, "." | ".."),
+        "invalid {label} ID"
     );
+    Ok(())
+}
+
+pub async fn run(target: BridgeTarget<'_>, key_file: &Path, port: u16) -> Result<()> {
+    let (uri, mut prefix) = match target {
+        BridgeTarget::Server(server) => {
+            validate_id(server, "server")?;
+            (
+                format!("http://127.0.0.1:{port}/servers/{server}/mcp"),
+                Some(format!("{server}_")),
+            )
+        }
+        BridgeTarget::Portal(portal) => {
+            validate_id(portal, "portal")?;
+            (
+                format!("http://127.0.0.1:{port}/portals/{portal}/mcp"),
+                None,
+            )
+        }
+        BridgeTarget::Unified => (format!("http://127.0.0.1:{port}/mcp"), None),
+    };
     let file = std::fs::File::open(key_file).context("open scoped client key")?;
     #[cfg(unix)]
     {
@@ -54,17 +81,14 @@ pub async fn run(server: &str, key_file: &Path, port: u16) -> Result<()> {
     }
     let key = std::io::read_to_string(file)?;
     ensure!(!key.trim().is_empty(), "empty key");
-    let cfg = StreamableHttpClientTransportConfig::with_uri(format!(
-        "http://127.0.0.1:{port}/servers/{server}/mcp"
-    ))
-    .auth_header(key.trim())
-    .max_concurrent_requests(8);
+    let cfg = StreamableHttpClientTransportConfig::with_uri(uri)
+        .auth_header(key.trim())
+        .max_concurrent_requests(8);
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let mut transport = StreamableHttpClientTransport::with_client(client, cfg);
-    let mut prefix = format!("{server}_");
     // Blocking stdin must not keep the Tokio runtime alive after disconnection.
     let (tx, mut rx) = tokio::sync::mpsc::channel(8);
     std::thread::spawn(move || {
@@ -80,18 +104,22 @@ pub async fn run(server: &str, key_file: &Path, port: u16) -> Result<()> {
             line=rx.recv()=>{
                 let Some(line)=line else{break};
                 let mut msg:Value=serde_json::from_str(&line?)?;
-                qualify(&mut msg,&prefix);
+                if let Some(p) = prefix.as_deref() {
+                    qualify(&mut msg, p);
+                }
                 transport.send(serde_json::from_value(msg)?).await.context("sending to local Beacon Gateway")?;
             }
             response=transport.receive()=>{
                 let Some(response)=response else{anyhow::bail!("Beacon Gateway closed the session. Check the local daemon and client access.")};
                 let mut msg=serde_json::to_value(response)?;
-                if msg.pointer("/result/protocolVersion").is_some() {
+                if prefix.is_some() && msg.pointer("/result/protocolVersion").is_some() {
                     if let Some(id) = msg.pointer("/result/_meta/beacongw.dev~1serverId").and_then(Value::as_str) {
-                        prefix = format!("{id}_");
+                        prefix = Some(format!("{id}_"));
                     }
                 }
-                unqualify(&mut msg,&prefix);
+                if let Some(p) = prefix.as_deref() {
+                    unqualify(&mut msg, p);
+                }
                 serde_json::to_writer(&mut stdout,&msg)?;
                 writeln!(stdout)?;
                 stdout.flush()?;

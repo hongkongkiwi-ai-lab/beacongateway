@@ -44,9 +44,16 @@ pub struct Cli {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum Command {
-    /// Forward MCP stdio to one loopback server with a server-limited client key.
+    /// Forward MCP stdio to a local Beacon Gateway route (single server, portal, or unified /mcp).
     Bridge {
-        server: String,
+        /// Target server ID (omit when using --unified or --portal).
+        server: Option<String>,
+        /// Connect to the unified /mcp endpoint instead of a single server.
+        #[arg(long, conflicts_with_all = ["server", "portal"])]
+        unified: bool,
+        /// Connect to a named portal (/portals/<id>/mcp) instead of a single server.
+        #[arg(long, conflicts_with_all = ["server", "unified"])]
+        portal: Option<String>,
         #[arg(long)]
         key_file: PathBuf,
         #[arg(long, default_value_t = 45818)]

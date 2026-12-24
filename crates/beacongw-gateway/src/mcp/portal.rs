@@ -7,9 +7,10 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use uuid::Uuid;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
+    #[default]
     Standard,
     Minimal,
     Compact,
@@ -24,9 +25,15 @@ pub struct Portal {
     /// Exact qualified names. None inherits the client's normal permissions.
     #[serde(default)]
     pub tools: Option<Vec<String>>,
-    /// Only explicitly reviewed operations may skip the operator prompt.
+    /// Qualified tool names pinned directly in `tools/list` even in `compact` mode.
+    #[serde(default)]
+    pub eager_tools: Vec<String>,
+    /// Only explicitly reviewed operations may skip the operator prompt (unless `automatic_all` is true).
     #[serde(default)]
     pub automatic: Vec<String>,
+    /// Skip operator approval for all authorized tools in this portal.
+    #[serde(default)]
+    pub automatic_all: bool,
     #[serde(default)]
     pub web_search: bool,
     #[serde(default)]
@@ -34,8 +41,8 @@ pub struct Portal {
     #[serde(default)]
     pub max_result_bytes: Option<usize>,
 }
-const QUERY: &str = "query_tools";
-const CALL: &str = "call_tool";
+pub(super) const QUERY: &str = "query_tools";
+pub(super) const CALL: &str = "call_tool";
 
 fn query_tool() -> Tool {
     let schema = json!({
@@ -100,8 +107,8 @@ impl Portal {
             );
         }
         anyhow::ensure!(
-            !self.servers.is_empty() && self.servers.iter().all(|s| !s.is_empty() && s != "*"),
-            "select specific servers"
+            !self.servers.is_empty() && self.servers.iter().all(|s| !s.is_empty()),
+            "select one or more servers (or '*' for all)"
         );
         anyhow::ensure!(
             self.max_result_bytes
@@ -110,6 +117,9 @@ impl Portal {
         );
         Ok(())
     }
+    pub fn is_wildcard(&self) -> bool {
+        self.servers.iter().any(|s| s == "*")
+    }
     pub fn allows(&self, name: &str) -> bool {
         self.tools
             .as_ref()
@@ -117,63 +127,87 @@ impl Portal {
     }
     pub fn list(&self, mut tools: Vec<Tool>) -> Vec<Tool> {
         tools.retain(|t| self.allows(&t.name));
-        if tools.is_empty() {
-            return vec![];
-        }
-        match self.mode {
-            Mode::Standard => tools,
-            Mode::Compact => vec![query_tool(), call_tool()],
-            Mode::Minimal => {
-                tools.retain(|t| t.name != QUERY);
-                for tool in &mut tools {
-                    *tool = Tool::new(
-                        tool.name.clone(),
-                        "Use query_tools for the schema.",
-                        Arc::new(
-                            json!({"type":"object","additionalProperties":true})
-                                .as_object()
-                                .unwrap()
-                                .clone(),
-                        ),
-                    );
-                }
-                tools.push(query_tool());
-                tools
-            }
-        }
+        project_tools(self.mode, &self.eager_tools, tools)
     }
     fn search(&self, tools: &[(String, Tool)], args: &JsonObject) -> Result<CallToolResult, Error> {
-        let q = args
-            .get("query")
-            .and_then(Value::as_str)
-            .filter(|s| s.len() <= 256)
-            .ok_or_else(|| invalid("query must be a string up to 256 bytes"))?;
-        if args.get("exact") == Some(&Value::Bool(true)) {
-            let (_, t) = tools
-                .iter()
-                .find(|(_, t)| t.name == q)
-                .ok_or_else(|| invalid("Unknown tool"))?;
-            return Ok(answer(
-                json!({"name":t.name,"description":t.description,"inputSchema":t.input_schema,"annotations":t.annotations}),
-            ));
-        }
-        let q = q.trim().to_lowercase();
-        let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let mut found = vec![];
-        for (server, t) in tools {
-            let name = t.name.to_lowercase();
-            let desc = t.description.as_deref().unwrap_or_default();
-            let haystack = format!("{} {} {}", server, name, desc.to_lowercase());
-            if q.split_whitespace().all(|word| haystack.contains(word)) {
-                found.push((name != q, !name.contains(&q), &t.name, server, desc));
-            }
-        }
-        found.sort_unstable();
-        let hits: Vec<_> = found.iter().skip(offset).take(5).map(|(_,_,name,server,desc)| {
-            json!({"server":server,"name":name,"summary":desc.chars().take(180).collect::<String>()})
-        }).collect();
-        Ok(answer(json!({"matches":hits,"total":found.len()})))
+        search_tools(tools, args)
     }
+}
+
+pub(super) fn project_tools(mode: Mode, eager_tools: &[String], mut tools: Vec<Tool>) -> Vec<Tool> {
+    if tools.is_empty() {
+        return vec![];
+    }
+    match mode {
+        Mode::Standard => tools,
+        Mode::Compact => {
+            let mut out = vec![query_tool(), call_tool()];
+            for tool in tools {
+                if eager_tools.iter().any(|e| e == tool.name.as_ref()) {
+                    out.push(tool);
+                }
+            }
+            out
+        }
+        Mode::Minimal => {
+            tools.retain(|t| t.name != QUERY);
+            for tool in &mut tools {
+                *tool = Tool::new(
+                    tool.name.clone(),
+                    "Use query_tools for the schema.",
+                    Arc::new(
+                        json!({"type":"object","additionalProperties":true})
+                            .as_object()
+                            .unwrap()
+                            .clone(),
+                    ),
+                );
+            }
+            tools.push(query_tool());
+            tools
+        }
+    }
+}
+
+pub(super) fn search_tools(
+    tools: &[(String, Tool)],
+    args: &JsonObject,
+) -> Result<CallToolResult, Error> {
+    let q = args
+        .get("query")
+        .and_then(Value::as_str)
+        .filter(|s| s.len() <= 256)
+        .ok_or_else(|| invalid("query must be a string up to 256 bytes"))?;
+    if args.get("exact") == Some(&Value::Bool(true)) {
+        let (_, t) = tools
+            .iter()
+            .find(|(_, t)| t.name == q)
+            .ok_or_else(|| invalid("Unknown tool"))?;
+        return Ok(answer(
+            json!({"name":t.name,"description":t.description,"inputSchema":t.input_schema,"annotations":t.annotations}),
+        ));
+    }
+    let q = q.trim().to_lowercase();
+    let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let mut found = vec![];
+    for (server, t) in tools {
+        let name = t.name.to_lowercase();
+        let desc = t.description.as_deref().unwrap_or_default();
+        let haystack = format!("{} {} {}", server, name, desc.to_lowercase());
+        if q.split_whitespace().all(|word| haystack.contains(word)) {
+            found.push((name != q, !name.contains(&q), &t.name, server, desc));
+        }
+    }
+    found.sort_unstable();
+    let hits: Vec<_> = found
+        .iter()
+        .skip(offset)
+        .take(5)
+        .map(|(_, _, name, server, desc)| {
+            json!({"server":server,"name":name,"summary":desc.chars().take(180).collect::<String>()})
+        })
+        .collect();
+    Ok(answer(json!({"matches":hits,"total":found.len()})))
 }
 
 impl BeaconGwGatewayHandler {
@@ -181,7 +215,7 @@ impl BeaconGwGatewayHandler {
         &self,
         client: &str,
         grants: &[String],
-        scope: &[String],
+        scope: Option<&[String]>,
         params: &mut CallToolRequestParams,
     ) -> Result<Option<CallToolResult>, Error> {
         let Some((id, portal)) = &self.portal else {
@@ -195,11 +229,12 @@ impl BeaconGwGatewayHandler {
             .await
             .map_err(|_| Error::internal_error("Unable to resolve tools", None))?;
         let args = params.arguments.clone().unwrap_or_default();
+        let in_scope = |server_id: &String| scope.is_none_or(|ids| ids.contains(server_id));
         if portal.web_search && params.name == "web_search" {
             let sources = portal.providers(
                 features
                     .iter()
-                    .filter(|f| scope.contains(&f.server_id) && f.is_available)
+                    .filter(|f| in_scope(&f.server_id) && f.is_available)
                     .map(|f| (f.server_id.as_str(), f.qualified_name())),
             );
             return self
@@ -209,9 +244,7 @@ impl BeaconGwGatewayHandler {
         }
         let tools: Vec<_> = features
             .into_iter()
-            .filter(|f| {
-                scope.contains(&f.server_id) && f.is_available && portal.allows(&f.qualified_name())
-            })
+            .filter(|f| in_scope(&f.server_id) && f.is_available && portal.allows(&f.qualified_name()))
             .filter_map(|f| {
                 let name = f.qualified_name();
                 let mut t: Tool = serde_json::from_value(f.raw_json?).ok()?;
@@ -223,27 +256,30 @@ impl BeaconGwGatewayHandler {
             return portal.search(&tools, &args).map(Some);
         }
         if portal.mode == Mode::Compact {
-            if params.name != CALL {
-                return Err(invalid("Use query_tools and call_tool"));
+            let is_eager = portal.eager_tools.iter().any(|e| e == params.name.as_ref());
+            if !is_eager {
+                if params.name != CALL {
+                    return Err(invalid("Use query_tools and call_tool"));
+                }
+                params.name = args
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| invalid("Expected name"))?
+                    .to_owned()
+                    .into();
+                params.arguments = Some(
+                    args.get("arguments")
+                        .and_then(Value::as_object)
+                        .ok_or_else(|| invalid("Expected arguments object"))?
+                        .clone(),
+                );
             }
-            params.name = args
-                .get("name")
-                .and_then(Value::as_str)
-                .ok_or_else(|| invalid("Expected name"))?
-                .to_owned()
-                .into();
-            params.arguments = Some(
-                args.get("arguments")
-                    .and_then(Value::as_object)
-                    .ok_or_else(|| invalid("Expected arguments object"))?
-                    .clone(),
-            );
         }
         let (server, _) = tools
             .iter()
             .find(|(_, t)| t.name == params.name)
             .ok_or_else(|| invalid("Unknown tool"))?;
-        if !portal.automatic.iter().any(|name| name == &params.name) {
+        if !portal.automatic_all && !portal.automatic.iter().any(|name| name == &params.name) {
             let payload = ApprovalPayload {
                 tool_name: params.name.to_string(),
                 summary: format!("Run {} on {} via portal {}", params.name, server, id),
@@ -261,7 +297,7 @@ impl BeaconGwGatewayHandler {
                 .await
                 .map_err(|_| invalid("Operation needs administrator approval"))?;
         }
-        if !self.scope(client).is_some_and(|ids| ids.contains(server)) {
+        if !self.scope(client).is_none_or(|ids| ids.contains(server)) {
             return Err(invalid("Portal permissions changed"));
         }
         Ok(None)

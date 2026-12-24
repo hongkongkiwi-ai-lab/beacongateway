@@ -39,6 +39,15 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         "rename-account" | "add-alias" | "remove-alias" => {
             return routes::edit(admin, action, &p).await
         }
+        "peers"
+        | "peer-identity"
+        | "peer-invite"
+        | "peer-pair"
+        | "peer-sync"
+        | "peer-toggle"
+        | "peer-remove"
+        | "peer-placement"
+        | "gateway-settings" => return peers::manage_action(admin, action, p).await,
         "account" | "account-template" => {
             return accounts::run(admin, p, action == "account-template").await
         }

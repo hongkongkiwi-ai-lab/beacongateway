@@ -313,6 +313,9 @@ impl BeaconGwGatewayHandler {
             if policy.portals.get(id) != Some(p) {
                 return Some(vec![]);
             }
+            if p.is_wildcard() {
+                return allowed;
+            }
             return Some(
                 p.servers
                     .iter()
@@ -947,7 +950,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
                 tools
                     .iter()
                     .filter(|f| {
-                        scope.as_ref().is_some_and(|ids| ids.contains(&f.server_id))
+                        scope.as_ref().is_none_or(|ids| ids.contains(&f.server_id))
                             && f.is_available
                     })
                     .map(|f| (f.server_id.as_str(), f.qualified_name())),
@@ -969,6 +972,16 @@ impl ServerHandler for BeaconGwGatewayHandler {
                     .list_as_tools_for_space(&space_id)
                     .await,
             );
+        }
+        if self.endpoint.is_none() {
+            let (unified_mode, unified_eager) = {
+                let p = self.policy.read().expect("gateway policy");
+                (p.unified_mode, p.unified_eager_tools.clone())
+            };
+            if unified_mode != super::portal::Mode::Standard {
+                let projected = super::portal::project_tools(unified_mode, &unified_eager, mcp_tools);
+                return Ok(ListToolsResult::with_all_items(projected));
+            }
         }
 
         // Log tool names at DEBUG level for visibility
@@ -1026,12 +1039,62 @@ impl ServerHandler for BeaconGwGatewayHandler {
             .portal_call(
                 &oauth_ctx.client_id,
                 &feature_set_ids,
-                scope.as_deref().unwrap_or_default(),
+                scope.as_deref(),
                 &mut params,
             )
             .await?
         {
             return Ok(self.cap_result(reply).into());
+        }
+        // Unified `/mcp` progressive disclosure when `unified_mode` is Compact or Minimal.
+        if self.portal.is_none() && self.endpoint.is_none() {
+            let unified_mode = self.policy.read().expect("gateway policy").unified_mode;
+            if unified_mode != super::portal::Mode::Standard {
+                if params.name == super::portal::QUERY {
+                    let features = self
+                        .services
+                        .pool_services
+                        .feature_service
+                        .get_tools_for_grants(&space_id.to_string(), &feature_set_ids)
+                        .await
+                        .map_err(|_| McpError::internal_error("Unable to resolve tools", None))?;
+                    let tools: Vec<(String, Tool)> = features
+                        .into_iter()
+                        .filter(|f| {
+                            scope.as_ref().is_none_or(|ids| ids.contains(&f.server_id))
+                                && f.is_available
+                        })
+                        .filter_map(|f| {
+                            let name = f.qualified_name();
+                            let mut t: Tool = serde_json::from_value(f.raw_json?).ok()?;
+                            t.name = name.into();
+                            Some((f.server_id, t))
+                        })
+                        .collect();
+                    let args = params.arguments.clone().unwrap_or_default();
+                    let reply = super::portal::search_tools(&tools, &args)?;
+                    return Ok(self.cap_result(reply).into());
+                }
+                if unified_mode == super::portal::Mode::Compact
+                    && params.name == super::portal::CALL
+                {
+                    let args = params.arguments.clone().unwrap_or_default();
+                    params.name = args
+                        .get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .ok_or_else(|| McpError::invalid_params("Expected name", None))?
+                        .to_owned()
+                        .into();
+                    params.arguments = Some(
+                        args.get("arguments")
+                            .and_then(serde_json::Value::as_object)
+                            .ok_or_else(|| {
+                                McpError::invalid_params("Expected arguments object", None)
+                            })?
+                            .clone(),
+                    );
+                }
+            }
         }
         // Intercept meta tools (beacongw_*) BEFORE feature-set filtering, gated
         // by the resolved Space's built-in config. When the Tool Optimization

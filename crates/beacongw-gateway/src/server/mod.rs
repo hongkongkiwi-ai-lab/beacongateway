@@ -265,6 +265,12 @@ pub struct GatewayPolicy {
     pub portals: std::collections::BTreeMap<String, crate::mcp::portal::Portal>,
     pub bindings: std::collections::BTreeMap<String, String>,
     pub lazy_start: bool,
+    /// Tool-list projection mode for the unified `/mcp` endpoint (defaults to Standard).
+    pub unified_mode: crate::mcp::portal::Mode,
+    /// Tools pinned directly in `/mcp` `tools/list` when `unified_mode` is Compact.
+    pub unified_eager_tools: Vec<String>,
+    /// Disconnect idle upstream servers after this many seconds of inactivity (None = never).
+    pub idle_timeout_secs: Option<u64>,
     pub managed_ids: std::collections::BTreeSet<String>,
     pub limits: std::collections::BTreeMap<String, Vec<String>>,
     pub endpoints: std::collections::BTreeMap<String, uuid::Uuid>,

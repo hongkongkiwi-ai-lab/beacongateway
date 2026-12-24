@@ -173,6 +173,25 @@ async fn run(args: Args) -> anyhow::Result<()> {
         guard.portals = portals;
         guard.bindings = bindings;
     }
+    if let Some(data) = runtime
+        .repositories
+        .app_settings
+        .get("headless.gateway_settings")
+        .await?
+    {
+        if let Ok(settings) = serde_json::from_str::<serde_json::Value>(&data) {
+            let mut guard = policy.write().expect("policy");
+            if let Ok(mode) = serde_json::from_value(settings["unified_mode"].clone()) {
+                guard.unified_mode = mode;
+            }
+            if let Ok(eager) = serde_json::from_value(settings["unified_eager_tools"].clone()) {
+                guard.unified_eager_tools = eager;
+            }
+            if let Some(secs) = settings.get("idle_timeout_secs") {
+                guard.idle_timeout_secs = secs.as_u64();
+            }
+        }
+    }
     let server = runtime
         .build_gateway_server(gw_config.clone())
         .await?
@@ -278,6 +297,27 @@ async fn run(args: Args) -> anyhow::Result<()> {
         port: preferred_port,
     });
     web::start(control_state.clone(), policy.clone(), broker).await?;
+    {
+        let idle_policy = policy.clone();
+        let idle_pool = control_state.pool_service.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(std::time::Duration::from_secs(30));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                let timeout = idle_policy
+                    .read()
+                    .ok()
+                    .and_then(|p| p.idle_timeout_secs)
+                    .filter(|&s| s > 0);
+                if let Some(secs) = timeout {
+                    let _ = idle_pool
+                        .disconnect_idle(std::time::Duration::from_secs(secs))
+                        .await;
+                }
+            }
+        });
+    }
     if let (Some(path), Some(initial)) = (args.config.clone(), config) {
         tokio::spawn(config::watch(path, initial, policy, control_state.clone()));
     }

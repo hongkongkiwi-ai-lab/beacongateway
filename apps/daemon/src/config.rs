@@ -55,6 +55,12 @@ pub struct Config {
     pub registry: bool,
     #[serde(default)]
     lazy_start: bool,
+    #[serde(default)]
+    unified_mode: beacongw_gateway::mcp::portal::Mode,
+    #[serde(default)]
+    unified_eager_tools: Vec<String>,
+    #[serde(default)]
+    idle_timeout_secs: Option<u64>,
     clients: Option<BTreeMap<String, Grant>>,
     servers: BTreeMap<String, Server>,
 }
@@ -181,6 +187,9 @@ impl Config {
             portals: Default::default(),
             bindings: Default::default(),
             lazy_start: self.lazy_start,
+            unified_mode: self.unified_mode,
+            unified_eager_tools: self.unified_eager_tools.clone(),
+            idle_timeout_secs: self.idle_timeout_secs,
             managed_ids: self.servers.keys().cloned().collect(),
             limits: Default::default(),
             aliases: Default::default(),

@@ -1,6 +1,6 @@
 'use strict';
 const groups = {
-  Gateway: ['Servers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
+  Gateway: ['Servers', 'Peers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
   Access: ['Clients', 'Credentials', 'Approvals'],
   Routing: ['Portals', 'Spaces', 'Feature sets', 'Workspaces'],
   System: ['Logs', 'Configuration', 'Diagnostics'],
@@ -8,6 +8,7 @@ const groups = {
 
 const subtitles = {
   Servers: 'Manage installed MCP servers, accounts, OAuth connections and endpoints.',
+  Peers: 'Multi-node peer-to-peer mesh, pairing, encrypted secret sync, and server placement.',
   Catalog: 'Browse and install servers from the registry catalog.',
   Library: 'Custom local server definitions saved to your daemon.',
   'Built-ins': 'Toggle built-in gateway servers and individual tools.',
@@ -721,6 +722,7 @@ function serverDialog(s, p, path, managed, paths) {
 
 const queries = {
   Servers: 'servers.list',
+  Peers: 'manage.peers',
   Catalog: 'registry.list',
   Library: 'library.list',
   'Built-ins': 'manage.builtins',
@@ -878,15 +880,16 @@ async function render(ticket) {
           id: id || '',
           portal: portal || {
             space_id: space,
-            servers: [],
+            servers: ['*'],
             mode: 'compact',
+            eager_tools: [],
             tools: null,
             automatic: [],
             max_result_bytes: 32768,
             web_search: false,
           },
         },
-        'Choose server IDs and standard, minimal or compact mode. Tools accepts qualified names or null for all granted tools. Only automatic names skip approval. Bind a client under Clients to restrict its other routes.',
+        'Choose server IDs (or ["*"] for all servers in space) and standard, minimal or compact mode. eager_tools pins high-frequency tools directly in compact mode. Bind a client under Clients to restrict its other routes.',
         id ? '' : 'primary'
       );
     add(configure());
@@ -898,11 +901,219 @@ async function render(ticket) {
           '/mcp · ' +
           (portal.servers.join(', ') || 'no servers'),
         [
+          button('Connect', () => connectWizard({ endpoint: 'portal', portalId: id })),
           configure(id, portal),
           remove('Remove', 'manage.portal', { id, portal: null }),
         ],
         portal.mode
       );
+  } else if (page === 'Peers') {
+    const id = data.identity || {};
+    const peers = data.peers || [];
+    const placement = data.placement || {};
+    const localServers = data.local_servers || [];
+    const gs = data.gateway_settings || {};
+    const onlineCount = peers.filter((p) => p.last_status === 'online').length;
+    const syncedTools = peers.reduce((sum, p) => sum + (p.remote_tool_count || 0), 0);
+    stats({
+      Node: id.name || 'local',
+      Peers: peers.length,
+      Online: onlineCount,
+      'Synced tools': syncedTools,
+      'Unified /mcp': gs.unified_mode || 'standard',
+    });
+    add(
+      button(
+        'Generate invite',
+        async () => {
+          const inv = await api('manage.peer-invite', {});
+          modal(
+            'Peer pairing invite',
+            el(
+              'p',
+              'Paste this invite code into another Beacon Gateway node (Peers → Join peer). Expires in 15 minutes and is single-use.'
+            ),
+            codeBlock('Invite code', inv.invite_code),
+            codeBlock(
+              'Details',
+              JSON.stringify(
+                {
+                  node: inv.node_name,
+                  url: inv.url,
+                  token: inv.token,
+                  expires_at: new Date(inv.expires_at * 1000).toISOString(),
+                },
+                null,
+                2
+              )
+            )
+          );
+        },
+        'primary'
+      ),
+      button('Join peer', () =>
+        form(
+          'Pair with a remote Beacon Gateway',
+          [
+            ['invite_code', 'Invite code (beacon-pair://...)'],
+            ['sync_secrets', 'Sync encrypted API keys & secrets', 'checkbox'],
+          ],
+          (d) =>
+            run('manage.peer-pair', {
+              invite_code: d.invite_code,
+              sync_secrets: !!d.sync_secrets,
+            }),
+          { sync_secrets: true },
+          'Paste the beacon-pair:// code generated on the remote node.'
+        )
+      ),
+      button('Sync all', () => run('manage.peer-sync', {})),
+      edit(
+        'Node identity',
+        'manage.peer-identity',
+        [
+          ['name', 'Node display name'],
+          ['advertise_url', 'Reachable URL (Tailscale / LAN / HTTPS)'],
+        ],
+        {},
+        {
+          name: id.name || '',
+          advertise_url: id.advertise_url || '',
+        },
+        'Other peers connect to this URL when pairing and syncing.'
+      ),
+      button('Lazy & Unified', () =>
+        form(
+          'Unified /mcp & Lazy Scale-to-Zero',
+          [
+            [
+              'unified_mode',
+              'Unified /mcp mode',
+              [
+                ['Compact (lazy query_tools + call_tool)', 'compact'],
+                ['Minimal (lazy query_tools + call_tool)', 'minimal'],
+                ['Standard (all tools eager)', 'standard'],
+              ],
+            ],
+            [
+              'unified_eager_tools',
+              'Pinned eager tools (comma-separated, optional)',
+              'text',
+              true,
+            ],
+            [
+              'idle_timeout_secs',
+              'Idle scale-to-zero timeout in seconds (blank = never)',
+              'number',
+              true,
+            ],
+          ],
+          (d) => {
+            const eager = String(d.unified_eager_tools || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const idle =
+              d.idle_timeout_secs === '' || d.idle_timeout_secs == null
+                ? null
+                : Number(d.idle_timeout_secs);
+            return run('manage.gateway-settings', {
+              unified_mode: d.unified_mode,
+              unified_eager_tools: eager,
+              idle_timeout_secs: Number.isFinite(idle) && idle > 0 ? idle : null,
+            });
+          },
+          {
+            unified_mode: gs.unified_mode || 'standard',
+            unified_eager_tools: (gs.unified_eager_tools || []).join(', '),
+            idle_timeout_secs: gs.idle_timeout_secs ?? '',
+          },
+          'Compact mode cuts unified /mcp prompt overhead to ~2 meta-tools while keeping cached tool schemas searchable. Idle timeout disconnects inactive stdio/HTTP upstreams automatically.'
+        )
+      )
+    );
+    for (const p of peers) {
+      const meta = [
+        p.url,
+        p.last_latency_ms != null ? p.last_latency_ms + 'ms' : null,
+        (p.remote_tool_count || 0) + ' cached tools',
+        p.sync_secrets ? 'secrets: on' : 'secrets: off',
+        p.last_sync_at
+          ? 'synced ' + new Date(p.last_sync_at * 1000).toLocaleTimeString()
+          : 'never synced',
+        p.last_error ? 'err: ' + p.last_error : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      row(
+        p.name + (p.enabled ? '' : ' (paused)'),
+        meta,
+        [
+          button('Sync now', () => run('manage.peer-sync', { node_id: p.node_id })),
+          button(p.sync_secrets ? 'Disable secrets' : 'Enable secrets', () =>
+            run('manage.peer-toggle', {
+              node_id: p.node_id,
+              sync_secrets: !p.sync_secrets,
+            })
+          ),
+          button(p.enabled ? 'Pause' : 'Resume', () =>
+            run('manage.peer-toggle', {
+              node_id: p.node_id,
+              enabled: !p.enabled,
+            })
+          ),
+          remove('Remove', 'manage.peer-remove', { node_id: p.node_id }),
+        ],
+        p.last_status || 'paired'
+      );
+    }
+    for (const s of localServers) {
+      const pl = placement[s.server_id] || { mode: 'everywhere', owner_node_id: null };
+      row(
+        'Server placement · ' + s.name,
+        s.server_id +
+          ' · mode: ' +
+          pl.mode +
+          (pl.owner_node_id ? ' · owner: ' + pl.owner_node_id : ''),
+        [
+          button('Placement', () =>
+            form(
+              'Placement · ' + s.server_id,
+              [
+                [
+                  'mode',
+                  'Placement mode',
+                  [
+                    ['Everywhere (sync & run on all peers)', 'everywhere'],
+                    ['Pinned (run on owner node, proxy from peers)', 'pinned'],
+                    ['Local only (never sync to peers)', 'local_only'],
+                  ],
+                ],
+                [
+                  'owner_node_id',
+                  'Owner node ID (for Pinned mode)',
+                  [
+                    ['This node (' + (id.name || 'local') + ')', id.node_id || ''],
+                    ...peers.map((p) => [p.name, p.node_id]),
+                  ],
+                ],
+              ],
+              (d) =>
+                run('manage.peer-placement', {
+                  server_id: s.server_id,
+                  mode: d.mode,
+                  owner_node_id: d.mode === 'pinned' ? d.owner_node_id || id.node_id : null,
+                }),
+              {
+                mode: pl.mode || 'everywhere',
+                owner_node_id: pl.owner_node_id || id.node_id || '',
+              }
+            )
+          ),
+        ],
+        pl.mode
+      );
+    }
   } else if (page === 'Clients') {
     const bound = data.filter((c) => policy.bindings[c.id]).length;
     const customLimits = data.filter((c) => policy.clients[c.id]).length;
@@ -923,7 +1134,8 @@ async function render(ticket) {
         {},
         'Save the API key shown next. Review the client\'s grants before sharing it.',
         'primary'
-      )
+      ),
+      button('Connect wizard', () => connectWizard({}))
     );
     for (const c of data) {
       const id = c.id,
@@ -944,6 +1156,13 @@ async function render(ticket) {
         c.name,
         desc,
         [
+          button('Connect', () =>
+            connectWizard({
+              clientName: c.name,
+              endpoint: policy.bindings[id] ? 'portal' : 'unified',
+              portalId: policy.bindings[id] || '',
+            })
+          ),
           button('Portal', () =>
             form(
               'Bind client to a portal',
@@ -1531,12 +1750,115 @@ $('#signin').onsubmit = async (e) => {
     else $('#error').textContent = err.message;
   }
 };
+function connectWizard(opts = {}) {
+  const baseUrl = ($('#health')?.textContent || 'http://127.0.0.1:45818').replace(/\/$/, '');
+  const state = {
+    format: opts.format || 'json',
+    transport: opts.transport || 'http',
+    endpoint: opts.endpoint || 'unified',
+    portalId: opts.portalId || Object.keys(policy.portals || {})[0] || 'default',
+    serverId: opts.serverId || Object.keys(policy.servers || {})[0] || 'my-server',
+    name: opts.clientName || 'beacongw',
+  };
+  const wrap = el('div', null, 'modal-list');
+  const out = el('div');
+  const mkSel = (labelText, key, options) => {
+    const l = el('label', labelText);
+    const s = el('select');
+    for (const [t, v] of options) s.append(new Option(t, v, false, state[key] === v));
+    s.onchange = () => {
+      state[key] = s.value;
+      update();
+    };
+    l.append(s);
+    return l;
+  };
+  const mkIn = (labelText, key) => {
+    const l = el('label', labelText);
+    const i = el('input');
+    i.value = state[key];
+    i.oninput = () => {
+      state[key] = i.value.trim();
+      update();
+    };
+    l.append(i);
+    return l;
+  };
+  const portalIn = mkIn('Portal ID', 'portalId');
+  const serverIn = mkIn('Server ID', 'serverId');
+  wrap.append(
+    mkSel('Client format', 'format', [
+      ['Claude Desktop / Cursor / VS Code (JSON)', 'json'],
+      ['Codex (TOML)', 'toml'],
+      ['Claude Code CLI', 'cli'],
+      ['Direct Streamable HTTP', 'http'],
+    ]),
+    mkSel('Transport', 'transport', [
+      ['Streamable HTTP (direct)', 'http'],
+      ['beacongw bridge (stdio)', 'bridge'],
+    ]),
+    mkSel('Downstream endpoint', 'endpoint', [
+      ['Unified (/mcp — lazy all-servers)', 'unified'],
+      ['Portal (/portals/<id>/mcp)', 'portal'],
+      ['Single Server (/servers/<id>/mcp)', 'server'],
+    ]),
+    portalIn,
+    serverIn
+  );
+  function update() {
+    portalIn.hidden = state.endpoint !== 'portal';
+    serverIn.hidden = state.endpoint !== 'server';
+    const path =
+      state.endpoint === 'unified'
+        ? '/mcp'
+        : state.endpoint === 'portal'
+          ? '/portals/' + (state.portalId || 'default') + '/mcp'
+          : '/servers/' + (state.serverId || 'server') + '/mcp';
+    const url = baseUrl + path;
+    const bridgeArgs =
+      state.endpoint === 'unified'
+        ? ['bridge', '--unified', '--key-file', '/path/to/client.key']
+        : state.endpoint === 'portal'
+          ? ['bridge', '--portal', state.portalId || 'default', '--key-file', '/path/to/client.key']
+          : ['bridge', state.serverId || 'server', '--key-file', '/path/to/client.key'];
+    const keyName =
+      state.endpoint === 'unified'
+        ? 'beacongw'
+        : state.endpoint === 'portal'
+          ? 'beacongw-' + (state.portalId || 'portal')
+          : state.serverId || 'beacongw';
+    let snippet = '';
+    if (state.format === 'http') {
+      snippet = `URL: ${url}\nHeader: Authorization: Bearer <CLIENT_API_KEY>`;
+    } else if (state.format === 'cli') {
+      snippet =
+        state.transport === 'bridge'
+          ? `claude mcp add ${keyName} -- beacongw ${bridgeArgs.join(' ')}`
+          : `claude mcp add --transport http ${keyName} ${url} --header "Authorization: Bearer <CLIENT_API_KEY>"`;
+    } else if (state.format === 'toml') {
+      snippet =
+        state.transport === 'bridge'
+          ? `[mcp_servers.${keyName}]\ncommand = "beacongw"\nargs = ${JSON.stringify(bridgeArgs)}\nenabled = true`
+          : `[mcp_servers.${keyName}]\nurl = "${url}"\nbearer_token_env_var = "BEACONGW_API_KEY"\nenabled = true`;
+    } else {
+      const entry =
+        state.transport === 'bridge'
+          ? { command: 'beacongw', args: bridgeArgs }
+          : { url, headers: { Authorization: 'Bearer <CLIENT_API_KEY>' } };
+      snippet = JSON.stringify({ mcpServers: { [keyName]: entry } }, null, 2);
+    }
+    out.replaceChildren(codeBlock('Copy-paste configuration', snippet));
+  }
+  update();
+  modal('Connect client · ' + state.name, wrap, out);
+}
+
 setInterval(() => {
   if (
     token &&
     !dialog.open &&
     !document.hidden &&
-    ['Servers', 'Approvals'].includes(page)
+    ['Servers', 'Peers', 'Approvals'].includes(page)
   )
     refresh().catch(report);
 }, 5000);
