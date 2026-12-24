@@ -74,6 +74,16 @@ pub struct Args {
     /// Not persisted: every start without the flag enforces auth.
     #[arg(long, global = true)]
     pub auth_disabled: bool,
+
+    /// Cloud / Cloudflare deployment mode: forces file key provider (no OS
+    /// keychain), refuses --auth-disabled and local `service install`, and
+    /// disables local stdio MCP child processes unless BEACONGW_ALLOW_STDIO=1.
+    #[arg(long, env = "BEACONGW_CLOUD_MODE", global = true, default_value_t = false)]
+    pub cloud_mode: bool,
+
+    /// Disallow spawning local stdio MCP child processes (remote HTTP/SSE only).
+    #[arg(long, env = "BEACONGW_DISABLE_STDIO", global = true, default_value_t = false)]
+    pub disable_stdio: bool,
 }
 
 /// CLI-side mirror of `beacongw_runtime::KeyProviderPolicy`.

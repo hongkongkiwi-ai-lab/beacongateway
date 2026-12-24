@@ -17,6 +17,7 @@ function containerEnv(env) {
     BEACONGW_ADMIN_HOST: '0.0.0.0',
     BEACONGW_ADMIN_PORT: String(ADMIN_PORT),
     BEACONGW_KEY_PROVIDER: 'file',
+    BEACONGW_CLOUD_MODE: '1',
     BEACONGW_WEB_CALLBACK: '1',
     RUST_LOG: env.RUST_LOG || 'info',
   };
@@ -24,6 +25,7 @@ function containerEnv(env) {
     'BEACONGW_PUBLIC_BASE_URL',
     'BEACONGW_ADMIN_ORIGIN',
     'BEACONGW_ADMIN_TOKEN',
+    'BEACONGW_ALLOW_STDIO',
     'BEACONGW_SPACE_CONFIG_B64',
     'BEACONGW_GATEWAY_TOML_B64',
   ]) {

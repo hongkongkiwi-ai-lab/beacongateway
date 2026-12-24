@@ -11,7 +11,32 @@
 
 use std::collections::HashMap;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+
+static STDIO_DISABLED: AtomicBool = AtomicBool::new(false);
+
+/// Explicitly disable or re-enable local stdio MCP child processes.
+pub fn set_stdio_disabled(disabled: bool) {
+    STDIO_DISABLED.store(disabled, Ordering::Relaxed);
+}
+
+fn env_truthy(name: &str) -> bool {
+    std::env::var(name)
+        .ok()
+        .map(|v| {
+            let s = v.trim();
+            s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
+        })
+        .unwrap_or(false)
+}
+
+pub fn is_stdio_disabled() -> bool {
+    if STDIO_DISABLED.load(Ordering::Relaxed) || env_truthy("BEACONGW_DISABLE_STDIO") {
+        return true;
+    }
+    env_truthy("BEACONGW_CLOUD_MODE") && !env_truthy("BEACONGW_ALLOW_STDIO")
+}
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -559,6 +584,14 @@ impl StdioTransport {
 #[async_trait]
 impl Transport for StdioTransport {
     async fn connect(&self) -> TransportConnectResult {
+        if is_stdio_disabled() {
+            let msg = "Local stdio MCP servers are disabled in cloud mode (BEACONGW_CLOUD_MODE=1 / BEACONGW_DISABLE_STDIO=1). Use remote HTTP/SSE MCP servers or set BEACONGW_ALLOW_STDIO=1.".to_string();
+            warn!(server_id = %self.server_id, command = %self.command, "{msg}");
+            self.log(LogLevel::Warn, LogSource::Connection, msg.clone())
+                .await;
+            return TransportConnectResult::Failed(msg);
+        }
+
         info!(
             server_id = %self.server_id,
             command = %self.command,

@@ -39,6 +39,22 @@ async fn main() -> ExitCode {
 
 /// Flag combinations the daemon refuses to start with.
 fn check_args(args: &Args) -> anyhow::Result<()> {
+    if args.cloud_mode && args.auth_disabled {
+        anyhow::bail!(
+            "--auth-disabled is forbidden in --cloud-mode (BEACONGW_CLOUD_MODE=1): \
+             cloud deployments must always enforce inbound authentication"
+        );
+    }
+    if args.cloud_mode
+        && matches!(
+            &args.command,
+            Some(Command::Service {
+                command: ServiceCommand::Install
+            })
+        )
+    {
+        anyhow::bail!("`service install` is disabled in --cloud-mode (BEACONGW_CLOUD_MODE=1)");
+    }
     let bind_ip = normalize_bind_host(&args.host)?;
     if args.auth_disabled && (args.public_base_url.is_some() || !bind_ip.is_loopback()) {
         anyhow::bail!(
@@ -102,6 +118,30 @@ async fn run(args: Args) -> anyhow::Result<()> {
         .as_deref()
         .map(config::Config::load)
         .transpose()?;
+    if args.disable_stdio
+        || (args.cloud_mode
+            && !std::env::var("BEACONGW_ALLOW_STDIO")
+                .ok()
+                .is_some_and(|v| {
+                    let s = v.trim();
+                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
+                }))
+    {
+        beacongw_gateway::pool::transport::set_stdio_disabled(true);
+    }
+
+    if args.cloud_mode {
+        info!(
+            stdio_disabled = beacongw_gateway::pool::transport::is_stdio_disabled(),
+            "running in cloud mode (file key provider, local service install disabled)"
+        );
+    }
+
+    let key_provider = if args.cloud_mode {
+        KeyProviderPolicy::File
+    } else {
+        map_key_policy(args.key_provider)
+    };
     let mut runtime_builder = RuntimeBuilder::new()
         .with_data_dir(
             args.data_dir
@@ -115,7 +155,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
                 .clone()
                 .unwrap_or_else(|| beacongw_runtime::DEFAULT_REGISTRY_URL.to_string())
         })
-        .with_key_provider_policy(map_key_policy(args.key_provider));
+        .with_key_provider_policy(key_provider);
     if let Some(log_dir) = args.log_dir.clone() {
         runtime_builder = runtime_builder.with_log_dir(log_dir);
     }
@@ -401,6 +441,32 @@ mod tests {
             "beacongw-server",
             "--public-base-url",
             "https://mcp.example.com"
+        ]))
+        .is_ok());
+    }
+
+    #[test]
+    fn cloud_mode_rejects_auth_disabled_and_service_install() {
+        assert!(check_args(&Args::parse_from([
+            "beacongw-server",
+            "--cloud-mode",
+            "--auth-disabled"
+        ]))
+        .is_err());
+
+        assert!(check_args(&Args::parse_from([
+            "beacongw-server",
+            "--cloud-mode",
+            "service",
+            "install"
+        ]))
+        .is_err());
+
+        assert!(check_args(&Args::parse_from([
+            "beacongw-server",
+            "--cloud-mode",
+            "--host",
+            "0.0.0.0"
         ]))
         .is_ok());
     }

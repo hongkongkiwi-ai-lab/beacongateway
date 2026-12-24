@@ -6,7 +6,7 @@ Unlike the stateless Worker in [`deploy/cloudflare/`](../cloudflare/), this targ
 
 - Streamable HTTP MCP gateway (`/mcp`, `/servers/:id/mcp`, `/portals/:id/mcp`, `/health`, `/.well-known/*`, `/oauth/*`) on container port `45818`
 - Opt-in web management console (`/`, `/api/*`, `/oauth2redirect`) on container port `45820`
-- Local `stdio` MCP server execution (`npx`, `uvx`, Node, Python) and full upstream OAuth support
+- Cloud-hardened defaults (`BEACONGW_CLOUD_MODE=1`): forces file-backed key provider (no OS keychain), forbids `--auth-disabled` and local `service install`, and disables local `stdio` MCP child processes by default (set `BEACONGW_ALLOW_STDIO=1` if you explicitly want `npx`/`uvx` stdio servers inside the container)
 
 ## Ephemeral Storage Note
 

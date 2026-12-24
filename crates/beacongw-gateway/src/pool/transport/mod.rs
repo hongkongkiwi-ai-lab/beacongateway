@@ -17,7 +17,10 @@ use beacongw_core::{CredentialRepository, OutboundOAuthRepository, ServerLogMana
 use uuid::Uuid;
 
 pub use http::HttpTransport;
-pub use stdio::{configure_child_process_platform, kill_all_stdio_groups, StdioTransport};
+pub use stdio::{
+    configure_child_process_platform, is_stdio_disabled, kill_all_stdio_groups, set_stdio_disabled,
+    StdioTransport,
+};
 
 // Re-export TransportType from beacongw-core as the single source of truth
 pub use beacongw_core::TransportType;
