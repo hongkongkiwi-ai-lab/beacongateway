@@ -160,6 +160,14 @@ impl BeaconGwGatewayHandler {
             }
             let (server, tool, params) = request(s, q);
             let scope = [server.to_string()];
+            let pinned_remote = {
+                let guard = self.policy.read().expect("gateway policy");
+                if guard.pinned_remote_servers.is_empty() {
+                    None
+                } else {
+                    Some(guard.pinned_remote_servers.clone())
+                }
+            };
             let call = self
                 .services
                 .pool_services
@@ -167,6 +175,7 @@ impl BeaconGwGatewayHandler {
                 .call_tool_scoped(
                     Some(&self.services.startup_orchestrator),
                     Some(&scope),
+                    pinned_remote.as_ref(),
                     space,
                     grants,
                     tool,

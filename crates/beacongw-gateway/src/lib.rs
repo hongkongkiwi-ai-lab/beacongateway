@@ -21,7 +21,8 @@ pub mod services;
 pub use permissions::{PermissionFilter, PermissionSet};
 pub use server::{
     AutoConnectResult, ConsentLookupError, DependenciesBuilder, GatewayConfig, GatewayDependencies,
-    GatewayServer, GatewayServerHandle, GatewayState, PendingAuthorization, StartupOrchestrator,
+    GatewayServer, GatewayServerHandle, GatewayState, PendingAuthorization, RemotePeerProxy,
+    StartupOrchestrator,
 };
 
 // Pool module - SOLID architecture

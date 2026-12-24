@@ -257,6 +257,15 @@ async fn reject_foreign_requests(
 
 /// MCP Gateway Server
 ///
+/// Remote peer target for a server pinned to another node in the mesh.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemotePeerProxy {
+    pub peer_node_id: String,
+    pub peer_url: String,
+    pub local_node_id: String,
+    pub shared_secret: String,
+}
+
 /// Self-contained server that manages its own services and lifecycle.
 /// Follows Dependency Injection pattern - all external dependencies
 /// are injected through the constructor.
@@ -278,6 +287,8 @@ pub struct GatewayPolicy {
     pub aliases: std::collections::BTreeMap<String, String>,
     /// When set, an unknown authenticated client gets no servers.
     pub clients: Option<std::collections::BTreeMap<String, Vec<String>>>,
+    /// Servers pinned to a remote peer node: tool calls are forwarded to that peer's `/peer/v1/proxy/{server_id}/call`.
+    pub pinned_remote_servers: std::collections::BTreeMap<String, RemotePeerProxy>,
 }
 
 pub type LivePolicy = Arc<std::sync::RwLock<GatewayPolicy>>;

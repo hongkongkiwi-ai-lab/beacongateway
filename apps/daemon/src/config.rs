@@ -199,6 +199,7 @@ impl Config {
                     .map(|(k, v)| (k.clone(), v.servers.clone()))
                     .collect()
             }),
+            pinned_remote_servers: Default::default(),
         })
     }
 }

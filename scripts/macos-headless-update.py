@@ -166,6 +166,7 @@ def update():
         with tempfile.TemporaryDirectory(dir=RELEASES) as tmp:
             for name in ("beacongw-server", "beacongw"):
                 shutil.copy2(CACHE / "target/release" / name, tmp)
+            os.symlink("beacongw", Path(tmp) / "beacongw-cli")
             Path(tmp).rename(release)
     activate(release)
     for path in RELEASES.iterdir():

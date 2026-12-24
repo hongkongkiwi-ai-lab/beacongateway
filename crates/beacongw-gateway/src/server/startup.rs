@@ -72,9 +72,8 @@ impl StartupOrchestrator {
 
     /// Called only after grants and endpoint restrictions have been checked.
     /// PoolService serializes concurrent connections for the same key.
-    pub(crate) async fn wake(&self, space: uuid::Uuid, id: &str) -> Result<()> {
-        let key = ServerKey::new(space, id);
-        if !self.deferred.contains(&key) || self.pool_service.is_connected(space, id) {
+    pub async fn wake(&self, space: uuid::Uuid, id: &str) -> Result<()> {
+        if self.pool_service.is_connected(space, id) {
             return Ok(());
         }
         let server = self

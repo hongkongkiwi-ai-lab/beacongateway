@@ -224,6 +224,7 @@ pub async fn start(
             peers: peers::PeerRuntime::new(),
         });
         let _ = peers::load_or_create_identity(&admin).await;
+        let _ = peers::sync_pinned_policy(&admin).await;
         peers::spawn_sync_loop(admin.clone());
         refresh_routes(&admin).await?;
         // CLI and control-socket mutations also happen with the console closed.

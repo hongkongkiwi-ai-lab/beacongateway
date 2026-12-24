@@ -1128,7 +1128,15 @@ impl ServerHandler for BeaconGwGatewayHandler {
             };
         }
 
-        // Call tool via routing service (handles auth and routing)
+        // Call tool via routing service (handles auth, pinned peer proxying, and routing)
+        let pinned_remote = {
+            let guard = self.policy.read().expect("gateway policy");
+            if guard.pinned_remote_servers.is_empty() {
+                None
+            } else {
+                Some(guard.pinned_remote_servers.clone())
+            }
+        };
         let tool_result = self
             .services
             .pool_services
@@ -1136,6 +1144,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
             .call_tool_scoped(
                 Some(&self.services.startup_orchestrator),
                 scope.as_deref(),
+                pinned_remote.as_ref(),
                 space_id,
                 &feature_set_ids,
                 &params.name,

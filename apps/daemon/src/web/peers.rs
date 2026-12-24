@@ -315,6 +315,7 @@ async fn save_peers(admin: &Admin, peers: &[PeerRecord]) -> Result<()> {
         .app_settings
         .set(KEY_PEERS, &serde_json::to_string(peers)?)
         .await?;
+    let _ = sync_pinned_policy(admin).await;
     Ok(())
 }
 
@@ -337,6 +338,40 @@ async fn save_placement(
         .app_settings
         .set(KEY_PLACEMENT, &serde_json::to_string(placement)?)
         .await?;
+    let _ = sync_pinned_policy(admin).await;
+    Ok(())
+}
+
+/// Rebuild `GatewayPolicy::pinned_remote_servers` from persisted identity, peers, and placement.
+pub(super) async fn sync_pinned_policy(admin: &Admin) -> Result<()> {
+    let identity = load_or_create_identity(admin).await?;
+    let peers = load_peers(admin).await?;
+    let placement = load_placement(admin).await?;
+
+    let mut pinned = BTreeMap::new();
+    for (server_id, rule) in placement {
+        if rule.mode != PlacementMode::Pinned {
+            continue;
+        }
+        let Some(owner) = rule.owner_node_id.as_deref() else {
+            continue;
+        };
+        if owner.is_empty() || owner == identity.node_id {
+            continue;
+        }
+        if let Some(peer) = peers.iter().find(|p| p.enabled && p.node_id == owner) {
+            pinned.insert(
+                server_id,
+                beacongw_gateway::RemotePeerProxy {
+                    peer_node_id: peer.node_id.clone(),
+                    peer_url: peer.url.clone(),
+                    local_node_id: identity.node_id.clone(),
+                    shared_secret: peer.shared_secret.clone(),
+                },
+            );
+        }
+    }
+    admin.policy.write().expect("policy").pinned_remote_servers = pinned;
     Ok(())
 }
 
@@ -731,13 +766,22 @@ pub(super) async fn peer_proxy_call(
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let args = body.get("arguments").cloned().unwrap_or_else(|| json!({}));
-    let qualified = format!("{server_id}_{tool_name}");
+    if let Err(e) = admin.control.startup.wake(space_id, &server_id).await {
+        return (
+            StatusCode::BAD_GATEWAY,
+            Json(json!({"ok": false, "error": e.to_string()})),
+        )
+            .into_response();
+    }
     let routing = beacongw_gateway::pool::RoutingService::new(
         admin.control.feature_service.clone(),
         admin.control.pool_service.clone(),
         admin.control.runtime.server_log_manager.clone(),
     );
-    match routing.call_tool(space_id, &[], &qualified, args).await {
+    match routing
+        .call_tool_direct(space_id, &server_id, tool_name, args)
+        .await
+    {
         Ok(result) => Json(json!({
             "ok": !result.is_error,
             "content": result.content,

@@ -222,14 +222,125 @@ impl RoutingService {
         tool_name: &str,
         arguments: Value,
     ) -> Result<ToolCallResult> {
-        self.call_tool_scoped(None, None, space_id, feature_set_ids, tool_name, arguments)
-            .await
+        self.call_tool_scoped(
+            None,
+            None,
+            None,
+            space_id,
+            feature_set_ids,
+            tool_name,
+            arguments,
+        )
+        .await
     }
 
+    /// Execute a tool directly against a specific server instance without feature-set grant lookup.
+    /// Used by authenticated peer-to-peer proxy handlers where the calling peer already enforced grants.
+    pub async fn call_tool_direct(
+        &self,
+        space_id: Uuid,
+        server_id: &str,
+        tool_name: &str,
+        arguments: Value,
+    ) -> Result<ToolCallResult> {
+        let instance = self
+            .pool_service
+            .get_instance(space_id, server_id)
+            .ok_or_else(|| anyhow!("Server not connected: {}", server_id))?;
+
+        let client_handle = instance.with_client(|client| client.peer().clone());
+        match client_handle {
+            Some(client) => {
+                let mut params = CallToolRequestParams::new(tool_name.to_string());
+                params.arguments = arguments.as_object().cloned();
+                let res = tokio::time::timeout(TOOL_CALL_TIMEOUT, client.call_tool(params))
+                    .await
+                    .map_err(|_| anyhow!("Tool call timed out after {:?}", TOOL_CALL_TIMEOUT))?
+                    .map_err(|e| anyhow!("MCP call failed: {}", e))?;
+                Ok(ToolCallResult::from_mcp_result(res, server_id.to_string()))
+            }
+            None => Err(anyhow!("Server instance has no active client")),
+        }
+    }
+
+    /// Forward a tool call for a server pinned to a remote peer node.
+    pub(crate) async fn proxy_tool_call_to_peer(
+        proxy: &crate::server::RemotePeerProxy,
+        server_id: &str,
+        tool_name: &str,
+        arguments: &Value,
+    ) -> Result<ToolCallResult> {
+        let endpoint = format!(
+            "{}/peer/v1/proxy/{}/call",
+            proxy.peer_url.trim_end_matches('/'),
+            urlencoding::encode(server_id)
+        );
+        let client = reqwest::Client::builder()
+            .timeout(TOOL_CALL_TIMEOUT)
+            .build()
+            .map_err(|e| anyhow!("Failed to build peer proxy HTTP client: {}", e))?;
+        let resp = client
+            .post(&endpoint)
+            .header("X-Beacon-Node-Id", &proxy.local_node_id)
+            .header("Authorization", format!("Bearer {}", proxy.shared_secret))
+            .json(&serde_json::json!({
+                "tool": tool_name,
+                "arguments": arguments,
+            }))
+            .send()
+            .await
+            .map_err(|e| anyhow!("Peer proxy request to {} failed: {}", proxy.peer_node_id, e))?;
+
+        let status = resp.status();
+        let body: Value = resp
+            .json()
+            .await
+            .map_err(|e| anyhow!("Invalid peer proxy response ({}): {}", status, e))?;
+
+        if !status.is_success() {
+            let err_msg = body
+                .get("error")
+                .and_then(Value::as_str)
+                .unwrap_or("peer proxy returned error");
+            return Err(anyhow!(
+                "Peer {} rejected proxied call {}/{} ({}): {}",
+                proxy.peer_node_id,
+                server_id,
+                tool_name,
+                status,
+                err_msg
+            ));
+        }
+
+        let content = body
+            .get("content")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let structured_content = body
+            .get("structured_content")
+            .cloned()
+            .filter(|v| !v.is_null());
+        let is_error = body
+            .get("is_error")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
+        Ok(ToolCallResult {
+            server_id: server_id.to_string(),
+            content,
+            is_error,
+            structured_content,
+            meta: None,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn call_tool_scoped(
         &self,
         startup: Option<&crate::server::StartupOrchestrator>,
         endpoint: Option<&[String]>,
+        pinned_remote: Option<&std::collections::BTreeMap<String, crate::server::RemotePeerProxy>>,
         space_id: Uuid,
         feature_set_ids: &[String],
         tool_name: &str,
@@ -308,6 +419,15 @@ impl RoutingService {
             })),
         )
         .await;
+
+        if let Some(proxy) = pinned_remote.and_then(|map| map.get(&server_id)) {
+            info!(
+                "[RoutingService] Proxying pinned tool call: {}/{} → peer {} ({})",
+                server_id, actual_tool_name, proxy.peer_node_id, proxy.peer_url
+            );
+            return Self::proxy_tool_call_to_peer(proxy, &server_id, &actual_tool_name, &arguments)
+                .await;
+        }
 
         if let Some(startup) = startup {
             startup.wake(space_id, &server_id).await?;
@@ -1088,5 +1208,91 @@ mod tests {
         assert_eq!(forwarded.structured_content, Some(structured));
         assert_eq!(forwarded.meta, Some(meta));
         assert_eq!(forwarded.is_error, Some(false));
+    }
+
+    #[tokio::test]
+    async fn proxy_tool_call_to_peer_forwards_headers_and_parses_result() {
+        use super::RoutingService;
+        use crate::server::RemotePeerProxy;
+        use axum::{
+            extract::Path,
+            http::{HeaderMap, StatusCode},
+            routing::post,
+            Json, Router,
+        };
+
+        let app = Router::new().route(
+            "/peer/v1/proxy/{server_id}/call",
+            post(
+                |Path(server_id): Path<String>,
+                 headers: HeaderMap,
+                 Json(body): Json<serde_json::Value>| async move {
+                    let node_id = headers
+                        .get("x-beacon-node-id")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    let auth = headers
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    if node_id != "local-node" || auth != "Bearer top-secret" {
+                        return (
+                            StatusCode::UNAUTHORIZED,
+                            Json(json!({"ok": false, "error": "unauthorized"})),
+                        );
+                    }
+                    let tool = body["tool"].as_str().unwrap_or("");
+                    if tool == "fail" {
+                        return (
+                            StatusCode::BAD_GATEWAY,
+                            Json(json!({"ok": false, "error": "upstream boom"})),
+                        );
+                    }
+                    (
+                        StatusCode::OK,
+                        Json(json!({
+                            "ok": true,
+                            "content": [{"type": "text", "text": format!("{server_id}:{tool}:{}", body["arguments"]["q"].as_str().unwrap_or(""))}],
+                            "structured_content": {"echo": true},
+                            "is_error": false,
+                        })),
+                    )
+                },
+            ),
+        );
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+
+        let proxy = RemotePeerProxy {
+            peer_node_id: "remote-node".into(),
+            peer_url: format!("http://{addr}"),
+            local_node_id: "local-node".into(),
+            shared_secret: "top-secret".into(),
+        };
+
+        let ok_res = RoutingService::proxy_tool_call_to_peer(
+            &proxy,
+            "namecheap",
+            "domains",
+            &json!({"q": "example.com"}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(ok_res.server_id, "namecheap");
+        assert!(!ok_res.is_error);
+        assert_eq!(
+            ok_res.content[0]["text"].as_str(),
+            Some("namecheap:domains:example.com")
+        );
+        assert_eq!(ok_res.structured_content, Some(json!({"echo": true})));
+
+        let err = RoutingService::proxy_tool_call_to_peer(&proxy, "namecheap", "fail", &json!({}))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("upstream boom"));
     }
 }
