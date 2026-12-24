@@ -272,6 +272,7 @@ pub async fn start(
             .route("/peer/v1/pair", post(peers::peer_pair))
             .route("/peer/v1/sync", post(peers::peer_sync))
             .route("/peer/v1/proxy/{server_id}/call", post(peers::peer_proxy_call))
+            .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024))
             .layer(axum::middleware::map_response(secure))
             .with_state(admin);
         tracing::info!(address=%listener.local_addr()?, "Management listener ready");
