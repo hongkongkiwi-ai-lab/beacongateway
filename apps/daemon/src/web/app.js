@@ -916,7 +916,7 @@ async function render(ticket) {
     const onlineCount = peers.filter((p) => p.last_status === 'online').length;
     const syncedTools = peers.reduce((sum, p) => sum + (p.remote_tool_count || 0), 0);
     stats({
-      Node: id.name || 'local',
+      Node: id.node_name || 'local',
       Peers: peers.length,
       Online: onlineCount,
       'Synced tools': syncedTools,
@@ -972,12 +972,12 @@ async function render(ticket) {
         'Node identity',
         'manage.peer-identity',
         [
-          ['name', 'Node display name'],
+          ['node_name', 'Node display name'],
           ['advertise_url', 'Reachable URL (Tailscale / LAN / HTTPS)'],
         ],
         {},
         {
-          name: id.name || '',
+          node_name: id.node_name || '',
           advertise_url: id.advertise_url || '',
         },
         'Other peers connect to this URL when pairing and syncing.'
@@ -1093,7 +1093,7 @@ async function render(ticket) {
                   'owner_node_id',
                   'Owner node ID (for Pinned mode)',
                   [
-                    ['This node (' + (id.name || 'local') + ')', id.node_id || ''],
+                    ['This node (' + (id.node_name || 'local') + ')', id.node_id || ''],
                     ...peers.map((p) => [p.name, p.node_id]),
                   ],
                 ],
