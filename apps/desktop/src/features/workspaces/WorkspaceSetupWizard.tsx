@@ -14,7 +14,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { Button } from '@mcpmux/ui';
+import { Button } from '@beacongw/ui';
 import {
   validateWorkspaceRoot,
   type WorkspaceBinding,

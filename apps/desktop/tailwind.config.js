@@ -9,7 +9,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        // McpMux brand colors — terra palette
+        // Beacon Gateway brand colors — terra palette
         primary: {
           50: '#fff8f5',
           100: '#fef0e8',
@@ -23,8 +23,8 @@ export default {
           900: '#8B3D20',
           950: '#5C2810',
         },
-        // McpMux extended brand palette
-        mcpmux: {
+        // Beacon Gateway extended brand palette
+        beacongw: {
           terracotta: '#DA7756',
           sienna: '#B8553A',
           'warm-coral': '#E8956A',

@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use chrono::Utc;
-use mcpmux_core::{Credential, OutboundOAuthRegistration, StoredOAuthMetadata};
-use mcpmux_gateway::OutboundOAuthManager;
+use beacongw_core::{Credential, OutboundOAuthRegistration, StoredOAuthMetadata};
+use beacongw_gateway::OutboundOAuthManager;
 use tests::mocks::{MockCredentialRepository, MockOutboundOAuthRepository};
 use uuid::Uuid;
 use wiremock::matchers::{body_string_contains, method, path};

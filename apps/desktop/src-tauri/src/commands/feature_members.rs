@@ -2,7 +2,7 @@
 //!
 //! Allows fine-grained control: add individual tools/prompts/resources to feature sets
 
-use mcpmux_core::{FeatureSetMember, MemberMode};
+use beacongw_core::{FeatureSetMember, MemberMode};
 use std::sync::Arc;
 use tauri::State;
 use tokio::sync::RwLock;
@@ -43,7 +43,7 @@ pub async fn add_feature_to_set(
         if let Ok(Some(fs)) = app_state.feature_set_repository.get(&feature_set_id).await {
             if let Some(space_id_str) = fs.space_id {
                 if let Ok(space_uuid) = StdUuid::parse_str(&space_id_str) {
-                    gw.emit_domain_event(mcpmux_core::DomainEvent::FeatureSetMembersChanged {
+                    gw.emit_domain_event(beacongw_core::DomainEvent::FeatureSetMembersChanged {
                         space_id: space_uuid,
                         feature_set_id: feature_set_id.clone(),
                         added_count: 1,
@@ -82,7 +82,7 @@ pub async fn remove_feature_from_set(
         if let Ok(Some(fs)) = app_state.feature_set_repository.get(&feature_set_id).await {
             if let Some(space_id_str) = fs.space_id {
                 if let Ok(space_uuid) = StdUuid::parse_str(&space_id_str) {
-                    gw.emit_domain_event(mcpmux_core::DomainEvent::FeatureSetMembersChanged {
+                    gw.emit_domain_event(beacongw_core::DomainEvent::FeatureSetMembersChanged {
                         space_id: space_uuid,
                         feature_set_id: feature_set_id.clone(),
                         added_count: 0,

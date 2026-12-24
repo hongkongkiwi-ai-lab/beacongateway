@@ -1,8 +1,8 @@
-//! McpMux Desktop Application
+//! Beacon Gateway Desktop Application
 //!
 //! Centralized MCP Server Management Desktop Application
 
-use mcpmux_core::branding;
+use beacongw_core::branding;
 use std::io::IsTerminal;
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
@@ -41,8 +41,8 @@ const APP_IDENTIFIER: &str = env!("TAURI_APP_IDENTIFIER");
 fn get_app_data_dir() -> std::path::PathBuf {
     // E2E builds only: keep test runs out of the user's real profile.
     #[cfg(feature = "e2e")]
-    if std::env::var_os("MCPMUX_E2E_TEST").is_some() {
-        if let Some(path) = std::env::var_os("MCPMUX_E2E_DATA_DIR") {
+    if std::env::var_os("BEACONGW_E2E_TEST").is_some() {
+        if let Some(path) = std::env::var_os("BEACONGW_E2E_DATA_DIR") {
             if !path.is_empty() {
                 return path.into();
             }
@@ -61,15 +61,15 @@ fn get_logs_dir() -> std::path::PathBuf {
 
 /// Initialize tracing for the application with console and file logging
 ///
-/// Thin wrapper around [`mcpmux_runtime::init_tracing`] that picks the
+/// Thin wrapper around [`beacongw_runtime::init_tracing`] that picks the
 /// desktop-shaped `LogSink` (daily rotating files under the app's data
 /// directory). Kept as a local helper because the desktop's path
 /// resolution uses Tauri-specific constants (the app identifier + data
 /// directory from `app_local_data_dir`).
 ///
 /// - Console: colored, compact format
-/// - File: daily rotation in ~/.local/share/mcpmux/logs/ (Linux)
-///   or %LOCALAPPDATA%/mcpmux/logs/ (Windows)
+/// - File: daily rotation in ~/.local/share/beacongw/logs/ (Linux)
+///   or %LOCALAPPDATA%/beacongw/logs/ (Windows)
 fn init_tracing() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     // Load .env file if present (development builds only). A release build must
     // not pick up settings from a .env in whatever directory it was launched
@@ -81,19 +81,19 @@ fn init_tracing() -> Option<tracing_appender::non_blocking::WorkerGuard> {
     }
 
     let logs_dir = get_logs_dir();
-    let sink = mcpmux_runtime::LogSink::DailyRolling {
+    let sink = beacongw_runtime::LogSink::DailyRolling {
         dir: logs_dir,
         prefix: branding::LOG_PREFIX.to_string(),
     };
-    let cfg = mcpmux_runtime::TracingConfig {
+    let cfg = beacongw_runtime::TracingConfig {
         sink,
-        filter: mcpmux_runtime::default_filter(),
+        filter: beacongw_runtime::default_filter(),
         console_ansi: std::io::stdout().is_terminal(),
     };
-    mcpmux_runtime::init_tracing(&cfg)
+    beacongw_runtime::init_tracing(&cfg)
 }
 
-/// Tell the user why McpMux can't start — a window that never appears
+/// Tell the user why Beacon Gateway can't start — a window that never appears
 /// explains nothing — and quit once they dismiss the message. Used when the
 /// runtime refuses to start, e.g. because the OS keychain holding the
 /// master key is locked.
@@ -104,7 +104,7 @@ fn show_startup_error(app: &tauri::AppHandle, message: &str) {
     }
     let handle = app.clone();
     app.dialog()
-        .message(format!("McpMux couldn't start.\n\n{message}"))
+        .message(format!("Beacon Gateway couldn't start.\n\n{message}"))
         .title(branding::DISPLAY_NAME)
         .kind(MessageDialogKind::Error)
         .show(move |_| handle.exit(1));
@@ -225,7 +225,7 @@ pub fn run() {
         // orphans the initial URL — no on_open_url fires, no consent popup.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             // Fires when a SECOND instance is launched (e.g. browser deep link
-            // click while mcpmux is already running). The `deep-link` feature
+            // click while beacongw is already running). The `deep-link` feature
             // on this plugin hands argv off to the deep_link plugin's
             // on_open_url on cold-start; this callback only needs to focus
             // the window and handle any deep-link arg that single-instance
@@ -273,7 +273,7 @@ pub fn run() {
 
             // Create and manage application state.
             // AppState::new delegates the environment-neutral bootstrap
-            // (lock + key + DB + repos) to mcpmux_runtime, so the desktop
+            // (lock + key + DB + repos) to beacongw_runtime, so the desktop
             // only retains Tauri-specific wiring on top.
             let state = match AppState::new(data_dir) {
                 Ok(state) => state,
@@ -299,8 +299,8 @@ pub fn run() {
                 let fs_repo = app_state_for_backfill.feature_set_repository.clone();
                 let db_for_backfill = app_state_for_backfill.database();
                 tauri::async_runtime::block_on(async move {
-                    use mcpmux_core::SpaceRepository;
-                    let space_repo = mcpmux_storage::SqliteSpaceRepository::new(db_for_backfill);
+                    use beacongw_core::SpaceRepository;
+                    let space_repo = beacongw_storage::SqliteSpaceRepository::new(db_for_backfill);
                     let spaces = space_repo.list().await.unwrap_or_default();
                     for s in &spaces {
                         if let Err(e) =
@@ -323,10 +323,10 @@ pub fn run() {
 
             // Create event bus and ServerAppService
             let app_state: tauri::State<'_, AppState> = app.state();
-            let event_bus = mcpmux_core::create_shared_event_bus();
+            let event_bus = beacongw_core::create_shared_event_bus();
             let event_sender = event_bus.sender();
 
-            let server_app_service = mcpmux_core::ServerAppService::new(
+            let server_app_service = beacongw_core::ServerAppService::new(
                 app_state.installed_server_repository.clone(),
                 Some(app_state.server_feature_repository_core.clone()),
                 Some(app_state.credential_repository.clone()),
@@ -370,7 +370,7 @@ pub fn run() {
                 let persisted = port_service.load_persisted_port().await;
                 let (preferred_port, source): (u16, &'static str) = match persisted {
                     Some(p) => (p, "configured"),
-                    None => (mcpmux_core::DEFAULT_GATEWAY_PORT, "default"),
+                    None => (beacongw_core::DEFAULT_GATEWAY_PORT, "default"),
                 };
 
                 // A busy port is usually transient on launch: when the app
@@ -379,9 +379,9 @@ pub fn run() {
                 // Probe with backoff before treating the port as a real
                 // conflict — a genuine conflict (another app owns the port)
                 // stays busy for the whole window and still surfaces the prompt.
-                if !mcpmux_core::service::wait_for_port_available(
+                if !beacongw_core::service::wait_for_port_available(
                     preferred_port,
-                    mcpmux_core::service::AUTOSTART_PORT_WAIT,
+                    beacongw_core::service::AUTOSTART_PORT_WAIT,
                 )
                 .await
                 {
@@ -432,7 +432,7 @@ pub fn run() {
                 // Build the gateway through the runtime. The runtime owns
                 // master key + JWT secret loading + repository wiring, so
                 // we only need the resolved config here.
-                let gw_config = mcpmux_gateway::GatewayConfig {
+                let gw_config = beacongw_gateway::GatewayConfig {
                     host: crate::commands::gateway::bind_host_for(network_access).to_string(),
                     port: final_port,
                     public_base_url: public_base_url.clone(),
@@ -552,10 +552,10 @@ pub fn run() {
                     // Create file watcher with UI event emitter
                     match services::SpaceFileWatcher::new(
                         spaces_dir.clone(),
-                        Arc::new(mcpmux_core::application::UserSpaceSyncService::new(installed_repo)),
+                        Arc::new(beacongw_core::application::UserSpaceSyncService::new(installed_repo)),
                         default_space_id,
                         space_repo,
-                        Some(move |space_id: &str, result: &mcpmux_core::application::SyncResult| {
+                        Some(move |space_id: &str, result: &beacongw_core::application::SyncResult| {
                             // Emit event to refresh UI
                             if result.has_changes() {
                                 if let Err(e) = app_handle_for_watcher.emit("space-servers-updated", serde_json::json!({
@@ -588,7 +588,7 @@ pub fn run() {
                 let settings_repo_for_cleanup = app_state.settings_repository.clone();
 
                 tauri::async_runtime::spawn(async move {
-                    use mcpmux_core::AppSettingsService;
+                    use beacongw_core::AppSettingsService;
 
                     let settings = AppSettingsService::new(settings_repo_for_cleanup);
 
@@ -742,7 +742,7 @@ pub fn run() {
 
                 // Buffer state for cold-start URLs that arrive before the
                 // frontend listener is registered (the common Windows case:
-                // browser → mcpmux:// → new mcpmux.exe with URL in argv[1]).
+                // browser → beacongw:// → new beacongw.exe with URL in argv[1]).
                 app.manage(PendingInitialDeepLink::default());
 
                 // Route URLs through the buffer-aware helper so cold-start
@@ -752,7 +752,7 @@ pub fn run() {
                     for url in event.urls() {
                         info!(
                             "[DeepLink] Received URL: {}",
-                            mcpmux_core::log_redact::url_for_log(url.as_str())
+                            beacongw_core::log_redact::url_for_log(url.as_str())
                         );
                         route_or_buffer_deep_link(&app_handle, url.as_str());
                     }
@@ -930,7 +930,7 @@ pub fn run() {
             commands::list_workspace_install_clients,
             commands::generate_workspace_config_snippet,
             commands::install_workspace_mcp_config,
-            // Meta-tool approval (self-management mcpmux_* tools)
+            // Meta-tool approval (self-management beacongw_* tools)
             commands::respond_to_meta_tool_approval,
             commands::list_meta_tool_grants,
             commands::revoke_meta_tool_grant,
@@ -1017,7 +1017,7 @@ pub fn run() {
             commands::set_workspace_mapping_prompt_enabled,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building McpMux application")
+        .expect("error while building Beacon Gateway application")
         .run(|app_handle, event| {
             if let tauri::RunEvent::ExitRequested { .. } = event {
                 // Graceful gateway shutdown on app exit. Without this, the
@@ -1042,7 +1042,7 @@ pub fn run() {
                             (state.handle.take(), state.pool_service.take())
                         };
                         info!("[Gateway] ExitRequested — gracefully shutting down gateway");
-                        mcpmux_runtime::shutdown_gateway_runtime(handle, pool_service).await;
+                        beacongw_runtime::shutdown_gateway_runtime(handle, pool_service).await;
                     });
                 }
             }

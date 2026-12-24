@@ -6,7 +6,7 @@
  * `X-Mcpmux-Workspace` header (carried server-side), copy a per-client snippet,
  * and surface (and be able to flip) the system-wide auth toggle inline.
  *
- * `@mcpmux/ui` is aliased to real source in vitest.config, so the real Button
+ * `@beacongw/ui` is aliased to real source in vitest.config, so the real Button
  * renders.
  */
 
@@ -172,7 +172,7 @@ describe('WorkspaceInstallPanel', () => {
       client: 'cursor',
       label: 'Cursor',
       config_path: '.cursor/mcp.json',
-      content: '{ "mcpServers": { "mcpmux": {} } }',
+      content: '{ "mcpServers": { "beacongw": {} } }',
     });
     render(<WorkspaceInstallPanel workspaceRoot={ROOT} />);
 

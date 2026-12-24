@@ -1,15 +1,15 @@
 ---
 title: Workspaces — Folder-Based Routing
-description: Map a project folder to the exact toolset it should get. McpMux routes each workspace to its own Space and FeatureSet automatically, so every AI app sees the right tools for the folder it has open.
+description: Map a project folder to the exact toolset it should get. Beacon Gateway routes each workspace to its own Space and FeatureSet automatically, so every AI app sees the right tools for the folder it has open.
 ---
 
-Workspaces map a **project folder** to the exact toolset it should get. When an AI app opens that folder, McpMux hands it the Space and FeatureSet you mapped — and nothing else.
+Workspaces map a **project folder** to the exact toolset it should get. When an AI app opens that folder, Beacon Gateway hands it the Space and FeatureSet you mapped — and nothing else.
 
 ## Why Workspaces
 
 [Spaces](/docs/spaces/) isolate *contexts*; Workspaces decide which context a session actually gets — automatically, per folder.
 
-Your AI app (Cursor, VS Code, Windsurf, Claude Code) tells McpMux which folder it's working in — its MCP **root**. McpMux uses that to route each folder to its own toolset:
+Your AI app (Cursor, VS Code, Windsurf, Claude Code) tells Beacon Gateway which folder it's working in — its MCP **root**. Beacon Gateway uses that to route each folder to its own toolset:
 
 - Open your **backend repo** and the AI sees your database, cloud, and deploy tools.
 - Open a **docs folder** and it sees only search and filesystem.
@@ -17,14 +17,14 @@ Your AI app (Cursor, VS Code, Windsurf, Claude Code) tells McpMux which folder i
 
 Map a folder once and every future session from that exact path resolves automatically. Matching is **per-folder and exact**, so nothing leaks across projects.
 
-![Workspaces — map a project folder to the Space and FeatureSet it should get](https://mcpmux.com/screenshots/workspaces.png)
+![Workspaces — map a project folder to the Space and FeatureSet it should get](https://beacongateway.dev/screenshots/workspaces.png)
 
 ## How a request resolves
 
-When an AI app makes a request, McpMux resolves the toolset in order:
+When an AI app makes a request, Beacon Gateway resolves the toolset in order:
 
 1. The app reports its **workspace root** (the folder it has open).
-2. McpMux looks for a **Workspace mapping** for that exact path.
+2. Beacon Gateway looks for a **Workspace mapping** for that exact path.
 3. The mapping points at a **Space** (which servers + credentials) and a **FeatureSet** (which tools, prompts, and resources from those servers).
 4. The FeatureSet's included features **are** the effective toolset the session resolves to.
 
@@ -38,17 +38,17 @@ Open the **Mapping** tab and click **New mapping**:
 - **Space** — the profile whose servers and credentials this folder draws from.
 - **FeatureSet** — the curated bundle of tools this folder is allowed to use. Pick one, or combine several into a single effective set.
 
-Folders you haven't mapped fall back to the default Space's **Starter** FeatureSet, so they work out of the box — map one only when it should see something different. When an app opens an unmapped folder, McpMux offers to map it on the spot.
+Folders you haven't mapped fall back to the default Space's **Starter** FeatureSet, so they work out of the box — map one only when it should see something different. When an app opens an unmapped folder, Beacon Gateway offers to map it on the spot.
 
 Missing the FeatureSet you need? Click **New feature set** next to the picker — it opens FeatureSets on that Space with the create dialog up, and **Back to Mapping** returns you to the mapping you were editing.
 
 The FeatureSet you pick is the exact toolset the folder resolves to — choose which tools, prompts, and resources from each server it's allowed to use:
 
-![The FeatureSet a folder resolves to — pick exactly which tools each server contributes](https://mcpmux.com/screenshots/featureset-detail.png)
+![The FeatureSet a folder resolves to — pick exactly which tools each server contributes](https://beacongateway.dev/screenshots/featureset-detail.png)
 
 ## Mapping a client instead of a folder
 
-Headless, remote, and CI clients don't open a folder. Register them under **Clients → Register client** with a name — McpMux issues an API key and maps the client to its Space's Starter set. Issue as many keys as you need (one per machine or job); every key signs in as that client, so they all get the same tools:
+Headless, remote, and CI clients don't open a folder. Register them under **Clients → Register client** with a name — Beacon Gateway issues an API key and maps the client to its Space's Starter set. Issue as many keys as you need (one per machine or job); every key signs in as that client, so they all get the same tools:
 
 **API keys → client → FeatureSets**
 

@@ -3,7 +3,7 @@
 //! IPC commands for managing feature sets (permission bundles).
 
 use chrono::Utc;
-use mcpmux_core::{
+use beacongw_core::{
     FeatureSet, FeatureSetMember, MemberMode, MemberType, STARTER_AUTO_INCLUDE_SETTING_KEY,
     TOOL_COUNT_WARNING_THRESHOLD,
 };
@@ -201,7 +201,7 @@ pub async fn create_feature_set(
 
         // Parse space_id as Uuid
         if let Ok(space_uuid) = StdUuid::parse_str(&input.space_id) {
-            gw.emit_domain_event(mcpmux_core::DomainEvent::FeatureSetCreated {
+            gw.emit_domain_event(beacongw_core::DomainEvent::FeatureSetCreated {
                 space_id: space_uuid,
                 feature_set_id: feature_set.id.clone(),
                 name: feature_set.name.clone(),
@@ -242,7 +242,7 @@ pub async fn delete_feature_set(
         if let Some(fs) = feature_set {
             if let Some(space_id_str) = fs.space_id {
                 if let Ok(space_uuid) = StdUuid::parse_str(&space_id_str) {
-                    gw.emit_domain_event(mcpmux_core::DomainEvent::FeatureSetDeleted {
+                    gw.emit_domain_event(beacongw_core::DomainEvent::FeatureSetDeleted {
                         space_id: space_uuid,
                         feature_set_id: id,
                     });
@@ -641,7 +641,7 @@ pub struct StarterToolSummary {
     pub tool_count: usize,
     /// Servers those tools come from.
     pub server_count: usize,
-    /// Size past which McpMux suggests a focused FeatureSet. A warning only.
+    /// Size past which Beacon Gateway suggests a focused FeatureSet. A warning only.
     pub threshold: usize,
     pub over_threshold: bool,
 }
@@ -663,10 +663,10 @@ pub async fn get_starter_tool_summary(
         return Ok(None);
     };
 
-    let features = mcpmux_gateway::FeatureService::new(
+    let features = beacongw_gateway::FeatureService::new(
         state.server_feature_repository_core.clone(),
         state.feature_set_repository.clone(),
-        Arc::new(mcpmux_gateway::PrefixCacheService::new()),
+        Arc::new(beacongw_gateway::PrefixCacheService::new()),
     );
     let tools = features
         .get_tools_for_grants(&space_id, std::slice::from_ref(&starter.id))

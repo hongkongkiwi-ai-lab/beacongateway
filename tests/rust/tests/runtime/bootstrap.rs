@@ -1,6 +1,6 @@
 //! End-to-end runtime bootstrap test.
 //!
-//! Builds a [`mcpmux_runtime::Runtime`] against a fresh `TempDir`,
+//! Builds a [`beacongw_runtime::Runtime`] against a fresh `TempDir`,
 //! verifies the resulting state (data dir, migrations, repositories,
 //! JWT secret, event bus), then constructs and spawns a `GatewayServer`,
 //! probes `/health`, and shuts it down. Mirrors what `apps/daemon`
@@ -9,8 +9,8 @@
 
 use std::time::Duration;
 
-use mcpmux_gateway::GatewayConfig;
-use mcpmux_runtime::{wait_for_health, HealthCheckConfig, HealthStatus};
+use beacongw_gateway::GatewayConfig;
+use beacongw_runtime::{wait_for_health, HealthCheckConfig, HealthStatus};
 use tokio::time::sleep;
 
 use super::{next_test_port, Fixture};
@@ -63,7 +63,7 @@ async fn runtime_initialises_against_empty_data_dir() {
     runtime
         .event_bus
         .sender()
-        .emit(mcpmux_core::DomainEvent::GatewayStopped);
+        .emit(beacongw_core::DomainEvent::GatewayStopped);
     let event = tokio::time::timeout(Duration::from_millis(250), rx.recv())
         .await
         .expect("event received within timeout")
@@ -115,7 +115,7 @@ async fn runtime_boots_gateway_and_serves_health() {
     }
 
     // Graceful shutdown — same code path as the daemon's `shutdown_gateway_handle`.
-    mcpmux_runtime::shutdown_gateway_handle(handle).await;
+    beacongw_runtime::shutdown_gateway_handle(handle).await;
 }
 
 #[tokio::test]
@@ -227,11 +227,11 @@ async fn startup_refuses_unbound_values_once_everything_is_bound() {
         )
         .unwrap();
     assert!(
-        mcpmux_storage::FieldEncryptor::is_bound(&readable),
+        beacongw_storage::FieldEncryptor::is_bound(&readable),
         "the readable value was bound at startup"
     );
     // ...and its old form was checkpointed out of the WAL into the file.
-    let db_path = fx.data_dir().join(mcpmux_storage::DATABASE_FILE);
+    let db_path = fx.data_dir().join(beacongw_storage::DATABASE_FILE);
     for path in [db_path.clone(), db_path.with_extension("db-wal")] {
         let bytes = std::fs::read(&path).unwrap_or_default();
         assert!(

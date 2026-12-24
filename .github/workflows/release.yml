@@ -118,7 +118,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          BOT_BRANCH="release-please--branches--main--components--mcpmux"
+          BOT_BRANCH="release-please--branches--main--components--beacongw"
           BASE=""
           # Prefer release-please's pending next version (held in the manifest
           # on its release-PR branch). This is exactly the X.Y.Z that merging
@@ -155,7 +155,7 @@ jobs:
           VERSION="${{ steps.compute.outputs.version }}"
           TAG="v${VERSION}"
           BASE="${VERSION%-*}"   # strip the -<run_number> pre-release identifier
-          BOT_BRANCH="release-please--branches--main--components--mcpmux"
+          BOT_BRANCH="release-please--branches--main--components--beacongw"
 
           # Build release notes that mirror the stable changelog: pull the
           # pending version's section straight from release-please's CHANGELOG
@@ -191,7 +191,7 @@ jobs:
           RELEASE_ID=$(gh api --method POST "repos/${{ github.repository }}/releases" \
             -f tag_name="$TAG" \
             -f target_commitish="${{ github.sha }}" \
-            -f name="McpMux $TAG" \
+            -f name="Beacon Gateway $TAG" \
             -f body="$(cat body.md)" \
             -F draft=true -F prerelease=true \
             --jq '.id')
@@ -324,7 +324,7 @@ jobs:
     needs: [release-please, publish-release]
     if: >-
       always() &&
-      (github.repository_owner == 'mcpmux' || vars.PUBLISH_HOMEBREW == 'true') &&
+      (github.repository_owner == 'beacongw' || vars.PUBLISH_HOMEBREW == 'true') &&
       needs.publish-release.result == 'success'
     # Signing and publishing secrets live in the `release` environment,
     # which only runs from main.
@@ -343,13 +343,13 @@ jobs:
 
           # Download DMGs and compute SHA256
           echo "Downloading macOS DMGs..."
-          curl -fSL "${BASE_URL}/McpMux_${VERSION}_aarch64.dmg" -o arm64.dmg || { echo "ARM64 DMG not found — skipping Homebrew update"; exit 0; }
+          curl -fSL "${BASE_URL}/Beacon Gateway_${VERSION}_aarch64.dmg" -o arm64.dmg || { echo "ARM64 DMG not found — skipping Homebrew update"; exit 0; }
           SHA_ARM64=$(shasum -a 256 arm64.dmg | cut -d' ' -f1)
           echo "ARM64 SHA256: $SHA_ARM64"
 
           # x64 DMG (built on macos-15-intel runner)
           HAS_X64=false
-          if curl -fSL "${BASE_URL}/McpMux_${VERSION}_x64.dmg" -o x64.dmg 2>/dev/null; then
+          if curl -fSL "${BASE_URL}/Beacon Gateway_${VERSION}_x64.dmg" -o x64.dmg 2>/dev/null; then
             SHA_X64=$(shasum -a 256 x64.dmg | cut -d' ' -f1)
             echo "x64   SHA256: $SHA_X64"
             HAS_X64=true
@@ -361,9 +361,9 @@ jobs:
           git clone https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository_owner }}/homebrew-tap.git tap
 
           # Generate cask file
-          CASK_FILE="tap/Casks/mcpmux.rb"
+          CASK_FILE="tap/Casks/beacongw.rb"
           {
-            echo 'cask "mcpmux" do'
+            echo 'cask "beacongw" do'
             if [ "$HAS_X64" = true ]; then
               echo '  arch arm: "aarch64", intel: "x64"'
             fi
@@ -377,15 +377,15 @@ jobs:
             fi
             echo ''
             if [ "$HAS_X64" = true ]; then
-              echo '  url "https://github.com/${{ github.repository }}/releases/download/v#{version}/McpMux_#{version}_#{arch}.dmg",'
+              echo '  url "https://github.com/${{ github.repository }}/releases/download/v#{version}/Beacon Gateway_#{version}_#{arch}.dmg",'
             else
-              echo '  url "https://github.com/${{ github.repository }}/releases/download/v#{version}/McpMux_#{version}_aarch64.dmg",'
+              echo '  url "https://github.com/${{ github.repository }}/releases/download/v#{version}/Beacon Gateway_#{version}_aarch64.dmg",'
             fi
             echo '      verified: "github.com/${{ github.repository }}/"'
             echo ''
-            echo '  name "McpMux"'
+            echo '  name "Beacon Gateway"'
             echo '  desc "Unified MCP gateway and manager for AI clients"'
-            echo '  homepage "https://mcpmux.com"'
+            echo '  homepage "https://beacongateway.dev"'
             echo ''
             if [ "$HAS_X64" != true ]; then
               echo '  depends_on arch: :arm64'
@@ -396,19 +396,19 @@ jobs:
             echo '    strategy :github_latest'
             echo '  end'
             echo ''
-            echo '  app "McpMux.app"'
+            echo '  app "Beacon Gateway.app"'
             echo ''
             echo '  # Remove quarantine for ad-hoc signed app (no Apple Developer ID)'
             echo '  postflight do'
             echo '    system_command "/usr/bin/xattr",'
-            echo '                   args: ["-cr", "#{appdir}/McpMux.app"]'
+            echo '                   args: ["-cr", "#{appdir}/Beacon Gateway.app"]'
             echo '  end'
             echo ''
             echo '  zap trash: ['
-            echo '    "~/Library/Application Support/com.mcpmux.desktop",'
-            echo '    "~/Library/Preferences/com.mcpmux.desktop.plist",'
-            echo '    "~/Library/Caches/com.mcpmux.desktop",'
-            echo '    "~/Library/Saved Application State/com.mcpmux.desktop.savedState",'
+            echo '    "~/Library/Application Support/com.beacongw.desktop",'
+            echo '    "~/Library/Preferences/com.beacongw.desktop.plist",'
+            echo '    "~/Library/Caches/com.beacongw.desktop",'
+            echo '    "~/Library/Saved Application State/com.beacongw.desktop.savedState",'
             echo '  ]'
             echo 'end'
           } > "$CASK_FILE"
@@ -416,8 +416,8 @@ jobs:
           cd tap
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Casks/mcpmux.rb
-          git commit -m "Update mcpmux to ${VERSION}"
+          git add Casks/beacongw.rb
+          git commit -m "Update beacongw to ${VERSION}"
           git push
 
   # ─────────────────────────────────────────────────────────────
@@ -463,7 +463,7 @@ jobs:
       - name: Sync existing APT repo from R2
         run: |
           mkdir -p repo
-          aws s3 sync "s3://mcpmux-apt/" repo/ \
+          aws s3 sync "s3://beacongw-apt/" repo/ \
             --endpoint-url "${{ secrets.R2_ENDPOINT }}" \
             || echo "No existing repo (first run)"
 
@@ -480,10 +480,10 @@ jobs:
           done
 
           # Export public key
-          gpg --armor --export hello@mcpmux.com > repo/key.gpg
+          gpg --armor --export hello@beacongateway.dev > repo/key.gpg
 
       - name: Sync APT repo back to R2
         run: |
-          aws s3 sync repo/ "s3://mcpmux-apt/" \
+          aws s3 sync repo/ "s3://beacongw-apt/" \
             --endpoint-url "${{ secrets.R2_ENDPOINT }}" \
             --delete

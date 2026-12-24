@@ -1,4 +1,4 @@
-# Run McpMux headless
+# Run Beacon Gateway headless
 
 This fork builds two Rust executables. The daemon owns SQLite and the gateway.
 The CLI uses a local control socket. You can run both without Tauri, Node, a
@@ -16,13 +16,13 @@ client keys and configuration. Local process management stays in the daemon.
 cp gateway.example.toml gateway.toml
 # Edit gateway.toml and uncomment the servers you use.
 docker compose up -d --build
-docker compose exec gateway mcpmux-cli health
-docker compose exec gateway mcpmux-cli servers list
-docker compose exec gateway mcpmux-cli clients create "My laptop"
+docker compose exec gateway beacongw-cli health
+docker compose exec gateway beacongw-cli servers list
+docker compose exec gateway beacongw-cli clients create "My laptop"
 ```
 
 Save the printed API key in your client's secret store. Each client gets its
-own key. Revoke one with `mcpmux-cli clients delete <client-id>`.
+own key. Revoke one with `beacongw-cli clients delete <client-id>`.
 
 Compose uses Linux host networking so the gateway and its OAuth callback
 stay on host loopback. The image runs as UID 10001. Its named volume holds
@@ -35,10 +35,10 @@ interactive shell startup files. Set PATH on the service or use absolute paths.
 ## Native installation
 
 ```sh
-cargo build --release --locked -p mcpmuxd -p mcpmux-cli
+cargo build --release --locked -p beacongw-server -p beacongw-cli
 export PATH="$PWD/target/release:$PATH"
-export MCPMUX_DATA_DIR="$HOME/.local/state/mcpmux-headless"
-mcpmuxd --config "$PWD/gateway.toml" --key-provider file
+export BEACONGW_DATA_DIR="$HOME/.local/state/beacongw-headless"
+beacongw-server --config "$PWD/gateway.toml" --key-provider file
 ```
 
 Use the same data directory for CLI commands. On Linux you can append
@@ -47,7 +47,7 @@ See the [operations guide](manual/headless-daemon-operations.md).
 
 ## Local web console
 
-The optional console runs inside `mcpmuxd`. Its HTML, JavaScript and CSS are
+The optional console runs inside `beacongw-server`. Its HTML, JavaScript and CSS are
 embedded in the binary. It listens on **127.0.0.1:45820** separately from MCP.
 An administrator can launch commands as the daemon user. Only give the token
 to trusted operators. MCP API keys cannot sign in to the console.
@@ -56,24 +56,24 @@ For Compose, create a new secret once in a private directory. The file inside
 is readable by the container's UID 10001. Keep the directory private.
 
 ```sh
-mkdir -m 700 .mcpmux-secrets &&
-  openssl rand -hex 32 > .mcpmux-secrets/admin.token &&
-  chmod 444 .mcpmux-secrets/admin.token
+mkdir -m 700 .beacongw-secrets &&
+  openssl rand -hex 32 > .beacongw-secrets/admin.token &&
+  chmod 444 .beacongw-secrets/admin.token
 docker compose -f compose.yaml -f compose.web.yaml up -d --build
 ```
 
 For a native daemon, create the same secret and set these before starting it.
 
 ```sh
-export MCPMUX_ADMIN_TOKEN_FILE="$PWD/.mcpmux-secrets/admin.token"
-export MCPMUX_WEB_CALLBACK=1
+export BEACONGW_ADMIN_TOKEN_FILE="$PWD/.beacongw-secrets/admin.token"
+export BEACONGW_WEB_CALLBACK=1
 ```
 
 Open [the console](http://127.0.0.1:45820) and paste the token from the file.
 The browser keeps it in memory until sign-out or reload. Replace the file
 and recreate the container or restart the daemon to rotate it. Omit
-`MCPMUX_ADMIN_TOKEN_FILE` to disable the console. Native installations can
-set `MCPMUX_ADMIN_PORT` to change the listener port.
+`BEACONGW_ADMIN_TOKEN_FILE` to disable the console. Native installations can
+set `BEACONGW_ADMIN_PORT` to change the listener port.
 
 - **Servers, Catalog, Library and Built-ins** manage installations, features,
   credentials, restarts and upstream sign-in. Configure TOML definitions in
@@ -100,12 +100,12 @@ on the host. This is a single-operator console with no per-admin roles.
 ### Browser sign-in and notifications
 
 Select **Authenticate** or open `/auth/linear` on the console. With
-`MCPMUX_WEB_CALLBACK=1` the upstream redirect is
+`BEACONGW_WEB_CALLBACK=1` the upstream redirect is
 `http://127.0.0.1:45820/oauth2redirect`. The daemon reconnects after
 authorization and refreshes expiring tokens when the provider permits it.
 Providers may require registering the exact callback. For a remote host
 forward port 45820, or put the console behind a private HTTPS reverse proxy
-and set `MCPMUX_ADMIN_ORIGIN` to its exact origin, e.g.
+and set `BEACONGW_ADMIN_ORIGIN` to its exact origin, e.g.
 `https://admin.example.com` without a trailing slash. Preserve the browser
 Origin header, keep query strings out of access logs and restrict access to
 operators. Keep the management listener separate from the public MCP proxy.
@@ -118,7 +118,7 @@ URL instead** and paste the complete address after approval. The console
 checks the redirect address and state, then submits the response to the
 local admin API. Treat that URL as a secret and never send it in chat.
 
-Set `MCPMUX_AUTH_WEBHOOK` to an HTTPS or loopback receiver to get JSON POSTs
+Set `BEACONGW_AUTH_WEBHOOK` to an HTTPS or loopback receiver to get JSON POSTs
 with `event` (`auth_required`), `space_id`, `server_id` and `url` (null without
 the console). The daemon polls every 15 seconds, retries failed delivery
 and suppresses repeat alerts during the same observed sign-in episode.
@@ -217,8 +217,8 @@ Server IDs apply across spaces, so pin a client to a space when needed.
 
 Check the Starter feature set before sharing a key.
 New profiles may include every tool automatically. For manual grants, run
-`mcpmux-cli feature-sets list` and then
-`mcpmux-cli feature-sets include <set-id> --server linear` after discovery.
+`beacongw-cli feature-sets list` and then
+`beacongw-cli feature-sets include <set-id> --server linear` after discovery.
 
 ## On-demand startup and client context
 
@@ -256,7 +256,7 @@ From your workstation, connect to the Linux host with both loopback forwards.
 ```sh
 ssh -o ExitOnForwardFailure=yes -L 45818:127.0.0.1:45818 -L 45819:127.0.0.1:45819 user@host
 # In that remote shell, from the Compose directory
-docker compose exec gateway mcpmux-cli servers auth linear
+docker compose exec gateway beacongw-cli servers auth linear
 ```
 
 Open the printed authorization link locally while SSH stays connected.
@@ -271,7 +271,7 @@ again. Treat the printed URL as sensitive.
 
 ```sh
 cargo test --locked -p tests --test oauth
-cargo test --locked -p mcpmuxd -p mcpmux-cli -p mcpmux-gateway -p mcpmux-runtime
+cargo test --locked -p beacongw-server -p beacongw-cli -p beacongw-gateway -p beacongw-runtime
 python3 scripts/headless-smoke.py
 python3 scripts/headless-admin-smoke.py
 ```
@@ -285,13 +285,13 @@ intervals. Both use the release binaries above. Set `BIN_DIR` for a different bu
 
 See [macOS boot setup](manual/macos-daemon.md) for a basic daemon.
 The optional fork updater runs as the same unprivileged account from
-`~/Library/Application Support/McpMuxHeadless/update.py`. It requires
+`~/Library/Application Support/BeaconGatewayHeadless/update.py`. It requires
 Python 3.10+, Git, Cargo, the macOS build tools and a release layout with
 `current` pointing at `releases/<full commit SHA>`. It expects the console
 on the default port and a private `admin.token` file in that directory.
 It never needs administrator privileges.
 
-The updater follows fast-forward changes to `hongkongkiwi-ai-lab/mcpmux`
+The updater follows fast-forward changes to `hongkongkiwi-ai-lab/beacongateway`
 on `main`. Enable it only if you trust write access to that branch.
 A change triggers a local build with the committed lockfile and two
 isolated smoke tests. The updater switches both binaries, asks the daemon
@@ -304,7 +304,7 @@ The installed launchd job checks on boot and every six hours. Inspect
 `update.log` in the service directory for the latest result. Create an
 empty `pause-updates` file there to pause automatic installation, then
 remove it to resume. The updater itself and launchd settings are maintained
-separately. The build cache is kept under `~/Library/Caches/McpMuxHeadless`.
+separately. The build cache is kept under `~/Library/Caches/BeaconGatewayHeadless`.
 
 ### Choosing an update source
 
@@ -314,7 +314,7 @@ or malformed file stops the check without falling back to another repository.
 
 ```sh
 umask 077
-printf '%s\n' hongkongkiwi-ai-lab/mcpmux > "$HOME/Library/Application Support/McpMuxHeadless/update-repository"
+printf '%s\n' hongkongkiwi-ai-lab/beacongateway > "$HOME/Library/Application Support/BeaconGatewayHeadless/update-repository"
 ```
 
 Desktop builds embed their feed at compile time. Both startup and manual

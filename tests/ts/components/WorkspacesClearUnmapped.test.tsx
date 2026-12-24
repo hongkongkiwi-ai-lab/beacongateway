@@ -7,7 +7,7 @@
  *   - the button only appears while there are unmapped folders, and
  *   - confirming it calls `clearUnmappedReportedRoots`.
  *
- * `@mcpmux/ui` is aliased to the real source in vitest.config, so the real
+ * `@beacongw/ui` is aliased to the real source in vitest.config, so the real
  * `useConfirm` dialog renders — we drive it via `confirm-dialog-confirm`.
  */
 

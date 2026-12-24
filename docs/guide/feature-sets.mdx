@@ -1,6 +1,6 @@
 ---
 title: FeatureSets — Permission Control
-description: FeatureSets control which MCP tools, resources, and prompts each AI client can access in McpMux. Create role-based permissions, domain bundles, or read-only views.
+description: FeatureSets control which MCP tools, resources, and prompts each AI client can access in Beacon Gateway. Create role-based permissions, domain bundles, or read-only views.
 ---
 
 FeatureSets are permission bundles that control what MCP capabilities (tools, resources, and prompts) each AI client can access. They let you grant fine-grained permissions per client, per Space.
@@ -15,11 +15,11 @@ Without permission control, every AI client connected through the gateway can ac
 
 FeatureSets solve this by letting you define exactly what each client can do.
 
-![FeatureSets page showing All Features, Default, Custom (Cloudflare Workers, Full Stack Dev, React Development, Read Only)](https://mcpmux.com/screenshots/featuresets.png)
+![FeatureSets page showing All Features, Default, Custom (Cloudflare Workers, Full Stack Dev, React Development, Read Only)](https://beacongateway.dev/screenshots/featuresets.png)
 
 ## FeatureSet Types
 
-McpMux creates and manages four types of FeatureSets:
+Beacon Gateway creates and manages four types of FeatureSets:
 
 ### All
 
@@ -31,7 +31,7 @@ Automatically granted to **all clients** in the Space. Define a baseline set of 
 
 ### ServerAll
 
-Automatically created when a server first connects. Grants access to **all features from that specific server**. For example, when you enable the GitHub server, McpMux creates a "GitHub — All" FeatureSet containing all of GitHub's tools and resources.
+Automatically created when a server first connects. Grants access to **all features from that specific server**. For example, when you enable the GitHub server, Beacon Gateway creates a "GitHub — All" FeatureSet containing all of GitHub's tools and resources.
 
 ### Custom
 
@@ -88,7 +88,7 @@ FeatureSets can **contain other FeatureSets**. This lets you build hierarchical 
 
 ## Managing FeatureSets
 
-![React Development FeatureSet — configuring included features from each server](https://mcpmux.com/screenshots/featureset-detail.png)
+![React Development FeatureSet — configuring included features from each server](https://beacongateway.dev/screenshots/featureset-detail.png)
 
 ### Creating a Custom FeatureSet
 
@@ -102,9 +102,9 @@ FeatureSets can **contain other FeatureSets**. This lets you build hierarchical 
 
 A FeatureSet becomes a session's toolset when a folder routes to it — map the folder (or an API-key client) in the [Mapping](/docs/workspaces/) tab (or let the AI pin it with [Tool Optimization](/docs/tool-optimization/)). Sessions whose folder isn't mapped fall back to the active Space's FeatureSet.
 
-The effective toolset is the combination of the resolved FeatureSet(s), with exclude rules taking priority. McpMux shows exactly what resolves:
+The effective toolset is the combination of the resolved FeatureSet(s), with exclude rules taking priority. Beacon Gateway shows exactly what resolves:
 
-![Effective features resolved for a session — the tools, prompts, and resources it can actually use](https://mcpmux.com/screenshots/client-permissions.png)
+![Effective features resolved for a session — the tools, prompts, and resources it can actually use](https://beacongateway.dev/screenshots/client-permissions.png)
 
 ## Next Steps
 

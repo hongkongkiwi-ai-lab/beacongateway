@@ -1,5 +1,5 @@
 name: Bug Report
-description: Report a bug in McpMux
+description: Report a bug in Beacon Gateway
 labels: ["bug"]
 body:
   - type: markdown
@@ -10,7 +10,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: McpMux Version
+      label: Beacon Gateway Version
       description: Which version are you running?
       placeholder: e.g. 0.1.0
     validations:
@@ -41,7 +41,7 @@ body:
       label: Steps to reproduce
       description: How can we reproduce this?
       placeholder: |
-        1. Open McpMux
+        1. Open Beacon Gateway
         2. Go to...
         3. Click on...
     validations:

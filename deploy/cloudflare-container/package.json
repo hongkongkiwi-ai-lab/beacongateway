@@ -1,5 +1,5 @@
 {
-  "name": "mcpmux-cloudflare-container",
+  "name": "beacongw-cloudflare-container",
   "private": true,
   "type": "module",
   "dependencies": {

@@ -300,7 +300,7 @@ jobs:
       # TAURI_SIGNING_PRIVATE_KEY here makes every fork PR fail. Real signed
       # updater artifacts are produced by the release flow (build-tauri.yml /
       # nightly.yml) on trusted refs, which is the only place the key belongs.
-      - run: pnpm --filter @mcpmux/desktop exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - run: pnpm --filter @beacongw/desktop exec tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
         env:
           # Ad-hoc signing (no Apple Developer ID)
           APPLE_SIGNING_IDENTITY: '-'
@@ -310,8 +310,8 @@ jobs:
       # member asks for.
       - name: Release build has no test-only routes
         run: |
-          test -f target/release/mcpmux || { echo "::error::release binary not found"; exit 1; }
-          if grep -q "/oauth/consent/approve" target/release/mcpmux; then
+          test -f target/release/beacongw || { echo "::error::release binary not found"; exit 1; }
+          if grep -q "/oauth/consent/approve" target/release/beacongw; then
             echo "::error::the release build contains the e2e consent route"
             exit 1
           fi
@@ -428,7 +428,7 @@ jobs:
         with:
           files: coverage/lcov.info
           flags: typescript
-          name: mcpmux-ts-coverage
+          name: beacongw-ts-coverage
           fail_ci_if_error: false
           verbose: true
         env:

@@ -4,9 +4,9 @@
 
 use crate::commands::server_manager::ServerManagerState;
 use crate::AppState;
-use mcpmux_core::service::{allocate_dynamic_port, is_port_available};
-use mcpmux_core::DomainEvent;
-use mcpmux_gateway::{
+use beacongw_core::service::{allocate_dynamic_port, is_port_available};
+use beacongw_core::DomainEvent;
+use beacongw_gateway::{
     ConnectionContext, ConnectionResult, FeatureService, InstalledServerInfo, OAuthCompleteEvent,
     PoolService, ResolvedTransport, ServerKey, ServerManager,
 };
@@ -61,19 +61,19 @@ pub struct GatewayAppState {
     /// Gateway task + graceful-shutdown signal. `shutdown()` + awaiting
     /// `task` (with a timeout) lets the OS reclaim the listener socket
     /// cleanly; `.abort()` alone can leave an orphaned kernel-level bind.
-    pub handle: Option<mcpmux_gateway::GatewayServerHandle>,
+    pub handle: Option<beacongw_gateway::GatewayServerHandle>,
     /// Gateway state reference for accessing backends
-    pub gateway_state: Option<Arc<RwLock<mcpmux_gateway::GatewayState>>>,
+    pub gateway_state: Option<Arc<RwLock<beacongw_gateway::GatewayState>>>,
     /// Server connection pool service (initialized when gateway starts)
     pub pool_service: Option<Arc<PoolService>>,
     /// Feature service for feature discovery/caching
     pub feature_service: Option<Arc<FeatureService>>,
     /// Event emitter for triggering MCP notifications (legacy - prefer grant_service)
-    pub event_emitter: Option<Arc<mcpmux_gateway::EventEmitter>>,
+    pub event_emitter: Option<Arc<beacongw_gateway::EventEmitter>>,
     /// Grant service for centralized grant management with auto-notifications
-    pub grant_service: Option<Arc<mcpmux_gateway::GrantService>>,
+    pub grant_service: Option<Arc<beacongw_gateway::GrantService>>,
     /// Approval broker for meta-tool writes (publisher attached on gateway start)
-    pub approval_broker: Option<Arc<mcpmux_gateway::services::ApprovalBroker>>,
+    pub approval_broker: Option<Arc<beacongw_gateway::services::ApprovalBroker>>,
     /// Set when auto-start couldn't bind the preferred port; the UI will
     /// read this on mount and prompt the user.
     pub pending_port_conflict: Option<PendingPortConflict>,
@@ -81,7 +81,7 @@ pub struct GatewayAppState {
     /// by the gateway handler when clients declare the `roots` capability.
     /// Surfaced to the desktop Workspaces tab so users can see + act on
     /// every folder connected clients are currently operating in.
-    pub session_roots: Option<Arc<mcpmux_gateway::services::SessionRootsRegistry>>,
+    pub session_roots: Option<Arc<beacongw_gateway::services::SessionRootsRegistry>>,
 }
 
 const GATEWAY_PUBLIC_BASE_URL_KEY: &str = "gateway.public_base_url";
@@ -127,7 +127,7 @@ pub(crate) fn normalize_public_base_url(raw: &str) -> Result<Option<String>, Str
 }
 
 pub(crate) async fn load_public_base_url_from_repo(
-    settings_repository: &Arc<dyn mcpmux_core::AppSettingsRepository>,
+    settings_repository: &Arc<dyn beacongw_core::AppSettingsRepository>,
 ) -> Option<String> {
     settings_repository
         .get(GATEWAY_PUBLIC_BASE_URL_KEY)
@@ -162,7 +162,7 @@ pub(crate) fn bind_host_for(network_access: bool) -> &'static str {
 }
 
 pub(crate) async fn load_network_access_from_repo(
-    settings_repository: &Arc<dyn mcpmux_core::AppSettingsRepository>,
+    settings_repository: &Arc<dyn beacongw_core::AppSettingsRepository>,
 ) -> bool {
     settings_repository
         .get(GATEWAY_NETWORK_ACCESS_KEY)
@@ -180,7 +180,7 @@ pub(crate) async fn load_network_access(app_state: &AppState) -> bool {
 /// Whether the gateway is configured to be reachable from other machines:
 /// bound to all interfaces, or published at a public URL.
 pub(crate) async fn gateway_exposure_configured(
-    settings_repository: &Arc<dyn mcpmux_core::AppSettingsRepository>,
+    settings_repository: &Arc<dyn beacongw_core::AppSettingsRepository>,
 ) -> bool {
     load_network_access_from_repo(settings_repository).await
         || load_public_base_url_from_repo(settings_repository)
@@ -214,7 +214,7 @@ fn auth_off_refusal(exposure_configured: bool, running_exposed: bool) -> Option<
 /// an app and it just works. (Web pages on this machine are kept out by the
 /// gateway's Origin guard.)
 pub(crate) async fn load_gateway_auth_disabled_from_repo(
-    settings_repository: &Arc<dyn mcpmux_core::AppSettingsRepository>,
+    settings_repository: &Arc<dyn beacongw_core::AppSettingsRepository>,
 ) -> bool {
     if gateway_exposure_configured(settings_repository).await {
         return false;
@@ -244,7 +244,7 @@ pub(crate) fn advertised_base_url(public_base_url: Option<&str>, port: u16) -> S
 /// doesn't exist (rare, e.g. during teardown). Used by the approval
 /// publisher and the WorkspaceNeedsBinding bridge so an LLM tool call or
 /// a fresh client connection automatically draws the user's eye to the
-/// mcpmux app instead of the dialog rendering invisibly under another
+/// beacongw app instead of the dialog rendering invisibly under another
 /// window.
 pub(crate) fn focus_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
     use tauri::Manager;
@@ -273,13 +273,13 @@ async fn workspace_prompt_enabled<R: tauri::Runtime>(app: &tauri::AppHandle<R>) 
 }
 
 /// Wire the meta-tool approval broker to the desktop event bus so write
-/// tools (e.g. `mcpmux_bind_current_workspace`) can prompt the React
+/// tools (e.g. `beacongw_bind_current_workspace`) can prompt the React
 /// dialog. Both the manual `start_gateway` command and the lib.rs
 /// auto-start path must call this — without it the broker stays
 /// publisher-less and every write surfaces as
-/// `approval_required: no desktop attached to mcpmux gateway`.
+/// `approval_required: no desktop attached to beacongw gateway`.
 pub(crate) async fn attach_approval_publisher<R: tauri::Runtime>(
-    approval_broker: &Arc<mcpmux_gateway::services::ApprovalBroker>,
+    approval_broker: &Arc<beacongw_gateway::services::ApprovalBroker>,
     app_handle: tauri::AppHandle<R>,
 ) {
     // Restore the persisted "require approval" switch onto the broker (which is
@@ -302,7 +302,7 @@ pub(crate) async fn attach_approval_publisher<R: tauri::Runtime>(
         approval_broker.set_require_approval(required);
     }
 
-    let publisher: mcpmux_gateway::services::meta_tools::ApprovalPublisher = Arc::new(move |req| {
+    let publisher: beacongw_gateway::services::meta_tools::ApprovalPublisher = Arc::new(move |req| {
         let app_handle = app_handle.clone();
         Box::pin(async move {
             // Bring the window forward BEFORE emitting so the dialog
@@ -444,7 +444,7 @@ pub(crate) async fn init_gateway_runtime(
 /// This replaces the old GatewayEvent bridge with a unified DomainEvent system.
 pub fn start_domain_event_bridge(
     app_handle: &AppHandle,
-    gateway_state: Arc<RwLock<mcpmux_gateway::GatewayState>>,
+    gateway_state: Arc<RwLock<beacongw_gateway::GatewayState>>,
 ) {
     let app_handle_clone = app_handle.clone();
 
@@ -879,13 +879,13 @@ fn map_domain_event_to_ui(event: &DomainEvent) -> (&'static str, serde_json::Val
 /// Create Gateway dependencies from app state using DI builder pattern.
 ///
 /// Thin wrapper around [`AppState::runtime`]'s
-/// [`mcpmux_runtime::Runtime::build_gateway_dependencies`]. Kept as a
+/// [`beacongw_runtime::Runtime::build_gateway_dependencies`]. Kept as a
 /// free function so the existing `start_gateway` command can pass it
 /// through unchanged.
 fn create_gateway_dependencies(
     app_state: &AppState,
     _app_handle: tauri::AppHandle,
-) -> Result<mcpmux_gateway::GatewayDependencies, String> {
+) -> Result<beacongw_gateway::GatewayDependencies, String> {
     app_state
         .runtime()
         .build_gateway_dependencies()
@@ -1023,7 +1023,7 @@ pub async fn start_gateway(
     let network_access = load_network_access(&app_state).await;
 
     // Create gateway config
-    let config = mcpmux_gateway::GatewayConfig {
+    let config = beacongw_gateway::GatewayConfig {
         host: bind_host_for(network_access).to_string(),
         port: final_port,
         public_base_url: public_base_url.clone(),
@@ -1033,8 +1033,8 @@ pub async fn start_gateway(
     // Create self-contained gateway server with DI.
     // Gateway will auto-initialize all services and auto-connect enabled servers.
     // JWT secret + repo wiring + encryption live in the runtime — see
-    // `mcpmux_runtime::Runtime::build_gateway_server`.
-    let server = mcpmux_gateway::GatewayServer::new(config, dependencies);
+    // `beacongw_runtime::Runtime::build_gateway_server`.
+    let server = beacongw_gateway::GatewayServer::new(config, dependencies);
 
     // Get references to services before spawning
     let gw_state = server.state();
@@ -1147,7 +1147,7 @@ pub async fn stop_gateway(
     };
 
     info!("[Gateway] Stop requested — shutting down gracefully");
-    mcpmux_runtime::shutdown_gateway_runtime(handle, pool_service).await;
+    beacongw_runtime::shutdown_gateway_runtime(handle, pool_service).await;
 
     if let Err(e) = app_handle.emit("gateway-changed", serde_json::json!({"action": "stopped"})) {
         warn!("[Gateway] Failed to emit gateway-changed(stopped): {}", e);
@@ -1195,7 +1195,7 @@ pub async fn get_gateway_port_settings(
 
     Ok(GatewayPortSettings {
         configured_port,
-        default_port: mcpmux_core::DEFAULT_GATEWAY_PORT,
+        default_port: beacongw_core::DEFAULT_GATEWAY_PORT,
         active_port,
     })
 }
@@ -1455,7 +1455,7 @@ async fn resolve_preferred_port(
     if let Some(p) = app_state.gateway_port_service.load_persisted_port().await {
         return (p, PortSource::Configured);
     }
-    (mcpmux_core::DEFAULT_GATEWAY_PORT, PortSource::Default)
+    (beacongw_core::DEFAULT_GATEWAY_PORT, PortSource::Default)
 }
 
 /// Probe whether the gateway's preferred port is free, without starting it.
@@ -1514,7 +1514,7 @@ pub async fn restart_gateway(
         state.bound_port = None;
         (handle, pool_service)
     };
-    mcpmux_runtime::shutdown_gateway_runtime(handle, pool_service).await;
+    beacongw_runtime::shutdown_gateway_runtime(handle, pool_service).await;
 
     // Start with new config
     start_gateway(
@@ -1539,7 +1539,7 @@ pub async fn generate_gateway_config(
     let url = state.url.as_ref().ok_or("Gateway is not running")?;
 
     // Use branding constant for MCP config key
-    let config_key = mcpmux_core::branding::MCP_CONFIG_KEY;
+    let config_key = beacongw_core::branding::MCP_CONFIG_KEY;
 
     let config = match client_type.as_str() {
         "cursor" => {
@@ -1640,7 +1640,7 @@ pub async fn connect_server(
     drop(state); // Release lock before async work
 
     // Build transport config from cached definition + input values + linked credential profile
-    let transport = mcpmux_gateway::pool::transport::resolution::resolve_transport_config(
+    let transport = beacongw_gateway::pool::transport::resolution::resolve_transport_config(
         &server_definition.transport,
         &installed,
         Some(app_state.credential_profile_repository.as_ref()),
@@ -1821,8 +1821,8 @@ pub async fn connect_all_enabled_servers(
     let mut servers_to_connect: Vec<(
         InstalledServerInfo,
         ResolvedTransport,
-        mcpmux_core::ServerDefinition,
-        mcpmux_core::InstalledServer,
+        beacongw_core::ServerDefinition,
+        beacongw_core::InstalledServer,
     )> = vec![];
 
     for space in &spaces {
@@ -1856,7 +1856,7 @@ pub async fn connect_all_enabled_servers(
                     .get(
                         &space.id,
                         &installed.server_id,
-                        &mcpmux_core::CredentialType::AccessToken
+                        &beacongw_core::CredentialType::AccessToken
                     )
                     .await,
                 Ok(Some(_))
@@ -1865,7 +1865,7 @@ pub async fn connect_all_enabled_servers(
             // Determine if server requires OAuth
             let requires_oauth = matches!(
                 server_definition.auth,
-                Some(mcpmux_core::domain::AuthConfig::Oauth)
+                Some(beacongw_core::domain::AuthConfig::Oauth)
             );
 
             let server_info = InstalledServerInfo {
@@ -1875,7 +1875,7 @@ pub async fn connect_all_enabled_servers(
                 has_credentials,
             };
 
-            let transport = mcpmux_gateway::pool::transport::resolution::resolve_transport_config(
+            let transport = beacongw_gateway::pool::transport::resolution::resolve_transport_config(
                 &server_definition.transport,
                 &installed,
                 Some(app_state.credential_profile_repository.as_ref()),
@@ -1955,7 +1955,7 @@ pub async fn get_pool_stats(
 
     let stats = match &state.pool_service {
         Some(pool) => pool.stats(),
-        None => mcpmux_gateway::PoolStats::default(),
+        None => beacongw_gateway::PoolStats::default(),
     };
 
     Ok(PoolStatsResponse {
@@ -2071,8 +2071,8 @@ mod gateway_auth_settings_tests {
             .is_some_and(|reason| reason.contains("Restart the gateway")));
         assert!(auth_off_refusal(true, true).is_some());
     }
-    use mcpmux_core::AppSettingsRepository;
-    use mcpmux_storage::{Database, SqliteAppSettingsRepository};
+    use beacongw_core::AppSettingsRepository;
+    use beacongw_storage::{Database, SqliteAppSettingsRepository};
     use std::sync::Arc;
     use tokio::sync::Mutex;
 

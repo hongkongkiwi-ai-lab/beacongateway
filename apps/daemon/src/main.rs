@@ -1,4 +1,4 @@
-//! `mcpmuxd` — McpMux headless daemon.
+//! `beacongw-server` — Beacon Gateway headless daemon.
 //!
 //! Linux-first Phase 1 release. Binds the Streamable HTTP gateway on
 //! `127.0.0.1:45818` by default, logs to journald (stdout), and exits
@@ -9,8 +9,8 @@ use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use clap::Parser;
-use mcpmux_gateway::GatewayConfig;
-use mcpmux_runtime::{
+use beacongw_gateway::GatewayConfig;
+use beacongw_runtime::{
     init_tracing, shutdown_gateway_runtime, wait_for_health, wait_for_shutdown, HealthCheckConfig,
     HealthStatus, KeyProviderPolicy, LogSink, RuntimeBuilder, TracingConfig,
 };
@@ -31,7 +31,7 @@ async fn main() -> ExitCode {
     let args = Args::parse();
 
     if let Err(e) = run(args).await {
-        error!(error = %e, "[mcpmuxd] exited with error");
+        error!(error = %e, "[beacongw-server] exited with error");
         return ExitCode::from(1);
     }
     ExitCode::SUCCESS
@@ -46,7 +46,7 @@ fn check_args(args: &Args) -> anyhow::Result<()> {
              anyone who reaches the gateway would get tool access without signing in{}",
             if std::env::var_os("INVOCATION_ID").is_some() {
                 // Started by systemd: most likely a unit from an older version.
-                ". Re-run `mcpmuxd service install` to regenerate the unit"
+                ". Re-run `beacongw-server service install` to regenerate the unit"
             } else {
                 ""
             }
@@ -92,11 +92,11 @@ async fn run(args: Args) -> anyhow::Result<()> {
 
     info!(
         version = env!("CARGO_PKG_VERSION"),
-        "mcpmuxd {} starting",
-        mcpmux_core::branding::DISPLAY_NAME,
+        "beacongw-server {} starting",
+        beacongw_core::branding::DISPLAY_NAME,
     );
 
-    mcpmux_gateway::pool::transport::shell_env::use_process_path();
+    beacongw_gateway::pool::transport::shell_env::use_process_path();
     let config = args
         .config
         .as_deref()
@@ -106,21 +106,21 @@ async fn run(args: Args) -> anyhow::Result<()> {
         .with_data_dir(
             args.data_dir
                 .clone()
-                .unwrap_or_else(mcpmux_runtime::default_data_dir),
+                .unwrap_or_else(beacongw_runtime::default_data_dir),
         )
         .with_registry_url(if config.as_ref().is_some_and(|c| !c.registry) {
             String::new()
         } else {
             args.registry_url
                 .clone()
-                .unwrap_or_else(|| mcpmux_runtime::DEFAULT_REGISTRY_URL.to_string())
+                .unwrap_or_else(|| beacongw_runtime::DEFAULT_REGISTRY_URL.to_string())
         })
         .with_key_provider_policy(map_key_policy(args.key_provider));
     if let Some(log_dir) = args.log_dir.clone() {
         runtime_builder = runtime_builder.with_log_dir(log_dir);
     }
     let runtime = runtime_builder.build().await.map_err(|e| {
-        error!(error = %e, "[mcpmuxd] runtime init failed");
+        error!(error = %e, "[beacongw-server] runtime init failed");
         anyhow::anyhow!(e.to_string())
     })?;
 
@@ -128,7 +128,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         data_dir = %runtime.data_dir.display(),
         keys_dir = %runtime.keys_dir.display(),
         logs_dir = %runtime.logs_dir.display(),
-        "mcpmuxd runtime ready"
+        "beacongw-server runtime ready"
     );
 
     let bind_ip = normalize_bind_host(&args.host)?;
@@ -140,7 +140,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
             .gateway_port_service
             .load_persisted_port()
             .await
-            .unwrap_or(mcpmux_core::DEFAULT_GATEWAY_PORT),
+            .unwrap_or(beacongw_core::DEFAULT_GATEWAY_PORT),
     };
     let gw_config = GatewayConfig {
         host: bind_host.clone(),
@@ -149,7 +149,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         enable_cors: true,
     };
 
-    let policy: mcpmux_gateway::server::LivePolicy =
+    let policy: beacongw_gateway::server::LivePolicy =
         std::sync::Arc::new(std::sync::RwLock::new(match &config {
             Some(cfg) => cfg.sync(&runtime).await?,
             None => Default::default(),
@@ -197,26 +197,26 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // a one-off local test must not leave a later service start (possibly
     // behind --public-base-url) unauthenticated.
     if args.auth_disabled {
-        warn!("[mcpmuxd] inbound MCP auth is DISABLED for this run (--auth-disabled)");
+        warn!("[beacongw-server] inbound MCP auth is DISABLED for this run (--auth-disabled)");
         gateway_state.write().await.set_auth_disabled(true);
     }
 
     // Bridge gateway events into the shared EventBus. Phase 3 forwards
     // these to the control socket; the daemon itself does not need them.
     let _event_bridge =
-        mcpmux_runtime::spawn_event_bridge(runtime.event_bus.clone(), gateway_state.clone()).await;
+        beacongw_runtime::spawn_event_bridge(runtime.event_bus.clone(), gateway_state.clone()).await;
 
     let mut handle = server.spawn();
 
     // Fail on our own bind result: a /health 200 alone could come from
     // another process (e.g. the desktop app) already owning this port.
     if let Err(e) = handle.wait_until_bound().await {
-        error!(error = %e, "[mcpmuxd] gateway failed to bind");
+        error!(error = %e, "[beacongw-server] gateway failed to bind");
         shutdown_gateway_runtime(Some(handle), Some(shutdown_pool_service)).await;
         shutdown_task.abort();
         return Err(anyhow::anyhow!(
             "gateway failed to bind {bind_host}:{preferred_port}: {e} \
-             (is the McpMux desktop app or another mcpmuxd already using this port?)"
+             (is the Beacon Gateway desktop app or another beacongw-server already using this port?)"
         ));
     }
 
@@ -233,7 +233,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
                 url = %probe_url,
                 version = version.as_deref().unwrap_or("unknown"),
                 rtt_ms = round_trip.as_millis() as u64,
-                "mcpmuxd ready"
+                "beacongw-server ready"
             );
         }
         HealthStatus::Unreachable {
@@ -242,14 +242,14 @@ async fn run(args: Args) -> anyhow::Result<()> {
         } => {
             error!(
                 attempts,
-                last_error, "[mcpmuxd] /health did not return 200 within the probe window"
+                last_error, "[beacongw-server] /health did not return 200 within the probe window"
             );
             shutdown_gateway_runtime(Some(handle), Some(shutdown_pool_service)).await;
             shutdown_task.abort();
             return Err(anyhow::anyhow!("health probe failed"));
         }
         HealthStatus::InvalidUrl(e) => {
-            warn!(error = %e, "[mcpmuxd] invalid health probe URL");
+            warn!(error = %e, "[beacongw-server] invalid health probe URL");
         }
     }
 
@@ -257,7 +257,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // The CLI refuses to run without it, so a bind failure (e.g. another
     // daemon on the same data dir) is fatal rather than silent.
     let gateway_events =
-        mcpmux_core::EventSender::from_broadcast(gateway_state.read().await.domain_event_sender());
+        beacongw_core::EventSender::from_broadcast(gateway_state.read().await.domain_event_sender());
     let control_state = std::sync::Arc::new(control::ControlState {
         runtime: runtime.clone(),
         gateway_state: gateway_state.clone(),
@@ -284,7 +284,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
     let control_server = match control::ControlServer::spawn(control_state).await {
         Ok(server) => server,
         Err(e) => {
-            error!(error = %e, "[mcpmuxd] control socket failed to start");
+            error!(error = %e, "[beacongw-server] control socket failed to start");
             shutdown_gateway_runtime(Some(handle), Some(shutdown_pool_service)).await;
             shutdown_task.abort();
             return Err(anyhow::anyhow!(e.to_string()));
@@ -292,19 +292,19 @@ async fn run(args: Args) -> anyhow::Result<()> {
     };
     info!(
         path = %control_server.socket_path().display(),
-        "mcpmuxd control socket ready"
+        "beacongw-server control socket ready"
     );
 
     let reason = shutdown_task.await.unwrap_or("signal-handler-cancelled");
     info!(
         reason,
-        "[mcpmuxd] shutdown signal received, draining gateway"
+        "[beacongw-server] shutdown signal received, draining gateway"
     );
 
     drop(control_server);
     shutdown_gateway_runtime(Some(handle), Some(shutdown_pool_service)).await;
 
-    info!("[mcpmuxd] stopped cleanly");
+    info!("[beacongw-server] stopped cleanly");
     Ok(())
 }
 
@@ -312,7 +312,7 @@ fn init_logging(args: &Args) -> Option<WorkerGuard> {
     let sink = match &args.log_dir {
         Some(dir) => LogSink::DailyRolling {
             dir: dir.clone(),
-            prefix: mcpmux_core::branding::LOG_PREFIX.to_string(),
+            prefix: beacongw_core::branding::LOG_PREFIX.to_string(),
         },
         None => LogSink::StdoutOnly,
     };
@@ -342,23 +342,23 @@ mod tests {
     #[test]
     fn auth_cannot_be_disabled_behind_a_public_url_or_network_bind() {
         let args = Args::parse_from([
-            "mcpmuxd",
+            "beacongw-server",
             "--auth-disabled",
             "--public-base-url",
             "https://mcp.example.com",
         ]);
         assert!(check_args(&args).is_err());
 
-        let args = Args::parse_from(["mcpmuxd", "--auth-disabled", "--host", "0.0.0.0"]);
+        let args = Args::parse_from(["beacongw-server", "--auth-disabled", "--host", "0.0.0.0"]);
         assert!(check_args(&args).is_err());
 
-        let args = Args::parse_from(["mcpmuxd", "--auth-disabled", "--host", "192.168.1.10"]);
+        let args = Args::parse_from(["beacongw-server", "--auth-disabled", "--host", "192.168.1.10"]);
         assert!(check_args(&args).is_err());
 
-        assert!(check_args(&Args::parse_from(["mcpmuxd", "--auth-disabled"])).is_ok());
-        assert!(check_args(&Args::parse_from(["mcpmuxd", "--host", "0.0.0.0"])).is_ok());
+        assert!(check_args(&Args::parse_from(["beacongw-server", "--auth-disabled"])).is_ok());
+        assert!(check_args(&Args::parse_from(["beacongw-server", "--host", "0.0.0.0"])).is_ok());
         assert!(check_args(&Args::parse_from([
-            "mcpmuxd",
+            "beacongw-server",
             "--public-base-url",
             "https://mcp.example.com"
         ]))

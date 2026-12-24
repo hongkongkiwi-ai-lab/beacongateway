@@ -30,7 +30,7 @@ const KNOWN_CLIENT_PATTERNS: { pattern: string; iconKey: string }[] = [
  * Resolves a client name to a known icon key.
  *
  * Handles exact matches ("Cursor") as well as names that include extra
- * context such as "Claude Code (mcpmux)" — the parenthesised suffix
+ * context such as "Claude Code (beacongw)" — the parenthesised suffix
  * is ignored as long as the prefix matches a known client pattern.
  *
  * Returns the icon key (e.g. "claude", "cursor") or null when the name

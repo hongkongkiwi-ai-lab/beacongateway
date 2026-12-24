@@ -21,7 +21,7 @@
 //! changes. Probing on every launch would cost ~1.6 s on hybrid laptops: libglvnd
 //! offers the display to the NVIDIA driver first, which wakes a suspended dGPU.
 //!
-//! Overrides: `MCPMUX_SAFE_GRAPHICS=1` forces the software fallback, `=0` skips
+//! Overrides: `BEACONGW_SAFE_GRAPHICS=1` forces the software fallback, `=0` skips
 //! all of this. If the user set any of the variables we'd set, we leave them.
 
 use std::ffi::{c_char, c_void, CStr};
@@ -35,7 +35,7 @@ const DMABUF_VAR: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
 /// Set to `1` together for the software fallback; if the user set any of them
 /// they're managing WebKit's GPU use themselves.
 const FALLBACK_VARS: [&str; 2] = [SOFTWARE_VAR, DMABUF_VAR];
-const OVERRIDE_VAR: &str = "MCPMUX_SAFE_GRAPHICS";
+const OVERRIDE_VAR: &str = "BEACONGW_SAFE_GRAPHICS";
 
 /// Variables that change which EGL driver loads; part of the cache key so a
 /// verdict from one configuration is never reused for another.
@@ -740,7 +740,7 @@ mod tests {
 
     #[test]
     fn cache_round_trips_and_ignores_stale_or_corrupt_entries() {
-        let dir = std::env::temp_dir().join(format!("mcpmux-graphics-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("beacongw-graphics-test-{}", std::process::id()));
         let path = dir.join("nested").join("graphics-probe");
         assert_eq!(read_cache(&path, "fp"), None);
 

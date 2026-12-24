@@ -2,9 +2,9 @@
 
 ## Purpose
 
-Deliver a supported Linux headless deployment of McpMux without removing the
-desktop application. The result is a long-running `mcpmuxd` process plus an
-operator CLI, `mcpmux-cli`, which retains the current product model:
+Deliver a supported Linux headless deployment of Beacon Gateway without removing the
+desktop application. The result is a long-running `beacongw-server` process plus an
+operator CLI, `beacongw-cli`, which retains the current product model:
 
 - one Streamable HTTP MCP gateway;
 - Spaces, Feature Sets, server definitions, and workspace bindings;
@@ -48,13 +48,13 @@ The implementation should reuse, not fork, these existing layers:
 
 | Capability | Existing implementation | Headless work |
 | --- | --- | --- |
-| MCP gateway, pooling, filtering, OAuth middleware | `mcpmux-gateway` | Instantiate it from a daemon bootstrapper. |
-| Spaces, Feature Sets, workspace routing | `mcpmux-core` + `mcpmux-storage` | Expose equivalent CLI operations. |
-| SQLite repositories and migrations | `mcpmux-storage` | Make data directory and locking explicit. |
-| Encrypted fields | `mcpmux-storage` | Select the file key provider in headless mode. |
+| MCP gateway, pooling, filtering, OAuth middleware | `beacongw-gateway` | Instantiate it from a daemon bootstrapper. |
+| Spaces, Feature Sets, workspace routing | `beacongw-core` + `beacongw-storage` | Expose equivalent CLI operations. |
+| SQLite repositories and migrations | `beacongw-storage` | Make data directory and locking explicit. |
+| Encrypted fields | `beacongw-storage` | Select the file key provider in headless mode. |
 | File key fallback | `keychain_file.rs` | Harden and document its use; do not create a plaintext-secret mode. |
-| Startup auto-connect and graceful gateway handle | `mcpmux-gateway` | Own its lifecycle in `mcpmuxd`. |
-| Domain events | `mcpmux-core` | Forward to logs and the control-socket event stream. |
+| Startup auto-connect and graceful gateway handle | `beacongw-gateway` | Own its lifecycle in `beacongw-server`. |
+| Domain events | `beacongw-core` | Forward to logs and the control-socket event stream. |
 
 `GatewayServer::new` is already dependency-injected and documented as usable
 from Desktop, CLI, and tests. The principal gap is the Desktop bootstrap and
@@ -65,11 +65,11 @@ the Tauri-only interaction flows around it.
 ```text
                      local operator
                           |
-                    mcpmux-cli
+                    beacongw-cli
                           |
               Unix control socket (0600)
                           |
-                     mcpmuxd daemon
+                     beacongw-server daemon
                   /       |        \
        SQLite + keys   gateway       event/log stream
                        /mcp
@@ -79,12 +79,12 @@ the Tauri-only interaction flows around it.
 
 ### Process and paths
 
-- `mcpmuxd` is the only writer to a live data directory.
-- `mcpmux-cli` connects to `$XDG_RUNTIME_DIR/mcpmux/<data-dir-id>/control.sock`
+- `beacongw-server` is the only writer to a live data directory.
+- `beacongw-cli` connects to `$XDG_RUNTIME_DIR/beacongw/<data-dir-id>/control.sock`
   (one socket per data directory); the socket is owned by the service user and
   mode `0600`.
-- Default persistent data is `$XDG_STATE_HOME/mcpmux` (normally
-  `~/.local/state/mcpmux`), configurable via `--data-dir`.
+- Default persistent data is `$XDG_STATE_HOME/beacongw` (normally
+  `~/.local/state/beacongw`), configurable via `--data-dir`.
 - Logs go to journald by default. `--log-dir` may enable rotating files for
   hosts without persistent journald.
 - The gateway binds to `127.0.0.1:45818` unless explicitly configured
@@ -92,7 +92,7 @@ the Tauri-only interaction flows around it.
 
 ### Bootstrap extraction
 
-Create a Rust library crate, proposed name `mcpmux-runtime`, which owns:
+Create a Rust library crate, proposed name `beacongw-runtime`, which owns:
 
 1. data-directory validation, exclusive lock, and migration;
 2. key-provider selection;
@@ -101,8 +101,8 @@ Create a Rust library crate, proposed name `mcpmux-runtime`, which owns:
 5. gateway startup, shutdown, and event subscription.
 
 Both `apps/desktop/src-tauri` and `apps/daemon` call this crate. Tauri must
-not be imported by `mcpmux-runtime`, `mcpmux-core`, `mcpmux-gateway`, or
-`mcpmux-storage`.
+not be imported by `beacongw-runtime`, `beacongw-core`, `beacongw-gateway`, or
+`beacongw-storage`.
 
 ### Control protocol
 
@@ -117,7 +117,7 @@ Start with a versioned JSON request/response protocol over the Unix socket:
 
 Responses include a stable machine-readable `code`, a human-readable
 `message`, and optional `data`. Add an event subscription method for
-`mcpmux-cli logs --follow` and future `mcpmux-cli approvals watch`.
+`beacongw-cli logs --follow` and future `beacongw-cli approvals watch`.
 
 The socket authenticates the Unix peer UID. It is not an HTTP API and must not
 be exposed by a reverse proxy.
@@ -129,28 +129,28 @@ that change state require explicit arguments; destructive actions require
 `--yes` or an interactive confirmation.
 
 ```text
-mcpmux-cli daemon status
-mcpmux-cli health
-mcpmux-cli doctor
-mcpmux-cli logs [--follow] [--server ID]
+beacongw-cli daemon status
+beacongw-cli health
+beacongw-cli doctor
+beacongw-cli logs [--follow] [--server ID]
 
-mcpmux-cli spaces list|create|delete|set-default
-mcpmux-cli spaces base-dirs list|add|remove
-mcpmux-cli feature-sets list|get|create|update|delete|include|remove
-mcpmux-cli registry list|search
-mcpmux-cli servers list|inspect|features|add|configure|enable|disable|remove|auth
-mcpmux-cli workspaces list|bind|unbind
+beacongw-cli spaces list|create|delete|set-default
+beacongw-cli spaces base-dirs list|add|remove
+beacongw-cli feature-sets list|get|create|update|delete|include|remove
+beacongw-cli registry list|search
+beacongw-cli servers list|inspect|features|add|configure|enable|disable|remove|auth
+beacongw-cli workspaces list|bind|unbind
 
-mcpmux-cli clients list|create|delete
+beacongw-cli clients list|create|delete
 
-mcpmux-cli config export|export-space|import|validate
-mcpmux-cli workspace config
+beacongw-cli config export|export-space|import|validate
+beacongw-cli workspace config
 ```
 
 `servers add` installs from the registry; `servers configure --file` accepts a
 JSON object with `inputs`, `env`, `args`, and `headers`. Every mutating command
-supports `--output json` and `--yes`. The binary is named `mcpmux-cli` because
-the desktop application already owns the `mcpmux` product/binary name.
+supports `--output json` and `--yes`. The binary is named `beacongw-cli` because
+the desktop application already owns the `beacongw` product/binary name.
 
 `workspaces bind` takes an absolute canonical path, a Space, and one or more
 Feature Sets (`--feature-set`, repeatable). It must preserve the existing
@@ -169,11 +169,11 @@ Windows process-lifecycle fixes separate from the headless work because they
 are production bug fixes with no dependency on the daemon architecture.
 
 1. Windows gateway/process shutdown and Windows E2E cleanup.
-2. This RFC plus `mcpmux-runtime`, including the smallest Desktop bootstrap
+2. This RFC plus `beacongw-runtime`, including the smallest Desktop bootstrap
    refactor needed to adopt it.
-3. `mcpmuxd` lifecycle: Linux bootstrap, health check, data-directory lock,
+3. `beacongw-server` lifecycle: Linux bootstrap, health check, data-directory lock,
    and graceful shutdown.
-4. `mcpmux-control` and the basic `mcpmux-cli` commands that communicate over
+4. `beacongw-control` and the basic `beacongw-cli` commands that communicate over
    the local control socket.
 5. Remaining management commands, systemd installation, and operational
    documentation.
@@ -192,8 +192,8 @@ Tasks:
 - Freeze the initial CLI grammar and JSON output envelope.
 - Define compatibility rules: Desktop and daemon cannot concurrently use the
   same `--data-dir`; both may migrate the same historical database format.
-- Decide the package names and service identity (`mcpmuxd`, `mcpmux`,
-  `mcpmux.service`).
+- Decide the package names and service identity (`beacongw-server`, `beacongw`,
+  `beacongw.service`).
 - Add a test matrix for Ubuntu/Debian headless environments.
 
 Acceptance:
@@ -208,7 +208,7 @@ Acceptance:
 
 Tasks:
 
-- Add `mcpmux-runtime` and move only environment-neutral bootstrap code into
+- Add `beacongw-runtime` and move only environment-neutral bootstrap code into
   it.
 - Implement explicit XDG path resolution and `--data-dir` validation.
 - Add an exclusive process lock with an actionable error that identifies the
@@ -240,17 +240,17 @@ Tasks:
 - Verify data, key directory, key files, database, and socket permissions at
   startup. Refuse unsafe ownership or group/world-readable key material.
 - Add journald-friendly structured logging and redaction tests.
-- Add `mcpmux.service` with `Restart=on-failure`, an unprivileged service user,
-  `StateDirectory=mcpmux`, `RuntimeDirectory=mcpmux`, and conservative
+- Add `beacongw.service` with `Restart=on-failure`, an unprivileged service user,
+  `StateDirectory=beacongw`, `RuntimeDirectory=beacongw`, and conservative
   filesystem/network hardening compatible with stdio MCP servers.
-- Add `mcpmux-cli daemon status` and `mcpmux-cli doctor` checks for port, lock,
+- Add `beacongw-cli daemon status` and `beacongw-cli doctor` checks for port, lock,
   database, keys, and configured server executables.
 
 Acceptance:
 
 - Service restarts cleanly and retains the same encrypted credentials.
 - A key file with unsafe permissions makes startup fail, not silently repair.
-- `systemctl stop mcpmux` drains the listener and releases port 45818.
+- `systemctl stop beacongw` drains the listener and releases port 45818.
 - Secret values never appear in logs, errors, or CLI JSON output.
 
 ### Phase 3 — Control socket and read-only CLI
@@ -270,7 +270,7 @@ Tasks:
 
 Acceptance:
 
-- `mcpmux-cli spaces list --output json` is stable enough for scripts.
+- `beacongw-cli spaces list --output json` is stable enough for scripts.
 - A different Unix user cannot read or control the daemon.
 - Killing a CLI process cannot stop or corrupt the daemon.
 - Integration tests cover incompatible protocol versions and malformed input.
@@ -287,7 +287,7 @@ Tasks:
   traits; emit domain events and refresh active gateway state.
 - Implement transactional config export/import with a schema version,
   redacted-by-default exports, validation, dry run, and backup before import.
-- Add `mcpmux-cli workspace config --path PATH --client CLIENT` to print the
+- Add `beacongw-cli workspace config --path PATH --client CLIENT` to print the
   per-workspace MCP client snippet, including the workspace header when
   required.
 
@@ -314,10 +314,10 @@ Tasks:
   requested action, and audit metadata. Store no secret in the pending record.
 - Create an `ApprovalPublisher` abstraction. Desktop implements it using
   Tauri events; daemon implements it through the control socket and CLI.
-- Implement `mcpmux-cli approvals watch`, `approve`, and `deny`; approval requires
+- Implement `beacongw-cli approvals watch`, `approve`, and `deny`; approval requires
   a matching pending ID and records an audit event.
 - Support inbound-client OAuth consent through that approval abstraction.
-- For outbound OAuth, have `mcpmux-cli servers auth ID` print an authorization URL
+- For outbound OAuth, have `beacongw-cli servers auth ID` print an authorization URL
   and state/expiry. Support loopback callback plus documented SSH port
   forwarding. Add device authorization only for providers that actually offer
   it; do not emulate it for standard authorization-code providers.
@@ -338,7 +338,7 @@ Acceptance:
 
 Tasks:
 
-- Package `mcpmuxd`, `mcpmux`, the systemd unit, man pages, completions, and
+- Package `beacongw-server`, `beacongw`, the systemd unit, man pages, completions, and
   an example environment file in Debian packages.
 - Add installation, upgrade, rollback, backup, and disaster-recovery guides.
 - Decide and implement a supported Desktop-to-daemon migration command that
@@ -363,7 +363,7 @@ Add tests beside each layer rather than relying on end-to-end coverage alone.
 
 | Layer | Required coverage |
 | --- | --- |
-| `mcpmux-runtime` | path resolution, locks, migrations, provider selection, shutdown |
+| `beacongw-runtime` | path resolution, locks, migrations, provider selection, shutdown |
 | Control protocol | auth by UID, version mismatch, invalid input, timeout, event stream |
 | CLI | argument validation, JSON schema, exit codes, confirmation behavior |
 | Gateway | existing Space and workspace resolver tests, plus runtime bootstrap |
@@ -388,8 +388,8 @@ Desktop data directory or real credential store.
 ## Implementation order for the first pull requests
 
 1. RFC + workspace/package skeleton only.
-2. `mcpmux-runtime` bootstrap with tests; switch Desktop to it.
-3. `mcpmuxd serve` and graceful lifecycle integration tests.
+2. `beacongw-runtime` bootstrap with tests; switch Desktop to it.
+3. `beacongw-server serve` and graceful lifecycle integration tests.
 4. Key-provider policy and systemd unit.
 5. Read-only control socket + CLI.
 6. Mutating CLI for Spaces, servers, Feature Sets, and workspace bindings.

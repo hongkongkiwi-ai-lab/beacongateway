@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://mcpmux.com/schemas/user-space.json",
+  "$id": "https://beacongateway.dev/schemas/user-space.json",
   "title": "MCP Space Configuration",
   "description": "Configuration file for MCP servers in a space. Uses standard MCP format (command/args/env at top level).",
   "type": "object",

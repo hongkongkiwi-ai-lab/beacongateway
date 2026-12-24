@@ -5,7 +5,7 @@
 //! process_group on Unix) are applied correctly and don't break
 //! child process communication.
 
-use mcpmux_gateway::pool::transport::configure_child_process_platform;
+use beacongw_gateway::pool::transport::configure_child_process_platform;
 use std::process::Stdio;
 use tokio::process::Command;
 
@@ -89,8 +89,8 @@ async fn test_platform_flags_preserve_stdio_communication() {
 /// Verify the transport description format
 #[test]
 fn test_stdio_transport_description() {
-    use mcpmux_gateway::pool::transport::StdioTransport;
-    use mcpmux_gateway::pool::Transport;
+    use beacongw_gateway::pool::transport::StdioTransport;
+    use beacongw_gateway::pool::Transport;
     use std::collections::HashMap;
     use std::time::Duration;
     use uuid::Uuid;
@@ -109,15 +109,15 @@ fn test_stdio_transport_description() {
     assert_eq!(transport.description(), "stdio:node");
     assert_eq!(
         transport.transport_type(),
-        mcpmux_core::TransportType::Stdio
+        beacongw_core::TransportType::Stdio
     );
 }
 
 /// Verify that connect returns Failed for a non-existent command
 #[tokio::test]
 async fn test_stdio_transport_connect_command_not_found() {
-    use mcpmux_gateway::pool::transport::StdioTransport;
-    use mcpmux_gateway::pool::{Transport, TransportConnectResult};
+    use beacongw_gateway::pool::transport::StdioTransport;
+    use beacongw_gateway::pool::{Transport, TransportConnectResult};
     use std::collections::HashMap;
     use std::time::Duration;
     use uuid::Uuid;
@@ -173,8 +173,8 @@ async fn test_platform_flags_idempotent() {
 /// Verify that a docker command not found error includes a Docker-specific hint
 #[tokio::test]
 async fn test_docker_command_not_found_includes_hint() {
-    use mcpmux_gateway::pool::transport::StdioTransport;
-    use mcpmux_gateway::pool::{Transport, TransportConnectResult};
+    use beacongw_gateway::pool::transport::StdioTransport;
+    use beacongw_gateway::pool::{Transport, TransportConnectResult};
     use std::collections::HashMap;
     use std::time::Duration;
     use uuid::Uuid;
@@ -287,7 +287,7 @@ async fn test_stderr_capture_via_os_pipe() {
 /// to the correct location with the correct LogSource.
 #[tokio::test]
 async fn test_stderr_capture_logs_to_server_log_manager() {
-    use mcpmux_core::{LogConfig, LogSource, ServerLogManager};
+    use beacongw_core::{LogConfig, LogSource, ServerLogManager};
     use std::sync::Arc;
 
     let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
@@ -313,8 +313,8 @@ async fn test_stderr_capture_logs_to_server_log_manager() {
             match line_result {
                 Ok(line) if line.is_empty() => continue,
                 Ok(line) => {
-                    let log = mcpmux_core::ServerLog::new(
-                        mcpmux_core::LogLevel::Info,
+                    let log = beacongw_core::ServerLog::new(
+                        beacongw_core::LogLevel::Info,
                         LogSource::Stderr,
                         &line,
                     );
@@ -398,14 +398,14 @@ async fn test_platform_flags_preserve_env_vars() {
     #[cfg(windows)]
     let mut cmd = Command::new("cmd.exe");
     #[cfg(windows)]
-    cmd.args(["/C", "echo", "%MCPMUX_TEST_VAR%"]);
+    cmd.args(["/C", "echo", "%BEACONGW_TEST_VAR%"]);
 
     #[cfg(unix)]
     let mut cmd = Command::new("sh");
     #[cfg(unix)]
-    cmd.args(["-c", "echo $MCPMUX_TEST_VAR"]);
+    cmd.args(["-c", "echo $BEACONGW_TEST_VAR"]);
 
-    cmd.env("MCPMUX_TEST_VAR", "test_value_42")
+    cmd.env("BEACONGW_TEST_VAR", "test_value_42")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -433,7 +433,7 @@ async fn test_platform_flags_preserve_env_vars() {
 #[cfg(unix)]
 #[test]
 fn test_shell_path_can_find_system_commands() {
-    use mcpmux_gateway::pool::transport::shell_env;
+    use beacongw_gateway::pool::transport::shell_env;
 
     let shell_path = shell_env::get_shell_path();
     assert!(
@@ -462,7 +462,7 @@ fn test_shell_path_can_find_system_commands() {
 #[cfg(unix)]
 #[test]
 fn test_shell_path_richer_than_minimal() {
-    use mcpmux_gateway::pool::transport::shell_env;
+    use beacongw_gateway::pool::transport::shell_env;
 
     let shell_path = shell_env::get_shell_path();
     assert!(shell_path.is_some());
@@ -487,7 +487,7 @@ fn test_shell_path_richer_than_minimal() {
 #[cfg(unix)]
 #[tokio::test]
 async fn test_child_process_receives_shell_path() {
-    use mcpmux_gateway::pool::transport::shell_env;
+    use beacongw_gateway::pool::transport::shell_env;
     use std::collections::HashMap;
 
     let shell_path = shell_env::get_shell_path();
@@ -532,7 +532,7 @@ async fn test_child_process_receives_shell_path() {
 #[cfg(unix)]
 #[tokio::test]
 async fn test_user_path_override_not_clobbered() {
-    use mcpmux_gateway::pool::transport::shell_env;
+    use beacongw_gateway::pool::transport::shell_env;
     use std::collections::HashMap;
 
     let shell_path = shell_env::get_shell_path();
@@ -577,8 +577,8 @@ async fn test_user_path_override_not_clobbered() {
 #[cfg(unix)]
 #[tokio::test]
 async fn test_stdio_transport_resolves_command_via_shell_path() {
-    use mcpmux_gateway::pool::transport::StdioTransport;
-    use mcpmux_gateway::pool::{Transport, TransportConnectResult};
+    use beacongw_gateway::pool::transport::StdioTransport;
+    use beacongw_gateway::pool::{Transport, TransportConnectResult};
     use std::collections::HashMap;
     use std::time::Duration;
     use uuid::Uuid;
@@ -617,8 +617,8 @@ async fn test_stdio_transport_resolves_command_via_shell_path() {
 /// process group.
 #[cfg(unix)]
 mod process_group_cleanup {
-    use mcpmux_gateway::pool::transport::StdioTransport;
-    use mcpmux_gateway::pool::{Transport, TransportConnectResult};
+    use beacongw_gateway::pool::transport::StdioTransport;
+    use beacongw_gateway::pool::{Transport, TransportConnectResult};
     use std::collections::HashMap;
     use std::path::Path;
     use std::time::Duration;
@@ -676,7 +676,7 @@ for line in sys.stdin:
             .find(|p| p.is_file())
     }
 
-    async fn start(dir: &Path) -> Option<(mcpmux_gateway::pool::McpClient, i32)> {
+    async fn start(dir: &Path) -> Option<(beacongw_gateway::pool::McpClient, i32)> {
         let python = python3()?;
         let script = dir.join("server.py");
         let pid_file = dir.join("child.pid");
@@ -729,7 +729,7 @@ for line in sys.stdin:
             eprintln!("python3 not found; skipping");
             return;
         };
-        mcpmux_gateway::pool::transport::kill_all_stdio_groups();
+        beacongw_gateway::pool::transport::kill_all_stdio_groups();
         assert!(
             gone(grandchild).await,
             "the server's child outlived kill_all"
@@ -741,7 +741,7 @@ for line in sys.stdin:
     /// note) instead of buffered whole; the lines after it still arrive.
     #[tokio::test(flavor = "multi_thread")]
     async fn overlong_stderr_lines_are_dropped() {
-        use mcpmux_core::{LogConfig, ServerLogManager};
+        use beacongw_core::{LogConfig, ServerLogManager};
         use std::sync::Arc;
 
         let Some(python) = python3() else {
@@ -826,9 +826,9 @@ for line in sys.stdin:
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn server_secrets_are_scrubbed_from_its_stderr_log() {
-    use mcpmux_core::{LogConfig, ServerLogManager};
-    use mcpmux_gateway::pool::transport::StdioTransport;
-    use mcpmux_gateway::pool::{Transport, TransportConnectResult};
+    use beacongw_core::{LogConfig, ServerLogManager};
+    use beacongw_gateway::pool::transport::StdioTransport;
+    use beacongw_gateway::pool::{Transport, TransportConnectResult};
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::Duration;
@@ -915,9 +915,9 @@ for line in sys.stdin:
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn server_log_messages_are_scrubbed_and_capped() {
-    use mcpmux_core::{LogConfig, ServerLogManager};
-    use mcpmux_gateway::pool::transport::StdioTransport;
-    use mcpmux_gateway::pool::{Transport, TransportConnectResult};
+    use beacongw_core::{LogConfig, ServerLogManager};
+    use beacongw_gateway::pool::transport::StdioTransport;
+    use beacongw_gateway::pool::{Transport, TransportConnectResult};
     use std::collections::HashMap;
     use std::sync::Arc;
     use std::time::Duration;

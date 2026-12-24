@@ -1,7 +1,7 @@
 /**
  * Navigation model — the single source of truth for the sidebar.
  *
- * The app's IA follows the superapp plan (mcpmux.space/superapp/03-experience-design.md):
+ * The app's IA follows the superapp plan (beacongw.space/superapp/03-experience-design.md):
  * a "use" zone on top (today just Home; Chat and Agents land here later), a
  * "Library" zone for capabilities (Tools, Context, Discover; Models lands here
  * later), and a "Control" zone for routing & access (Apps, Workspaces,
@@ -71,7 +71,7 @@ export const NAV_ZONES: NavZone[] = [
         label: 'Built-in',
         icon: Sparkles,
         testId: 'nav-builtin-servers',
-        hint: 'Capabilities McpMux itself provides — self-management now; memory & skills next',
+        hint: 'Capabilities Beacon Gateway itself provides — self-management now; memory & skills next',
       },
       {
         key: 'registry',

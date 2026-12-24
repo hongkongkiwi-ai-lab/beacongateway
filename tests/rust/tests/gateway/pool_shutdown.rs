@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use mcpmux_gateway::pool::{ConnectionContext, ConnectionResult, ResolvedTransport};
+use beacongw_gateway::pool::{ConnectionContext, ConnectionResult, ResolvedTransport};
 use tests::services::test_pool_service;
 use uuid::Uuid;
 
@@ -16,7 +16,7 @@ fn stdio_ctx(space_id: Uuid, server_id: &str) -> ConnectionContext {
         server_id,
         ResolvedTransport::Stdio {
             // Must never run: a refused connect does not spawn anything.
-            command: "mcpmux-test-command-that-does-not-exist".to_string(),
+            command: "beacongw-test-command-that-does-not-exist".to_string(),
             args: vec![],
             env: HashMap::new(),
             redact: vec![],

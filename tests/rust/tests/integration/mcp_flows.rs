@@ -13,11 +13,11 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use mcpmux_core::{
+use beacongw_core::{
     FeatureSet, FeatureSetMember, FeatureSetRepository, FeatureType, MemberMode, MemberType,
     ServerFeature, ServerFeatureRepository,
 };
-use mcpmux_gateway::{FeatureService, PrefixCacheService};
+use beacongw_gateway::{FeatureService, PrefixCacheService};
 use tests::mocks::{MockFeatureSetRepository, MockServerFeatureRepository};
 
 // Helper functions

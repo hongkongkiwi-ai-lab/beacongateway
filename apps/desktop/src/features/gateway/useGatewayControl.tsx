@@ -1,4 +1,4 @@
-import { useConfirm } from '@mcpmux/ui';
+import { useConfirm } from '@beacongw/ui';
 import {
   probeGatewayStart,
   startGateway,

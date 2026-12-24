@@ -5,7 +5,7 @@
  * easily, add a folder as a clearly-optional action, and close via "Done"
  * without being forced to add anything.
  *
- * `@mcpmux/ui` is aliased to the real source in vitest.config, so the real
+ * `@beacongw/ui` is aliased to the real source in vitest.config, so the real
  * Button / toast render.
  */
 

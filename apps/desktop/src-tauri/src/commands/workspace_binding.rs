@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use mcpmux_core::{
+use beacongw_core::{
     validate_workspace_root as validate_root, BindingType, DomainEvent, FeatureSet, FeatureSetType,
     MemberMode, MemberType, ServerFeature, WorkspaceBinding, WorkspaceRootValidation,
 };
@@ -442,7 +442,7 @@ pub struct EffectiveFeatureDto {
     pub description: Option<String>,
     pub server_id: String,
     pub server_alias: Option<String>,
-    /// snake_case mirror of `mcpmux_gateway::pool::ConnectionStatus`, plus
+    /// snake_case mirror of `beacongw_gateway::pool::ConnectionStatus`, plus
     /// `unknown` when the gateway isn't running (so the UI can grey-out
     /// without lying about the cause).
     pub server_status: String,
@@ -537,8 +537,8 @@ fn collect_member_ids(
     }
 }
 
-fn server_status_str(status: mcpmux_gateway::ConnectionStatus) -> &'static str {
-    use mcpmux_gateway::ConnectionStatus as S;
+fn server_status_str(status: beacongw_gateway::ConnectionStatus) -> &'static str {
+    use beacongw_gateway::ConnectionStatus as S;
     match status {
         S::Disconnected => "disconnected",
         S::Connecting => "connecting",
@@ -552,7 +552,7 @@ fn server_status_str(status: mcpmux_gateway::ConnectionStatus) -> &'static str {
 
 fn enrich_feature(
     f: &ServerFeature,
-    server_statuses: &HashMap<String, mcpmux_gateway::ConnectionStatus>,
+    server_statuses: &HashMap<String, beacongw_gateway::ConnectionStatus>,
     gateway_running: bool,
 ) -> EffectiveFeatureDto {
     let status = server_statuses.get(&f.server_id).copied();
@@ -564,7 +564,7 @@ fn enrich_feature(
         None if !gateway_running => "unknown".to_string(),
         None => "disconnected".to_string(),
     };
-    let available = matches!(status, Some(mcpmux_gateway::ConnectionStatus::Connected))
+    let available = matches!(status, Some(beacongw_gateway::ConnectionStatus::Connected))
         || (!gateway_running && f.is_available);
 
     EffectiveFeatureDto {
@@ -732,9 +732,9 @@ pub async fn get_workspace_effective_features(
                 resources: 0,
             });
         match f.feature_type {
-            mcpmux_core::FeatureType::Tool => entry.tools += 1,
-            mcpmux_core::FeatureType::Prompt => entry.prompts += 1,
-            mcpmux_core::FeatureType::Resource => entry.resources += 1,
+            beacongw_core::FeatureType::Tool => entry.tools += 1,
+            beacongw_core::FeatureType::Prompt => entry.prompts += 1,
+            beacongw_core::FeatureType::Resource => entry.resources += 1,
         }
     }
 
@@ -748,7 +748,7 @@ pub async fn get_workspace_effective_features(
 
     // 8. Server statuses — only available when the gateway is running.
     let (server_statuses, gateway_running): (
-        HashMap<String, mcpmux_gateway::ConnectionStatus>,
+        HashMap<String, beacongw_gateway::ConnectionStatus>,
         bool,
     ) = {
         let sm = sm_state.read().await;
@@ -773,9 +773,9 @@ pub async fn get_workspace_effective_features(
     for f in &filtered {
         let dto = enrich_feature(f, &server_statuses, gateway_running);
         match f.feature_type {
-            mcpmux_core::FeatureType::Tool => tools.push(dto),
-            mcpmux_core::FeatureType::Prompt => prompts.push(dto),
-            mcpmux_core::FeatureType::Resource => resources.push(dto),
+            beacongw_core::FeatureType::Tool => tools.push(dto),
+            beacongw_core::FeatureType::Prompt => prompts.push(dto),
+            beacongw_core::FeatureType::Resource => resources.push(dto),
         }
     }
     // Stable order: alphabetical by qualified-ish name so the UI doesn't

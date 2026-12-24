@@ -1,8 +1,8 @@
 //! Server management commands
 
 use crate::AppState;
-use mcpmux_core::application::ServerAppService;
-use mcpmux_core::domain::InstalledServer;
+use beacongw_core::application::ServerAppService;
+use beacongw_core::domain::InstalledServer;
 use std::collections::HashMap;
 use std::sync::Arc;
 use tauri::State;
@@ -35,8 +35,8 @@ pub async fn install_server(
         .await
         .ok_or("Server definition not found")?;
     // Install exactly what the user reviewed.
-    if !mcpmux_core::transport_matches_shown(&definition, expected_transport.as_ref()) {
-        return Err(mcpmux_core::DEFINITION_CHANGED.to_string());
+    if !beacongw_core::transport_matches_shown(&definition, expected_transport.as_ref()) {
+        return Err(beacongw_core::DEFINITION_CHANGED.to_string());
     }
 
     // Pass the full definition for caching (offline support)

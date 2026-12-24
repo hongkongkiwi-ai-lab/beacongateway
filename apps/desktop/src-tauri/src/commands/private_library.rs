@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use mcpmux_core::application::ServerAppService;
-use mcpmux_core::{InstalledServer, PrivateLibraryService, ServerDefinition, ServerSource};
-use mcpmux_gateway::pool::transport::resolution::resolve_transport_config;
-use mcpmux_gateway::{ConnectionContext, ConnectionResult, ServerKey};
+use beacongw_core::application::ServerAppService;
+use beacongw_core::{InstalledServer, PrivateLibraryService, ServerDefinition, ServerSource};
+use beacongw_gateway::pool::transport::resolution::resolve_transport_config;
+use beacongw_gateway::{ConnectionContext, ConnectionResult, ServerKey};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::RwLock;
@@ -342,7 +342,7 @@ pub async fn import_space_custom_server(
     // Move literal env / header values into `${input:...}` placeholders before
     // saving to `private-library.json` so Space secrets never leak across Spaces
     // or sit unencrypted in the shared library file.
-    let extracted_inputs = mcpmux_core::move_definition_literals_to_inputs(&mut definition);
+    let extracted_inputs = beacongw_core::move_definition_literals_to_inputs(&mut definition);
 
     let saved = state
         .server_discovery

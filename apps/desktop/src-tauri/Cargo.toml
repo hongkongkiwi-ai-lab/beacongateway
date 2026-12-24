@@ -1,20 +1,20 @@
 [package]
-name = "mcpmux"
+name = "beacongw"
 version = "0.7.0"
 edition.workspace = true
 publish = false
-description = "McpMux - Centralized MCP Server Management"
-authors = ["McpMux Team"]
+description = "Beacon Gateway - Centralized MCP Server Management"
+authors = ["Beacon Gateway Team"]
 
 [lib]
-name = "mcpmux_lib"
+name = "beacongw_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [features]
 # Test-only hooks for the desktop E2E suite: HTTP consent approval, the
-# approve_oauth_client command and MCPMUX_E2E_DATA_DIR. Release bundles never
+# approve_oauth_client command and BEACONGW_E2E_DATA_DIR. Release bundles never
 # enable it; e2e-desktop.yml builds with `--features e2e`.
-e2e = ["mcpmux-gateway/e2e"]
+e2e = ["beacongw-gateway/e2e"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -54,10 +54,10 @@ notify = { version = "7", default-features = false, features = [
 notify-debouncer-mini = "0.5"
 
 # Internal crates (path-only, no version needed)
-mcpmux-core.workspace = true
-mcpmux-gateway.workspace = true
-mcpmux-runtime.workspace = true
-mcpmux-storage.workspace = true
+beacongw-core.workspace = true
+beacongw-gateway.workspace = true
+beacongw-runtime.workspace = true
+beacongw-storage.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

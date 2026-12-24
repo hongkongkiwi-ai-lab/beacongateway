@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArrowRight, Bell, Check, Copy, Loader2, Lock, Power, Sliders } from 'lucide-react';
-import { Card, Button } from '@mcpmux/ui';
+import { Card, Button } from '@beacongw/ui';
 import { useViewSpace, useNavigateTo, useSetPendingSettingsSection } from '@/stores';
 import { useGatewayControl } from '@/features/gateway/useGatewayControl';
 import { useGatewayEvents } from '@/hooks/useDomainEvents';
@@ -20,7 +20,7 @@ function extractPort(url: string | null): string {
 }
 
 /**
- * Canonical "how do I connect to McpMux" surface. Owns the gateway URL + port
+ * Canonical "how do I connect to Beacon Gateway" surface. Owns the gateway URL + port
  * display, Start/Stop, the IDE connect grid, and the pending-approval nudge.
  * Everything else in the app (sidebar footer, status bar) should reduce to a
  * compact status pill rather than repeating the URL.
@@ -147,7 +147,7 @@ export function ConnectionCard() {
                   ? isPublicEndpoint
                     ? 'Advertising the public tunnel endpoint for remote MCP clients.'
                     : 'Accepting IDE connections on this device.'
-                  : 'Start the gateway to let IDEs connect through McpMux.'}
+                  : 'Start the gateway to let IDEs connect through Beacon Gateway.'}
               </p>
             </div>
           </div>

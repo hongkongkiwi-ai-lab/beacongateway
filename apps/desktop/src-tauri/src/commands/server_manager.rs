@@ -7,8 +7,8 @@
 //! - Connect/Reconnect button based on connection history
 
 use crate::AppState;
-use mcpmux_gateway::pool::transport::resolution::resolve_transport_config; // Import from gateway
-use mcpmux_gateway::{
+use beacongw_gateway::pool::transport::resolution::resolve_transport_config; // Import from gateway
+use beacongw_gateway::{
     ConnectionContext, ConnectionResult, ConnectionStatus, ServerKey, ServerManager,
 };
 use serde::Serialize;
@@ -33,7 +33,7 @@ pub struct ServerStatusResponse {
 #[derive(Default)]
 pub struct ServerManagerState {
     pub manager: Option<Arc<ServerManager>>,
-    pub pool_service: Option<Arc<mcpmux_gateway::PoolService>>,
+    pub pool_service: Option<Arc<beacongw_gateway::PoolService>>,
 }
 
 // Event bridge moved to unified gateway event system in commands/gateway.rs
@@ -302,9 +302,9 @@ pub async fn start_auth_v2(
             manager.update_browser_opened(&key).await;
             if !manager.open_browser(&auth_url) {
                 manager
-                    .set_error(&key, mcpmux_gateway::pool::REFUSED_AUTH_URL.to_string())
+                    .set_error(&key, beacongw_gateway::pool::REFUSED_AUTH_URL.to_string())
                     .await;
-                return Err(mcpmux_gateway::pool::REFUSED_AUTH_URL.to_string());
+                return Err(beacongw_gateway::pool::REFUSED_AUTH_URL.to_string());
             }
             info!("[ServerManager] Reopened browser for existing OAuth flow");
         }
@@ -348,9 +348,9 @@ pub async fn start_auth_v2(
             manager.set_authenticating(&key, auth_url.clone()).await;
             if !manager.open_browser(&auth_url) {
                 manager
-                    .set_error(&key, mcpmux_gateway::pool::REFUSED_AUTH_URL.to_string())
+                    .set_error(&key, beacongw_gateway::pool::REFUSED_AUTH_URL.to_string())
                     .await;
-                return Err(mcpmux_gateway::pool::REFUSED_AUTH_URL.to_string());
+                return Err(beacongw_gateway::pool::REFUSED_AUTH_URL.to_string());
             }
             Ok(())
         }
@@ -559,7 +559,7 @@ pub async fn disconnect_server_v2(
     gateway_state: State<'_, Arc<RwLock<crate::commands::gateway::GatewayAppState>>>,
     app_state: State<'_, AppState>,
 ) -> Result<(), String> {
-    use mcpmux_core::AuthConfig;
+    use beacongw_core::AuthConfig;
 
     let space_uuid = Uuid::parse_str(&space_id).map_err(|e| format!("Invalid space_id: {}", e))?;
 

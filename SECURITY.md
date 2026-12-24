@@ -10,7 +10,7 @@
 
 If you discover a security issue, please report it responsibly.
 
-**Email**: hello@mcpmux.com
+**Email**: hello@beacongateway.dev
 
 Please include:
 - Description of the issue
@@ -24,8 +24,8 @@ assessment within 7 days.
 ## Scope
 
 The following are in scope:
-- McpMux desktop application
-- McpMux gateway (localhost:45818)
+- Beacon Gateway desktop application
+- Beacon Gateway gateway (localhost:45818)
 - Credential storage and encryption
 - OAuth token handling
 - Access key authentication

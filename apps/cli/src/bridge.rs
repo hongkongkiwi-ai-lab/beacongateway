@@ -1,4 +1,4 @@
-//! A single stdio session backed by an individually scoped local McpMux route.
+//! A single stdio session backed by an individually scoped local Beacon Gateway route.
 use anyhow::{ensure, Context, Result};
 use rmcp::transport::{
     streamable_http_client::StreamableHttpClientTransportConfig, StreamableHttpClientTransport,
@@ -13,7 +13,7 @@ use std::{
 fn qualify(msg: &mut Value, prefix: &str) {
     if matches!(msg["method"].as_str(), Some("tools/call" | "prompts/get")) {
         if let Some(Value::String(name)) = msg.pointer_mut("/params/name") {
-            if name != "mcpmux_sign_in" {
+            if name != "beacongw_sign_in" {
                 name.insert_str(0, prefix);
             }
         }
@@ -81,13 +81,13 @@ pub async fn run(server: &str, key_file: &Path, port: u16) -> Result<()> {
                 let Some(line)=line else{break};
                 let mut msg:Value=serde_json::from_str(&line?)?;
                 qualify(&mut msg,&prefix);
-                transport.send(serde_json::from_value(msg)?).await.context("sending to local McpMux")?;
+                transport.send(serde_json::from_value(msg)?).await.context("sending to local Beacon Gateway")?;
             }
             response=transport.receive()=>{
-                let Some(response)=response else{anyhow::bail!("McpMux closed the session. Check the local daemon and client access.")};
+                let Some(response)=response else{anyhow::bail!("Beacon Gateway closed the session. Check the local daemon and client access.")};
                 let mut msg=serde_json::to_value(response)?;
                 if msg.pointer("/result/protocolVersion").is_some() {
-                    if let Some(id) = msg.pointer("/result/_meta/mcpmux.dev~1serverId").and_then(Value::as_str) {
+                    if let Some(id) = msg.pointer("/result/_meta/beacongw.dev~1serverId").and_then(Value::as_str) {
                         prefix = format!("{id}_");
                     }
                 }
@@ -113,10 +113,10 @@ mod tests {
         qualify(&mut call, "demo_");
         assert_eq!(call["params"]["name"], "demo_list");
         assert_eq!(call["params"]["arguments"]["name"], "list");
-        let mut result = json!({"result":{"tools":[{"name":"demo_demo_list","annotations":{"readOnlyHint":true}},{"name":"mcpmux_sign_in"}]}});
+        let mut result = json!({"result":{"tools":[{"name":"demo_demo_list","annotations":{"readOnlyHint":true}},{"name":"beacongw_sign_in"}]}});
         unqualify(&mut result, "demo_");
         assert_eq!(result["result"]["tools"][0]["name"], "demo_list");
-        assert_eq!(result["result"]["tools"][1]["name"], "mcpmux_sign_in");
+        assert_eq!(result["result"]["tools"][1]["name"], "beacongw_sign_in");
         assert_eq!(
             result["result"]["tools"][0]["annotations"]["readOnlyHint"],
             true

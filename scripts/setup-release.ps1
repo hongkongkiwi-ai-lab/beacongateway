@@ -1,4 +1,4 @@
-# McpMux Release Setup Script
+# Beacon Gateway Release Setup Script
 #
 # This script helps set up the release signing infrastructure.
 # Run once to generate signing keys for Tauri auto-updater.
@@ -15,15 +15,15 @@ param(
     [switch]$ShowSecrets
 )
 
-$keyPath = "$env:USERPROFILE\.tauri\mcpmux.key"
-$pubkeyPath = "$env:USERPROFILE\.tauri\mcpmux.key.pub"
-$repo = "hongkongkiwi-ai-lab/mcpmux"
-$tapRepo = "mcpmux/homebrew-mcpmux"
+$keyPath = "$env:USERPROFILE\.tauri\beacongw.key"
+$pubkeyPath = "$env:USERPROFILE\.tauri\beacongw.key.pub"
+$repo = "hongkongkiwi-ai-lab/beacongateway"
+$tapRepo = "beacongw/homebrew-beacongw"
 
 # ── Show all secrets status ──────────────────────────────────
 if ($ShowSecrets) {
     Write-Host ""
-    Write-Host "McpMux GitHub Secrets Status" -ForegroundColor Cyan
+    Write-Host "Beacon Gateway GitHub Secrets Status" -ForegroundColor Cyan
     Write-Host "============================" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "Environment: https://github.com/$repo/settings/environments (release)" -ForegroundColor Gray
@@ -98,7 +98,7 @@ if ($SetupHomebrew) {
     Write-Host "please create one manually:" -ForegroundColor Yellow
     Write-Host ""
     Write-Host "  1. Go to: https://github.com/settings/personal-access-tokens/new" -ForegroundColor White
-    Write-Host "  2. Token name:  mcpmux-homebrew-tap" -ForegroundColor White
+    Write-Host "  2. Token name:  beacongw-homebrew-tap" -ForegroundColor White
     Write-Host "  3. Expiration:  90 days (or custom)" -ForegroundColor White
     Write-Host "  4. Repository:  $tapRepo (only)" -ForegroundColor White
     Write-Host "  5. Permissions: Contents — Read and write" -ForegroundColor White
@@ -141,7 +141,7 @@ if ($ShowPubkey) {
 }
 
 Write-Host ""
-Write-Host "McpMux Release Setup" -ForegroundColor Cyan
+Write-Host "Beacon Gateway Release Setup" -ForegroundColor Cyan
 Write-Host "====================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -168,7 +168,7 @@ Write-Host ""
 # Generate the key
 Push-Location (Join-Path $PSScriptRoot "..")
 try {
-    pnpm --filter @mcpmux/desktop tauri signer generate -w $keyPath
+    pnpm --filter @beacongw/desktop tauri signer generate -w $keyPath
     
     if ($LASTEXITCODE -eq 0) {
         Write-Host ""

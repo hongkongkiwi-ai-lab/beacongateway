@@ -413,7 +413,7 @@ async function route(request, env) {
         {},
         {
           'WWW-Authenticate':
-            'Bearer realm="mcpmux", resource_metadata="' +
+            'Bearer realm="beacongw", resource_metadata="' +
             url.origin +
             '/.well-known/oauth-protected-resource/mcp", scope="mcp"',
         }

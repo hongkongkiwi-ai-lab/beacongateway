@@ -1,5 +1,5 @@
 use crate::AppState;
-use mcpmux_core::{HomeConfig, InstalledServer, ServerDefinition, ServerSource, UiConfig};
+use beacongw_core::{HomeConfig, InstalledServer, ServerDefinition, ServerSource, UiConfig};
 use tauri::State;
 
 /// Discover all available servers (from API + User Spaces)

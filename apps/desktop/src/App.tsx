@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { Sun, Moon, Download, X, AlertTriangle, Layers } from 'lucide-react';
-import { AppShell, Sidebar, SidebarItem, SidebarSection } from '@mcpmux/ui';
+import { AppShell, Sidebar, SidebarItem, SidebarSection } from '@beacongw/ui';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { OAuthConsentModal } from '@/components/OAuthConsentModal';
 import { ServerInstallModal } from '@/components/ServerInstallModal';
@@ -38,8 +38,8 @@ import { MetaToolApprovalDialog } from '@/features/metaTools';
 import { useGatewayEvents } from '@/hooks/useDomainEvents';
 import { useStarterToolSummary } from '@/hooks/useStarterToolSummary';
 
-/** McpMux title-bar icon — miniature cat icon */
-function McpMuxGlyph({ className }: { className?: string }) {
+/** Beacon Gateway title-bar icon — miniature cat icon */
+function BeaconGwGlyph({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
       <defs>
@@ -333,7 +333,7 @@ function AppContent() {
 
   const titleBar = (
     <div className="flex h-full items-center gap-1.5 pl-3" data-tauri-drag-region>
-      <McpMuxGlyph className="h-4 w-4 shrink-0" />
+      <BeaconGwGlyph className="h-4 w-4 shrink-0" />
       <span className="select-none text-sm font-bold tracking-tight" data-tauri-drag-region>
         <span style={{ color: 'var(--brand-light)' }}>Mcp</span>
         <span style={{ color: 'var(--brand-dark)' }}>Mux</span>
@@ -375,7 +375,7 @@ function AppContent() {
             <div className="flex items-center gap-2">
               <Download className="h-4 w-4 flex-shrink-0 text-blue-500" />
               <span>
-                McpMux <strong>v{availableUpdate.version}</strong> is available.
+                Beacon Gateway <strong>v{availableUpdate.version}</strong> is available.
               </span>
               <button
                 onClick={() => {
@@ -427,7 +427,7 @@ function App() {
       <WorkspaceBindingSheet />
       {/* Server install modal - shown when install deep link is received */}
       <ServerInstallModal />
-      {/* Meta-tool approval dialog — gates every mcpmux_* write tool */}
+      {/* Meta-tool approval dialog — gates every beacongw_* write tool */}
       <MetaToolApprovalDialog />
     </ThemeProvider>
   );

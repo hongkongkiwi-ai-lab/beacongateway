@@ -45,7 +45,7 @@ describe('Settings - Desktop Features', () => {
             const heading = await $('h3*=Startup & System Tray');
             await expect(heading).toBeDisplayed();
 
-            const description = await $('p*=Control how McpMux starts');
+            const description = await $('p*=Control how Beacon Gateway starts');
             await expect(description).toBeDisplayed();
         });
 
@@ -61,7 +61,7 @@ describe('Settings - Desktop Features', () => {
         });
 
         it('should display descriptive text for each setting', async () => {
-            const autoLaunchDesc = await $('p*=Start McpMux automatically');
+            const autoLaunchDesc = await $('p*=Start Beacon Gateway automatically');
             await expect(autoLaunchDesc).toBeDisplayed();
 
             const startMinimizedDesc = await $('p*=Launch in background');

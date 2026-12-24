@@ -447,6 +447,259 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "beacongw"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "beacongw-core",
+ "beacongw-gateway",
+ "beacongw-runtime",
+ "beacongw-storage",
+ "chrono",
+ "dirs 5.0.1",
+ "dotenvy",
+ "image",
+ "keyring",
+ "libc",
+ "notify",
+ "notify-debouncer-mini",
+ "open",
+ "reqwest 0.13.2",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-deep-link",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tauri-plugin-process",
+ "tauri-plugin-single-instance",
+ "tauri-plugin-updater",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "url",
+ "urlencoding",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "beacongw-cli"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "beacongw-control",
+ "beacongw-gateway",
+ "beacongw-runtime",
+ "chrono",
+ "clap",
+ "dirs 5.0.1",
+ "hex",
+ "libc",
+ "reqwest 0.13.2",
+ "ring",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "beacongw-control"
+version = "0.7.0"
+dependencies = [
+ "beacongw-core",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+]
+
+[[package]]
+name = "beacongw-core"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "base64 0.22.1",
+ "chrono",
+ "dirs 5.0.1",
+ "filetime",
+ "flate2",
+ "glob",
+ "lazy_static",
+ "regex",
+ "reqwest 0.13.2",
+ "ring",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "toml_edit 0.23.10+spec-1.0.0",
+ "tracing",
+ "url",
+ "urlencoding",
+ "uuid",
+]
+
+[[package]]
+name = "beacongw-gateway"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-stream",
+ "async-trait",
+ "axum",
+ "base64 0.22.1",
+ "beacongw-core",
+ "beacongw-storage",
+ "chrono",
+ "dashmap",
+ "dirs 5.0.1",
+ "futures",
+ "hmac",
+ "http",
+ "http-body-util",
+ "libc",
+ "oauth2",
+ "open",
+ "parking_lot",
+ "process-wrap",
+ "rand 0.8.8",
+ "reqwest 0.13.2",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "subtle",
+ "thiserror 1.0.69",
+ "tokio",
+ "tokio-util",
+ "tower",
+ "tower-http",
+ "tracing",
+ "url",
+ "urlencoding",
+ "uuid",
+ "which",
+ "windows",
+ "zeroize",
+]
+
+[[package]]
+name = "beacongw-mcp"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "beacongw-core",
+ "hex",
+ "process-wrap",
+ "reqwest 0.13.2",
+ "ring",
+ "rmcp",
+ "serde",
+ "serde_json",
+ "shell-words",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "windows",
+]
+
+[[package]]
+name = "beacongw-runtime"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "beacongw-core",
+ "beacongw-gateway",
+ "beacongw-storage",
+ "chrono",
+ "dirs 5.0.1",
+ "fs2",
+ "futures",
+ "libc",
+ "reqwest 0.13.2",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "beacongw-server"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "beacongw-control",
+ "beacongw-core",
+ "beacongw-gateway",
+ "beacongw-runtime",
+ "beacongw-storage",
+ "chrono",
+ "clap",
+ "futures",
+ "libc",
+ "reqwest 0.13.2",
+ "serde",
+ "serde_json",
+ "subtle",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "toml 0.9.11+spec-1.1.0",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "which",
+ "zeroize",
+]
+
+[[package]]
+name = "beacongw-storage"
+version = "0.7.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "beacongw-core",
+ "chrono",
+ "dirs 5.0.1",
+ "hex",
+ "keyring",
+ "ring",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
+ "windows-dpapi",
+ "zeroize",
+]
+
+[[package]]
 name = "bit-set"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2930,259 +3183,6 @@ name = "matchit"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47e1ffaa40ddd1f3ed91f717a33c8c0ee23fff369e3aa8772b9605cc1d22f4c3"
-
-[[package]]
-name = "mcpmux"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "dirs 5.0.1",
- "dotenvy",
- "image",
- "keyring",
- "libc",
- "mcpmux-core",
- "mcpmux-gateway",
- "mcpmux-runtime",
- "mcpmux-storage",
- "notify",
- "notify-debouncer-mini",
- "open",
- "reqwest 0.13.2",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-deep-link",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tauri-plugin-process",
- "tauri-plugin-single-instance",
- "tauri-plugin-updater",
- "tokio",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "url",
- "urlencoding",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "mcpmux-cli"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "chrono",
- "clap",
- "dirs 5.0.1",
- "hex",
- "libc",
- "mcpmux-control",
- "mcpmux-gateway",
- "mcpmux-runtime",
- "reqwest 0.13.2",
- "ring",
- "rmcp",
- "serde",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "mcpmux-control"
-version = "0.7.0"
-dependencies = [
- "mcpmux-core",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "tokio",
-]
-
-[[package]]
-name = "mcpmux-core"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "base64 0.22.1",
- "chrono",
- "dirs 5.0.1",
- "filetime",
- "flate2",
- "glob",
- "lazy_static",
- "regex",
- "reqwest 0.13.2",
- "ring",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "toml_edit 0.23.10+spec-1.0.0",
- "tracing",
- "url",
- "urlencoding",
- "uuid",
-]
-
-[[package]]
-name = "mcpmux-gateway"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-stream",
- "async-trait",
- "axum",
- "base64 0.22.1",
- "chrono",
- "dashmap",
- "dirs 5.0.1",
- "futures",
- "hmac",
- "http",
- "http-body-util",
- "libc",
- "mcpmux-core",
- "mcpmux-storage",
- "oauth2",
- "open",
- "parking_lot",
- "process-wrap",
- "rand 0.8.8",
- "reqwest 0.13.2",
- "rmcp",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "subtle",
- "thiserror 1.0.69",
- "tokio",
- "tokio-util",
- "tower",
- "tower-http",
- "tracing",
- "url",
- "urlencoding",
- "uuid",
- "which",
- "windows",
- "zeroize",
-]
-
-[[package]]
-name = "mcpmux-mcp"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "hex",
- "mcpmux-core",
- "process-wrap",
- "reqwest 0.13.2",
- "ring",
- "rmcp",
- "serde",
- "serde_json",
- "shell-words",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "windows",
-]
-
-[[package]]
-name = "mcpmux-runtime"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "dirs 5.0.1",
- "fs2",
- "futures",
- "libc",
- "mcpmux-core",
- "mcpmux-gateway",
- "mcpmux-storage",
- "reqwest 0.13.2",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "url",
- "uuid",
- "zeroize",
-]
-
-[[package]]
-name = "mcpmux-storage"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "chrono",
- "dirs 5.0.1",
- "hex",
- "keyring",
- "mcpmux-core",
- "ring",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "uuid",
- "windows-dpapi",
- "zeroize",
-]
-
-[[package]]
-name = "mcpmuxd"
-version = "0.7.0"
-dependencies = [
- "anyhow",
- "async-trait",
- "axum",
- "chrono",
- "clap",
- "futures",
- "libc",
- "mcpmux-control",
- "mcpmux-core",
- "mcpmux-gateway",
- "mcpmux-runtime",
- "mcpmux-storage",
- "reqwest 0.13.2",
- "serde",
- "serde_json",
- "subtle",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "toml 0.9.11+spec-1.1.0",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
- "url",
- "uuid",
- "which",
- "zeroize",
-]
 
 [[package]]
 name = "memchr"
@@ -5925,15 +5925,15 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.22.1",
+ "beacongw-core",
+ "beacongw-gateway",
+ "beacongw-mcp",
+ "beacongw-runtime",
+ "beacongw-storage",
  "chrono",
  "dashmap",
  "futures",
  "hex",
- "mcpmux-core",
- "mcpmux-gateway",
- "mcpmux-mcp",
- "mcpmux-runtime",
- "mcpmux-storage",
  "os_pipe",
  "parking_lot",
  "pretty_assertions",

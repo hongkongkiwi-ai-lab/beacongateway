@@ -195,7 +195,7 @@ export async function setFeatureSetAutoInclude(
 
 /**
  * What the Space's Starter gives connected apps: how many tools, from how
- * many servers, and whether that's past the size where McpMux suggests a
+ * many servers, and whether that's past the size where Beacon Gateway suggests a
  * focused FeatureSet (`threshold`, a warning — nothing is ever cut off).
  */
 export interface StarterToolSummary {

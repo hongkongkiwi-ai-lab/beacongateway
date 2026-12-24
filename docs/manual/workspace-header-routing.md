@@ -30,17 +30,17 @@ client connecting through the gateway.
    Map `D:\proj\beta` to a different _Beta FS_.
 2. In the `D:\proj\alpha` mapping, open **Connect apps to this folder**, tick
    **Cursor**, and click **Install into 1 app**. Confirm
-   `D:\proj\alpha\.cursor\mcp.json` now contains an `mcpmux` entry with
+   `D:\proj\alpha\.cursor\mcp.json` now contains an `beacongw` entry with
    `"headers": { "X-Mcpmux-Workspace": "D:\\proj\\alpha" }`.
 3. Repeat for `D:\proj\beta`.
 4. Open **both** folders in Cursor (two windows). In each, ask the agent to
-   list mcpmux tools (or invoke `@mux`).
+   list beacongw tools (or invoke `@mux`).
 
 **Expected:** the `alpha` window sees _Alpha FS_ tools; the `beta` window sees
 _Beta FS_ tools. Before this change, both windows showed whichever folder
 Cursor happened to report — the bug.
 
-**Verify in logs** (`%LOCALAPPDATA%\com.mcpmux.desktop\logs\mcpmux.<date>.log`):
+**Verify in logs** (`%LOCALAPPDATA%\com.beacongw.desktop\logs\beacongw.<date>.log`):
 
 - `[SessionRoots] pinned explicit workspace root from X-Mcpmux-Workspace header`
   with the right path per session.
@@ -60,13 +60,13 @@ Cursor happened to report — the bug.
 2. **Existing config, preserved:** in a folder that already has a
    `.cursor/mcp.json` with another server, install again. Confirm:
    - the other server is still present,
-   - an `mcpmux` entry was added/updated,
-   - a `mcp.json.mcpmux-bak` backup was written.
+   - an `beacongw` entry was added/updated,
+   - a `mcp.json.beacongw-bak` backup was written.
 3. **Non-JSON guard:** put a `//` comment in `.cursor/mcp.json`, install, and
    confirm that client reports an **error** ("not plain JSON…") and the file is
    left untouched (no clobber).
 4. **Copy config:** click the copy icon on a client row, paste — you get a full
-   `{ "<key>": { "mcpmux": { … } } }` snippet for that client.
+   `{ "<key>": { "beacongw": { … } } }` snippet for that client.
 
 ---
 
@@ -77,7 +77,7 @@ Cursor happened to report — the bug.
    installer writes none) — e.g. the Cursor config from step A.
 
 **Expected:** the client connects and resolves normally (no 401). Logs show
-`→ MCP` lines with `client=mcpmux-anon…` for tokenless requests.
+`→ MCP` lines with `client=beacongw-anon…` for tokenless requests.
 
 3. **Toggle OFF again.** A tokenless client now gets `401`; a client with a
    valid access key still connects (lenient — a valid token is always honored).

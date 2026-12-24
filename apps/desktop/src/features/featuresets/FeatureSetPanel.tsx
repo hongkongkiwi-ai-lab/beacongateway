@@ -21,7 +21,7 @@ import {
   Zap,
   AlertTriangle,
 } from 'lucide-react';
-import { Button, Switch, useToast, ToastContainer, useConfirm } from '@mcpmux/ui';
+import { Button, Switch, useToast, ToastContainer, useConfirm } from '@beacongw/ui';
 import type { FeatureSet, AddMemberInput } from '@/lib/api/featureSets';
 import {
   isStarterFeatureSet,

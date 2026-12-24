@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::Duration;
 
-use mcpmux_control::{
+use beacongw_control::{
     read_frame, write_frame, RequestEnvelope, ResponseEnvelope, PROTOCOL_VERSION,
 };
 use tokio::io::BufReader;
@@ -51,12 +51,12 @@ async fn open_pipe_with_retry(
     ClientOptions::new().open(pipe_str)
 }
 
-/// Spawn `mcpmuxd` against a disposable data dir and wait until
+/// Spawn `beacongw-server` against a disposable data dir and wait until
 /// the control Named Pipe accepts a connection.
 async fn spawn_daemon(data_dir: &Path) -> (DaemonGuard, u16) {
     let port = free_port();
     let port_arg = port.to_string();
-    let child = Command::new(env!("CARGO_BIN_EXE_mcpmuxd"))
+    let child = Command::new(env!("CARGO_BIN_EXE_beacongw-server"))
         .args([
             "--data-dir",
             data_dir.to_str().unwrap(),
@@ -69,7 +69,7 @@ async fn spawn_daemon(data_dir: &Path) -> (DaemonGuard, u16) {
         .unwrap();
     let guard = DaemonGuard(child);
 
-    let pipe_path = mcpmux_runtime::control_socket_path(data_dir);
+    let pipe_path = beacongw_runtime::control_socket_path(data_dir);
     let pipe_str = pipe_path.to_str().unwrap();
 
     let ready = timeout(Duration::from_secs(15), async {
@@ -84,7 +84,7 @@ async fn spawn_daemon(data_dir: &Path) -> (DaemonGuard, u16) {
 
     assert!(
         ready.is_ok(),
-        "mcpmuxd control pipe did not become ready at {pipe_str}"
+        "beacongw-server control pipe did not become ready at {pipe_str}"
     );
 
     (guard, port)
@@ -92,12 +92,12 @@ async fn spawn_daemon(data_dir: &Path) -> (DaemonGuard, u16) {
 
 async fn call(pipe_str: &str, request: &RequestEnvelope) -> ResponseEnvelope {
     let client = open_pipe_with_retry(pipe_str).await.unwrap();
-    mcpmux_control::windows_pipe::verify_handle_owner(client.as_raw_handle())
+    beacongw_control::windows_pipe::verify_handle_owner(client.as_raw_handle())
         .expect("daemon pipe must be owned by current user");
     let server_pid =
-        mcpmux_control::windows_pipe::get_named_pipe_server_pid(client.as_raw_handle())
+        beacongw_control::windows_pipe::get_named_pipe_server_pid(client.as_raw_handle())
             .expect("named pipe must report server pid");
-    mcpmux_control::windows_pipe::verify_process_owner(server_pid)
+    beacongw_control::windows_pipe::verify_process_owner(server_pid)
         .expect("daemon process must run as current user");
 
     let (read_half, mut write_half) = tokio::io::split(client);
@@ -119,7 +119,7 @@ fn request(request_id: &str, method: &str) -> RequestEnvelope {
 async fn daemon_serves_named_pipe_ping_and_status() {
     let data_dir = tempfile::tempdir().unwrap();
     let (guard, port) = spawn_daemon(data_dir.path()).await;
-    let pipe_path = mcpmux_runtime::control_socket_path(data_dir.path());
+    let pipe_path = beacongw_runtime::control_socket_path(data_dir.path());
     let pipe_str = pipe_path.to_str().unwrap();
 
     let pong = call(pipe_str, &request("p1", "ping")).await;
@@ -149,9 +149,9 @@ async fn daemon_refuses_to_start_when_pipe_is_already_bound() {
     // Pre-create the named pipe WITHOUT holding DataDirLock so we actually test
     // ControlServer::spawn's first_pipe_instance rejection rather than DataDirLock.
     let data_dir = tempfile::tempdir().unwrap();
-    let pipe_path = mcpmux_runtime::control_socket_path(data_dir.path());
+    let pipe_path = beacongw_runtime::control_socket_path(data_dir.path());
     let pipe_str = pipe_path.to_str().unwrap();
-    let mut sa = mcpmux_control::windows_pipe::OwnerOnlySecurityAttributes::new().unwrap();
+    let mut sa = beacongw_control::windows_pipe::OwnerOnlySecurityAttributes::new().unwrap();
     let _prebound = unsafe {
         ServerOptions::new()
             .first_pipe_instance(true)
@@ -161,7 +161,7 @@ async fn daemon_refuses_to_start_when_pipe_is_already_bound() {
 
     let port = free_port();
     let port_arg = port.to_string();
-    let second = Command::new(env!("CARGO_BIN_EXE_mcpmuxd"))
+    let second = Command::new(env!("CARGO_BIN_EXE_beacongw-server"))
         .args([
             "--data-dir",
             data_dir.path().to_str().unwrap(),
@@ -197,7 +197,7 @@ fn request_with(request_id: &str, method: &str, params: serde_json::Value) -> Re
 async fn servers_create_adds_custom_servers_and_keeps_secrets_encrypted() {
     let data_dir = tempfile::tempdir().unwrap();
     let (_guard, _port) = spawn_daemon(data_dir.path()).await;
-    let pipe_path = mcpmux_runtime::control_socket_path(data_dir.path());
+    let pipe_path = beacongw_runtime::control_socket_path(data_dir.path());
     let pipe_str = pipe_path.to_str().unwrap();
 
     // 1. Create a stdio custom server with a literal secret in env.
@@ -252,7 +252,7 @@ async fn servers_create_adds_custom_servers_and_keeps_secrets_encrypted() {
     )
     .await;
     assert!(!dup.ok, "duplicate normalized id must fail");
-    assert_eq!(dup.error.unwrap().code, mcpmux_control::codes::CONFLICT);
+    assert_eq!(dup.error.unwrap().code, beacongw_control::codes::CONFLICT);
 
     let traversal = call(
         pipe_str,
@@ -266,7 +266,7 @@ async fn servers_create_adds_custom_servers_and_keeps_secrets_encrypted() {
     assert!(!traversal.ok, "traversal server_id must fail");
     assert_eq!(
         traversal.error.unwrap().code,
-        mcpmux_control::codes::INVALID_PARAMS
+        beacongw_control::codes::INVALID_PARAMS
     );
 
     // 4. Space config file holds placeholders, never plaintext secrets, and no leftover backup.

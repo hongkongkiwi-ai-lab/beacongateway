@@ -1,7 +1,7 @@
 /**
  * Mock Bundle API Server for E2E Testing
  *
- * This server mocks the mcpmux.serverhub.api bundle endpoint,
+ * This server mocks the beacongw.serverhub.api bundle endpoint,
  * returning configurable server definitions for testing different scenarios.
  */
 

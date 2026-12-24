@@ -1,5 +1,5 @@
 {
-  "name": "mcpmux-worker",
+  "name": "beacongw-worker",
   "private": true,
   "type": "module",
   "scripts": {

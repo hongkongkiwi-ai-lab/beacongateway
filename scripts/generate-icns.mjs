@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generate a macOS ICNS file from the McpMux branding SVG.
+ * Generate a macOS ICNS file from the Beacon Gateway branding SVG.
  * ICNS format with PNG payloads for modern macOS.
  */
 
@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 const ICONS_DIR = join(import.meta.dirname, '..', 'apps', 'desktop', 'src-tauri', 'icons');
-const SVG_FULL = join(import.meta.dirname, '..', '..', 'mcpmux.space', 'branding', 'icons', 'appicon-512.svg');
+const SVG_FULL = join(import.meta.dirname, '..', '..', 'beacongw.space', 'branding', 'icons', 'appicon-512.svg');
 const SVG_SMALL = join(ICONS_DIR, 'appicon-small.svg');
 
 const svgFullBuffer = readFileSync(SVG_FULL);

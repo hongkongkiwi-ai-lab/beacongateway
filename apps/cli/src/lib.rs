@@ -1,4 +1,4 @@
-//! `mcpmux-cli` operator CLI implementation.
+//! `beacongw-cli` operator CLI implementation.
 
 pub mod args;
 mod bridge;
@@ -10,7 +10,7 @@ use std::io::IsTerminal;
 use std::process::ExitCode;
 
 use anyhow::{bail, Result};
-use mcpmux_control::{Method, ServersCreateParams};
+use beacongw_control::{Method, ServersCreateParams};
 use serde_json::{json, Value};
 
 use args::{
@@ -796,7 +796,7 @@ fn build_servers_create_params(
             .ok_or_else(|| anyhow::anyhow!("{} must contain a JSON object", file.display()))?;
         if obj.contains_key("mcpServers") {
             bail!(
-                "{} looks like a full mcpServers document; use `mcpmux-cli config import` or pass a single server object",
+                "{} looks like a full mcpServers document; use `beacongw config import` or pass a single server object",
                 file.display()
             );
         }
@@ -1518,7 +1518,7 @@ async fn daemon_restart(
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null());
-    mcpmux_gateway::pool::transport::configure_child_process_platform(&mut cmd);
+    beacongw_gateway::pool::transport::configure_child_process_platform(&mut cmd);
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn {}: {e}", exe.display()))?;
@@ -1529,7 +1529,7 @@ async fn daemon_restart(
     // Report success only once the replacement answers as itself.
     let socket_path = match socket_override {
         Some(path) => path.to_path_buf(),
-        None => mcpmux_runtime::control_socket_path(std::path::Path::new(&data_dir)),
+        None => beacongw_runtime::control_socket_path(std::path::Path::new(&data_dir)),
     };
     let deadline = tokio::time::Instant::now() + RESTART_READY_TIMEOUT;
     loop {
@@ -1688,7 +1688,7 @@ mod tests {
     #[test]
     fn export_files_are_owner_only() {
         use std::os::unix::fs::PermissionsExt;
-        let dir = std::env::temp_dir().join(format!("mcpmux-cli-out-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("beacongw-cli-out-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let existing = dir.join("space.json");
         std::fs::write(&existing, "old").unwrap();
@@ -1750,7 +1750,7 @@ mod tests {
         use clap::Parser;
 
         let cli = Cli::try_parse_from([
-            "mcpmux-cli",
+            "beacongw",
             "servers",
             "create",
             "my-stdio",
@@ -1812,7 +1812,7 @@ mod tests {
 
     #[test]
     fn servers_create_reads_file_and_rejects_mcp_servers_wrapper() {
-        let dir = std::env::temp_dir().join(format!("mcpmux-cli-create-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("beacongw-cli-create-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let entry_file = dir.join("entry.json");

@@ -24,7 +24,7 @@ export interface WorkspaceConfigSnippet {
   client: string;
   label: string;
   config_path: string;
-  /** Full file content (top-level key + the McpMux entry). */
+  /** Full file content (top-level key + the Beacon Gateway entry). */
   content: string;
 }
 

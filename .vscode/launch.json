@@ -4,8 +4,8 @@
         {
             "type": "lldb",
             "request": "attach",
-            "name": "Attach to McpMux Desktop",
-            "program": "${workspaceFolder}/target/debug/mcpmux.exe",
+            "name": "Attach to Beacon Gateway Desktop",
+            "program": "${workspaceFolder}/target/debug/beacongw.exe",
             "pid": "${command:pickProcess}",
             "waitFor": true
         }

@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::time::Duration;
 
-use mcpmux_control::{
+use beacongw_control::{
     codes, read_frame, write_frame, EventEnvelope, RequestEnvelope, ResponseEnvelope,
     PROTOCOL_VERSION,
 };
@@ -20,7 +20,7 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// Spawn `mcpmuxd` against a disposable data dir + runtime dir and wait until
+/// Spawn `beacongw-server` against a disposable data dir + runtime dir and wait until
 /// the control socket accepts a connection.
 async fn spawn_daemon(data_dir: &Path, runtime_dir: &Path) -> (Child, u16) {
     spawn_daemon_with(data_dir, runtime_dir, &[]).await
@@ -30,7 +30,7 @@ async fn spawn_daemon(data_dir: &Path, runtime_dir: &Path) -> (Child, u16) {
 async fn spawn_daemon_with(data_dir: &Path, runtime_dir: &Path, extra: &[&str]) -> (Child, u16) {
     let port = free_port();
     let port_arg = port.to_string();
-    let child = Command::new(env!("CARGO_BIN_EXE_mcpmuxd"))
+    let child = Command::new(env!("CARGO_BIN_EXE_beacongw-server"))
         .args([
             "--data-dir",
             data_dir.to_str().unwrap(),
@@ -59,7 +59,7 @@ async fn spawn_daemon_with(data_dir: &Path, runtime_dir: &Path, extra: &[&str]) 
         let mut child = child;
         let _ = child.kill();
         let _ = child.wait();
-        panic!("mcpmuxd control socket did not become ready");
+        panic!("beacongw-server control socket did not become ready");
     }
 
     (child, port)
@@ -76,7 +76,7 @@ async fn call(socket_path: &Path, request: &RequestEnvelope) -> ResponseEnvelope
 /// The control socket a daemon with `XDG_RUNTIME_DIR=runtime_dir` and
 /// `--data-dir data_dir` binds.
 fn socket_path(runtime_dir: &Path, data_dir: &Path) -> std::path::PathBuf {
-    mcpmux_runtime::control_dir_under(Some(runtime_dir.to_path_buf()), data_dir)
+    beacongw_runtime::control_dir_under(Some(runtime_dir.to_path_buf()), data_dir)
         .join("control.sock")
 }
 
@@ -123,11 +123,11 @@ async fn daemon_serves_health_and_stops_cleanly_on_sigterm() {
             None => {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("mcpmuxd did not stop within 5 seconds of SIGTERM");
+                panic!("beacongw-server did not stop within 5 seconds of SIGTERM");
             }
         }
     };
-    assert!(status.success(), "mcpmuxd exited with {status}");
+    assert!(status.success(), "beacongw-server exited with {status}");
 }
 
 /// Another process already answering `/health` with 200 on the daemon's port
@@ -162,7 +162,7 @@ async fn daemon_refuses_to_start_when_port_is_owned_by_another_process() {
     let data_dir = tempfile::tempdir().unwrap();
     let runtime_dir = tempfile::tempdir().unwrap();
     let port_arg = port.to_string();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_mcpmuxd"))
+    let mut child = Command::new(env!("CARGO_BIN_EXE_beacongw-server"))
         .args([
             "--data-dir",
             data_dir.path().to_str().unwrap(),
@@ -185,7 +185,7 @@ async fn daemon_refuses_to_start_when_port_is_owned_by_another_process() {
             None => {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("mcpmuxd kept running although its gateway port was taken");
+                panic!("beacongw-server kept running although its gateway port was taken");
             }
         }
     };
@@ -193,7 +193,7 @@ async fn daemon_refuses_to_start_when_port_is_owned_by_another_process() {
 
     assert!(
         !status.success(),
-        "mcpmuxd must exit non-zero, got {status}"
+        "beacongw-server must exit non-zero, got {status}"
     );
     assert!(
         !socket_path(runtime_dir.path(), data_dir.path()).exists(),
@@ -877,7 +877,7 @@ async fn control_socket_streams_events_after_subscribe_ack() {
             let envelope: EventEnvelope = read_frame(&mut reader).await.unwrap();
             if matches!(
                 envelope.event,
-                mcpmux_core::DomainEvent::SpaceCreated { .. }
+                beacongw_core::DomainEvent::SpaceCreated { .. }
             ) {
                 return envelope;
             }
@@ -894,7 +894,7 @@ async fn control_socket_streams_events_after_subscribe_ack() {
             let envelope: EventEnvelope = read_frame(&mut reader).await.unwrap();
             if matches!(
                 envelope.event,
-                mcpmux_core::DomainEvent::SpaceCreated { .. }
+                beacongw_core::DomainEvent::SpaceCreated { .. }
             ) {
                 return envelope;
             }
@@ -1272,7 +1272,7 @@ async fn config_import_stores_literal_values_as_inputs() {
     import("i1", false).await;
     let second = import("i2", false).await;
     let backup = second["backup"].as_str().expect("a backup").to_string();
-    let space_file = backup.trim_end_matches(".mcpmux-bak").to_string();
+    let space_file = backup.trim_end_matches(".beacongw-bak").to_string();
     let content = std::fs::read_to_string(&space_file).unwrap();
     assert!(
         content.contains("${input:API_KEY}") && content.contains("${input:AUTHORIZATION}"),

@@ -5,7 +5,7 @@ import { refreshRegistry } from '@/lib/api/registry';
 import { type Monaco } from '@monaco-editor/react';
 import { LocalEditor } from '@/components/LocalEditor';
 import type { editor } from 'monaco-editor';
-import { useToast, ToastContainer } from '@mcpmux/ui';
+import { useToast, ToastContainer } from '@beacongw/ui';
 import USER_SPACE_CONFIG_SCHEMA from '../../../../schemas/user-space.schema.json';
 import { RequestServerCTA } from './Contribute';
 
@@ -162,7 +162,7 @@ export function ConfigEditorModal({
       validate: true,
       schemas: [
         {
-          uri: 'mcpmux://schemas/user-space-config.json',
+          uri: 'beacongw://schemas/user-space-config.json',
           fileMatch: ['*'],
           schema: USER_SPACE_CONFIG_SCHEMA,
         },

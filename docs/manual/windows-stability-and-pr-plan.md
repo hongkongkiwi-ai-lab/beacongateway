@@ -10,7 +10,7 @@ headless work. They are safe to review and merge independently.
 
 ### PR #229: Windows gateway and child-process shutdown
 
-PR: <https://github.com/mcpmux/mcp-mux/pull/229>
+PR: <https://github.com/beacongw/mcp-mux/pull/229>
 
 When the Desktop application exits from the tray, it now releases its pooled
 backend connections before stopping the gateway. Releasing those connections
@@ -20,7 +20,7 @@ gateway listener is gone.
 On Windows, each stdio MCP process is also placed in a Windows Job Object with
 the `KILL_ON_JOB_CLOSE` limit. Closing the transport therefore terminates the
 whole process tree. This matters for wrapper commands such as `npx`, which can
-otherwise leave a `node` grandchild running after McpMux has exited.
+otherwise leave a `node` grandchild running after Beacon Gateway has exited.
 
 > **Correction (2026-10-02).** An earlier revision of PR #229 used
 > `process-wrap`'s `JobObject` wrapper directly and claimed `CREATE_NO_WINDOW`
@@ -35,23 +35,23 @@ otherwise leave a `node` grandchild running after McpMux has exited.
 Validation completed on Windows:
 
 ```text
-cargo check --locked -p mcpmux -p mcpmux-gateway -p mcpmux-mcp
-cargo clippy --locked -p mcpmux -p mcpmux-gateway -p mcpmux-mcp --all-targets -- -D warnings
-cargo test --locked -p mcpmux-gateway -p mcpmux-mcp --lib
+cargo check --locked -p beacongw -p beacongw-gateway -p beacongw-mcp
+cargo clippy --locked -p beacongw -p beacongw-gateway -p beacongw-mcp --all-targets -- -D warnings
+cargo test --locked -p beacongw-gateway -p beacongw-mcp --lib
 ```
 
 The focused Rust test run completed with 154 passing tests.
 
 `cargo clippy` on `main` currently fails with 80 pre-existing
-`clippy::double_must_use` errors in `mcpmux-core` after the CI runner moved to
+`clippy::double_must_use` errors in `beacongw-core` after the CI runner moved to
 Rust 1.99. That is unrelated to PR #229 and needs a separate fix on `main`.
 
 ### PR #230: isolate Desktop E2E state and process cleanup
 
-PR: <https://github.com/mcpmux/mcp-mux/pull/230>
+PR: <https://github.com/beacongw/mcp-mux/pull/230>
 
 Desktop E2E now uses a temporary, test-only application data directory. The
-test runner sets `MCPMUX_E2E_TEST` and `MCPMUX_E2E_DATA_DIR`; production runs
+test runner sets `BEACONGW_E2E_TEST` and `BEACONGW_E2E_DATA_DIR`; production runs
 continue to use the normal operating-system application-data directory.
 
 The runner also starts mock servers directly instead of through a shell. On
@@ -65,7 +65,7 @@ Validation completed on Windows:
 ```text
 pnpm prettier --check tests/e2e/wdio.conf.ts
 pnpm typecheck
-cargo check -p mcpmux
+cargo check -p beacongw
 ```
 
 The full desktop E2E suite still reports pre-existing functional failures in
@@ -90,11 +90,11 @@ operations. Splitting it keeps each review focused and makes rollback safe.
 Recommended sequence:
 
 1. The two Windows fixes above.
-2. The architecture RFC and `mcpmux-runtime`, with only the necessary Desktop
+2. The architecture RFC and `beacongw-runtime`, with only the necessary Desktop
    bootstrap refactor.
-3. `mcpmuxd` lifecycle: Linux startup, data-directory lock, health endpoint,
+3. `beacongw-server` lifecycle: Linux startup, data-directory lock, health endpoint,
    and graceful shutdown.
-4. `mcpmux-control` and the read-only `mcpmux-cli` commands over the local
+4. `beacongw-control` and the read-only `beacongw-cli` commands over the local
    Unix control socket.
 5. Mutating CLI commands, systemd installation, packaging, and the remaining
    operational documentation.

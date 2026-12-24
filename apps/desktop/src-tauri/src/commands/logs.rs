@@ -1,7 +1,7 @@
 //! Tauri commands for server log management
 
 use crate::state::AppState;
-use mcpmux_core::{AppSettingsService, LogLevel, ServerLog};
+use beacongw_core::{AppSettingsService, LogLevel, ServerLog};
 use serde::Serialize;
 use tauri::State;
 use tracing::{info, warn};

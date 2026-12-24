@@ -14,7 +14,7 @@ from http.client import HTTPConnection
 
 ROOT = Path(__file__).resolve().parent
 CURRENT = ROOT / "current"
-CACHE = Path.home() / "Library/Caches/McpMuxHeadless"
+CACHE = Path.home() / "Library/Caches/BeaconGatewayHeadless"
 RELEASES = ROOT / "releases"
 
 
@@ -24,7 +24,7 @@ def run(*args, cwd=ROOT, timeout=120):
 
 def health():
     result = run(
-        CURRENT / "mcpmux-cli",
+        CURRENT / "beacongw",
         "--data-dir",
         ROOT / "state",
         "--output",
@@ -34,7 +34,7 @@ def health():
     )
     pid = json.loads(result)["pid"]
     if pid <= 1 or not run("/bin/ps", "-p", str(pid), "-o", "comm=").endswith(
-        "/mcpmuxd"
+        "/beacongw-server"
     ):
         raise RuntimeError("unexpected service process")
     token = (ROOT / "admin.token").read_text().strip()
@@ -89,7 +89,7 @@ def activate(release):
         try:
             pid = json.loads(
                 run(
-                    previous / "mcpmux-cli",
+                    previous / "beacongw",
                     "--data-dir",
                     ROOT / "state",
                     "--output",
@@ -101,7 +101,7 @@ def activate(release):
             if (
                 pid > 1
                 and pid != old_pid
-                and run("/bin/ps", "-p", str(pid), "-o", "comm=").endswith("/mcpmuxd")
+                and run("/bin/ps", "-p", str(pid), "-o", "comm=").endswith("/beacongw-server")
             ):
                 os.kill(pid, signal.SIGTERM)
         except (OSError, subprocess.SubprocessError, ValueError):
@@ -150,9 +150,9 @@ def update():
         "--release",
         "--locked",
         "-p",
-        "mcpmuxd",
+        "beacongw-server",
         "-p",
-        "mcpmux-cli",
+        "beacongw-cli",
         cwd=source,
         timeout=3600,
     )
@@ -164,7 +164,7 @@ def update():
         return "paused"
     if not release.exists():
         with tempfile.TemporaryDirectory(dir=RELEASES) as tmp:
-            for name in ("mcpmuxd", "mcpmux-cli"):
+            for name in ("beacongw-server", "beacongw"):
                 shutil.copy2(CACHE / "target/release" / name, tmp)
             Path(tmp).rename(release)
     activate(release)

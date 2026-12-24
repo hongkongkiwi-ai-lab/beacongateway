@@ -1,7 +1,7 @@
 /**
- * McpMux Shared UI Components
+ * Beacon Gateway Shared UI Components
  *
- * This package contains reusable React components for the McpMux desktop application.
+ * This package contains reusable React components for the Beacon Gateway desktop application.
  */
 
 // Layout components

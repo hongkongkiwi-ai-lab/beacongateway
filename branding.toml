@@ -4,31 +4,31 @@
 
 [branding]
 # User-facing display name
-display_name = "McpMux"
+display_name = "Beacon Gateway"
 
 # Reverse-domain app identifier (used for data directories, bundle ID)
-identifier = "com.mcpmux.app"
+identifier = "com.beacongateway.app"
 
-# Custom URL scheme for deep links (mcpmux://...)
-deep_link_scheme = "mcpmux"
+# Custom URL scheme for deep links (beacongw://...)
+deep_link_scheme = "beacongw"
 
 # Primary domain
-domain = "mcpmux.com"
+domain = "beacongateway.dev"
 
 # API subdomain  
-api_domain = "api.mcpmux.com"
+api_domain = "api.beacongateway.dev"
 
 # Keychain/credential manager service name
-keychain_service = "com.mcpmux.app"
+keychain_service = "com.beacongateway.app"
 
 # Log file prefix
-log_prefix = "mcpmux"
+log_prefix = "beacongw"
 
 # MCP server config key (for clients like VS Code, Claude Desktop)
-mcp_config_key = "mcpmux"
+mcp_config_key = "beacongw"
 
 # GitHub organization
-github_org = "mcpmux"
+github_org = "hongkongkiwi-ai-lab"
 
 # NPM scope
-npm_scope = "@mcpmux"
+npm_scope = "@beacongw"

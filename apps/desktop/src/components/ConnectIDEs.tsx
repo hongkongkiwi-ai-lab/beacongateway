@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { Check, Copy, Braces } from 'lucide-react';
-import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button } from '@mcpmux/ui';
+import { Card, CardHeader, CardTitle, CardDescription, CardContent, Button } from '@beacongw/ui';
 import cursorIcon from '@/assets/client-icons/cursor.svg';
 import vscodeIcon from '@/assets/client-icons/vscode.png';
 import claudeIcon from '@/assets/client-icons/claude.svg';
@@ -61,9 +61,9 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       action: 'deep_link',
       handler: () => addToVscode(gatewayUrl),
       nextStep:
-        'Opens VS Code and drops mcpmux into mcp.json. VS Code starts the server ' +
+        'Opens VS Code and drops beacongw into mcp.json. VS Code starts the server ' +
         'automatically — if it doesn’t, open the Command Palette and run ' +
-        '"MCP: Show Installed Servers", then click Start on mcpmux.',
+        '"MCP: Show Installed Servers", then click Start on beacongw.',
     },
     {
       id: 'cursor',
@@ -73,9 +73,9 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       action: 'deep_link',
       handler: () => addToCursor(gatewayUrl),
       nextStep:
-        'Opens Cursor and adds mcpmux to its config. Cursor does not auto-start ' +
+        'Opens Cursor and adds beacongw to its config. Cursor does not auto-start ' +
         'new MCP servers — go to Settings → Features → MCP (or the MCP ' +
-        'Tools panel) and toggle mcpmux on.',
+        'Tools panel) and toggle beacongw on.',
     },
     {
       id: 'windsurf',
@@ -83,10 +83,10 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       label: 'Windsurf',
       icon: windsurfIcon,
       action: 'copy_config',
-      handler: `"mcpmux": {\n  "serverUrl": "${mcpUrl}"\n}`,
+      handler: `"beacongw": {\n  "serverUrl": "${mcpUrl}"\n}`,
       nextStep:
         'Copies a JSON snippet. In Windsurf, open Cascade → MCP settings, ' +
-        'paste mcpmux under mcpServers, and hit "Refresh" (or reload Windsurf).',
+        'paste beacongw under mcpServers, and hit "Refresh" (or reload Windsurf).',
     },
     {
       id: 'claude-code',
@@ -94,10 +94,10 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       label: 'Claude',
       icon: claudeIcon,
       action: 'copy_command',
-      handler: `claude mcp add --transport http --scope user mcpmux ${mcpUrl}`,
+      handler: `claude mcp add --transport http --scope user beacongw ${mcpUrl}`,
       nextStep:
         'Copies a `claude mcp add` command. Run it in your shell — Claude Code ' +
-        'loads mcpmux on the next `claude` invocation (existing sessions need ' +
+        'loads beacongw on the next `claude` invocation (existing sessions need ' +
         '/restart).',
     },
     {
@@ -107,7 +107,7 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       icon: opencodeIcon,
       iconDark: opencodeIconDark,
       action: 'copy_config',
-      handler: `"mcpmux": {\n  "type": "remote",\n  "url": "${mcpUrl}"\n}`,
+      handler: `"beacongw": {\n  "type": "remote",\n  "url": "${mcpUrl}"\n}`,
       nextStep:
         'Copies a JSON snippet. In opencode, paste it under "mcp" in opencode.json ' +
         '(project) or ~/.config/opencode/opencode.json (global), then restart ' +
@@ -119,7 +119,7 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       label: 'JetBrains',
       icon: jetbrainsIcon,
       action: 'copy_config',
-      handler: `"mcpmux": {\n  "url": "${mcpUrl}"\n}`,
+      handler: `"beacongw": {\n  "url": "${mcpUrl}"\n}`,
       nextStep:
         'Copies a JSON snippet. Paste into the AI Assistant MCP config, then ' +
         'restart the IDE — JetBrains only reads MCP config on startup.',
@@ -130,7 +130,7 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       label: 'Android',
       icon: androidStudioIcon,
       action: 'copy_config',
-      handler: `"mcpmux": {\n  "httpUrl": "${mcpUrl}"\n}`,
+      handler: `"beacongw": {\n  "httpUrl": "${mcpUrl}"\n}`,
       nextStep:
         'Copies a JSON snippet. Paste into Android Studio’s AI Assistant MCP ' +
         'config, then restart the IDE.',
@@ -141,7 +141,7 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       label: 'Antigravity',
       icon: antigravityIcon,
       action: 'copy_config',
-      handler: `"mcpmux": {\n  "serverUrl": "${mcpUrl}"\n}`,
+      handler: `"beacongw": {\n  "serverUrl": "${mcpUrl}"\n}`,
       nextStep:
         'Copies a JSON snippet. Paste into ~/.gemini/config/mcp_config.json ' +
         'under "mcpServers", then close and reopen Antigravity.',
@@ -151,7 +151,7 @@ export function ConnectIDEsGrid({ gatewayUrl, gatewayRunning }: ConnectIDEsGridP
       name: 'JSON Config',
       label: 'JSON',
       action: 'copy_config',
-      handler: `"mcpmux": {\n  "type": "http",\n  "url": "${mcpUrl}"\n}`,
+      handler: `"beacongw": {\n  "type": "http",\n  "url": "${mcpUrl}"\n}`,
       nextStep:
         'Copies a generic MCP JSON snippet. Paste into any MCP-compatible client ' +
         'and follow its reload instructions.',

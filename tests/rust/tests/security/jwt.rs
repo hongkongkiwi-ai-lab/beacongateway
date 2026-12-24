@@ -1,8 +1,8 @@
 //! JWT integration tests
 //!
-//! Tests for token creation and validation using mcpmux-gateway auth module.
+//! Tests for token creation and validation using beacongw-gateway auth module.
 
-use mcpmux_gateway::auth::{create_access_token, create_refresh_token, validate_token};
+use beacongw_gateway::auth::{create_access_token, create_refresh_token, validate_token};
 
 const TEST_SECRET: &[u8] = b"test_secret_key_that_is_32_bytes";
 

@@ -6,8 +6,8 @@
 use std::sync::Arc;
 use uuid::Uuid;
 
-use mcpmux_core::{FeatureSetRepository, ServerFeature, ServerFeatureRepository};
-use mcpmux_gateway::{FeatureService, PrefixCacheService};
+use beacongw_core::{FeatureSetRepository, ServerFeature, ServerFeatureRepository};
+use beacongw_gateway::{FeatureService, PrefixCacheService};
 use tests::mocks::{MockFeatureSetRepository, MockServerFeatureRepository};
 
 // Helper to create test features

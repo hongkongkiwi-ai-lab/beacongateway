@@ -7,8 +7,8 @@
 //! - OAuth flow states
 //! - Error handling
 
-use mcpmux_core::{ConnectionStatus, DomainEvent};
-use mcpmux_gateway::pool::ServerKey;
+use beacongw_core::{ConnectionStatus, DomainEvent};
+use beacongw_gateway::pool::ServerKey;
 use std::time::Duration;
 use tests::ServerManagerTestHarness;
 use uuid::Uuid;
@@ -93,7 +93,7 @@ async fn test_get_status_returns_connecting_after_enable() {
     // Status is Connecting because we haven't completed the connection
     assert!(matches!(
         conn_status,
-        mcpmux_gateway::pool::ConnectionStatus::Connecting
+        beacongw_gateway::pool::ConnectionStatus::Connecting
     ));
 }
 
@@ -283,11 +283,11 @@ async fn test_multiple_servers_independent() {
 
     assert!(matches!(
         status1.0,
-        mcpmux_gateway::pool::ConnectionStatus::Connecting
+        beacongw_gateway::pool::ConnectionStatus::Connecting
     ));
     assert!(matches!(
         status2.0,
-        mcpmux_gateway::pool::ConnectionStatus::Connecting
+        beacongw_gateway::pool::ConnectionStatus::Connecting
     ));
 }
 
@@ -307,7 +307,7 @@ async fn test_disable_one_doesnt_affect_other() {
     let status2 = harness.manager.get_status(&key2).await.unwrap();
     assert!(matches!(
         status2.0,
-        mcpmux_gateway::pool::ConnectionStatus::Connecting
+        beacongw_gateway::pool::ConnectionStatus::Connecting
     ));
 }
 

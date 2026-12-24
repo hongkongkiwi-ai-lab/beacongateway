@@ -1,4 +1,4 @@
-# Contributing to MCPMux Desktop
+# Contributing to Beacon Gateway Desktop
 
 Thank you for your interest in contributing!
 

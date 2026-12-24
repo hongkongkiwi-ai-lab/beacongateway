@@ -1,8 +1,8 @@
-# McpMux on Cloudflare Containers
+# Beacon Gateway on Cloudflare Containers
 
-Run the full native `mcpmuxd` headless daemon inside [Cloudflare Containers](https://developers.cloudflare.com/containers/) using the repository root [`Dockerfile`](../../Dockerfile) (Rust `mcpmuxd` + `mcpmux-cli` + Node.js 22 `npx` + Python 3 `uv`/`uvx`).
+Run the full native `beacongw-server` headless daemon inside [Cloudflare Containers](https://developers.cloudflare.com/containers/) using the repository root [`Dockerfile`](../../Dockerfile) (Rust `beacongw-server` + `beacongw-cli` + Node.js 22 `npx` + Python 3 `uv`/`uvx`).
 
-Unlike the stateless Worker in [`deploy/cloudflare/`](../cloudflare/), this target runs the real `mcpmuxd` binary with:
+Unlike the stateless Worker in [`deploy/cloudflare/`](../cloudflare/), this target runs the real `beacongw-server` binary with:
 
 - Streamable HTTP MCP gateway (`/mcp`, `/servers/:id/mcp`, `/portals/:id/mcp`, `/health`, `/.well-known/*`, `/oauth/*`) on container port `45818`
 - Opt-in web management console (`/`, `/api/*`, `/oauth2redirect`) on container port `45820`
@@ -12,10 +12,10 @@ Unlike the stateless Worker in [`deploy/cloudflare/`](../cloudflare/), this targ
 
 Cloudflare Container filesystems reset whenever the container sleeps (`sleepAfter = '10m'`). To bootstrap server definitions and admin auth automatically on cold start:
 
-- Set `MCPMUX_ADMIN_TOKEN` (Worker secret, 32+ printable ASCII chars) to enable the web console and management API.
-- Optionally set `MCPMUX_SPACE_CONFIG_B64` (Worker secret: base64-encoded `{"mcpServers": {...}}` JSON) to pre-populate `/data/spaces/00000000-0000-0000-0000-000000000001.json` on startup.
-- Optionally set `MCPMUX_GATEWAY_TOML_B64` (Worker secret: base64-encoded `gateway.toml`) for TOML gateway policy/server config.
-- Set `MCPMUX_PUBLIC_BASE_URL` and `MCPMUX_ADMIN_ORIGIN` in your private Wrangler config to your deployed Worker origin (e.g. `https://mcpmux-container.<subdomain>.workers.dev`).
+- Set `BEACONGW_ADMIN_TOKEN` (Worker secret, 32+ printable ASCII chars) to enable the web console and management API.
+- Optionally set `BEACONGW_SPACE_CONFIG_B64` (Worker secret: base64-encoded `{"mcpServers": {...}}` JSON) to pre-populate `/data/spaces/00000000-0000-0000-0000-000000000001.json` on startup.
+- Optionally set `BEACONGW_GATEWAY_TOML_B64` (Worker secret: base64-encoded `gateway.toml`) for TOML gateway policy/server config.
+- Set `BEACONGW_PUBLIC_BASE_URL` and `BEACONGW_ADMIN_ORIGIN` in your private Wrangler config to your deployed Worker origin (e.g. `https://beacongw-container.<subdomain>.workers.dev`).
 
 For persistent SQLite/OAuth state that survives restarts, run the same container image on a persistent host (such as TrueNAS SCALE, Docker Compose, or a VPS).
 
@@ -25,6 +25,6 @@ From `deploy/cloudflare-container/` with Docker running locally (for `linux/amd6
 
 ```bash
 npm install
-wrangler secret put MCPMUX_ADMIN_TOKEN
+wrangler secret put BEACONGW_ADMIN_TOKEN
 wrangler deploy --config <your-private-wrangler.jsonc>
 ```

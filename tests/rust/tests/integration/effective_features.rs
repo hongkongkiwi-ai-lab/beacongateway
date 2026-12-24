@@ -18,14 +18,14 @@
 
 use std::sync::Arc;
 
-use mcpmux_core::{
+use beacongw_core::{
     normalize_workspace_root, FeatureSet, FeatureSetMember, FeatureSetRepository, MemberMode,
     MemberType, ServerFeature, ServerFeatureRepository, SpaceRepository, WorkspaceBinding,
     WorkspaceBindingRepository,
 };
-use mcpmux_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
-use mcpmux_gateway::{FeatureService, PrefixCacheService};
-use mcpmux_storage::{
+use beacongw_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
+use beacongw_gateway::{FeatureService, PrefixCacheService};
+use beacongw_storage::{
     Database, InboundClientRepository, SqliteFeatureSetRepository, SqliteServerFeatureRepository,
     SqliteSpaceBaseDirRepository, SqliteSpaceRepository, SqliteWorkspaceBindingRepository,
 };

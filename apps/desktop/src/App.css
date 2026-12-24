@@ -64,11 +64,11 @@
   animation-name: scale-in;
 }
 
-/* Logo hover effects — McpMux brand */
+/* Logo hover effects — Beacon Gateway brand */
 .logo {
   transition: filter 0.3s ease;
 }
 
-.logo.mcpmux:hover {
+.logo.beacongw:hover {
   filter: drop-shadow(0 0 1.5em rgb(var(--primary)));
 }

@@ -1,7 +1,7 @@
 services:
   gateway:
     build: .
-    image: mcpmux:headless
+    image: beacongw:headless
     network_mode: host
     restart: unless-stopped
     init: true
@@ -9,9 +9,9 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     environment:
-      MCPMUX_CONFIG: /etc/mcpmux.toml
+      BEACONGW_CONFIG: /etc/beacongw.toml
     volumes:
       - state:/data
-      - ./gateway.toml:/etc/mcpmux.toml:ro
+      - ./gateway.toml:/etc/beacongw.toml:ro
 volumes:
   state:

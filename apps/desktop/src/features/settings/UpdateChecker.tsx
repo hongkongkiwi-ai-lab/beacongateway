@@ -15,7 +15,7 @@ import {
   CardDescription,
   CardContent,
   Switch,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import { Download, Loader2, CheckCircle, AlertCircle, RefreshCw, RotateCcw } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -432,13 +432,13 @@ export function UpdateChecker() {
                   >
                     <RotateCcw className="mt-0.5 h-4 w-4 flex-shrink-0 animate-spin" />
                     <span>
-                      Installing v{updateInfo.version} — McpMux will close and reopen automatically.
+                      Installing v{updateInfo.version} — Beacon Gateway will close and reopen automatically.
                       This is expected; the app isn't crashing.
                     </span>
                   </div>
                 ) : (
                   <p className="text-xs text-[rgb(var(--muted))]">
-                    <strong>Note:</strong> When the download finishes, McpMux closes briefly to
+                    <strong>Note:</strong> When the download finishes, Beacon Gateway closes briefly to
                     install the update, then reopens on its own.
                   </p>
                 ))}

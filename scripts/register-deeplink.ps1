@@ -1,6 +1,6 @@
-# McpMux Deep Link Registration Script
+# Beacon Gateway Deep Link Registration Script
 # 
-# Registers the mcpmux:// URL scheme handler for development.
+# Registers the beacongw:// URL scheme handler for development.
 # Run this script once after cloning the repo (no admin required).
 #
 # Usage:
@@ -17,9 +17,9 @@ param(
     [string]$ExePath
 )
 
-$scheme = "mcpmux"
+$scheme = "beacongw"
 $regPath = "HKCU:\Software\Classes\$scheme"
-$displayName = "McpMux"
+$displayName = "Beacon Gateway"
 
 # Handle unregister
 if ($Unregister) {
@@ -46,16 +46,16 @@ if (-not $ExePath) {
     $repoRoot = Split-Path -Parent $scriptDir
     
     # Check for debug build first, then release
-    $debugExe = Join-Path $repoRoot "target\debug\mcpmux.exe"
-    $releaseExe = Join-Path $repoRoot "target\release\mcpmux.exe"
+    $debugExe = Join-Path $repoRoot "target\debug\beacongw.exe"
+    $releaseExe = Join-Path $repoRoot "target\release\beacongw.exe"
     
     if (Test-Path $debugExe) {
         $ExePath = $debugExe
     } elseif (Test-Path $releaseExe) {
         $ExePath = $releaseExe
     } else {
-        Write-Host "✗ Could not find mcpmux.exe" -ForegroundColor Red
-        Write-Host "  Run 'cargo build -p mcpmux' first, or specify -ExePath" -ForegroundColor Yellow
+        Write-Host "✗ Could not find beacongw.exe" -ForegroundColor Red
+        Write-Host "  Run 'cargo build -p beacongw' first, or specify -ExePath" -ForegroundColor Yellow
         Write-Host ""
         Write-Host "  Usage:" -ForegroundColor Gray
         Write-Host "    .\register-deeplink.ps1              # Auto-find and register" -ForegroundColor White

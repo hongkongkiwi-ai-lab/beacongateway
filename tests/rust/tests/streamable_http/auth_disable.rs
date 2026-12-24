@@ -16,15 +16,15 @@ use axum::{
     routing::{get, post},
     Router,
 };
-use mcpmux_core::{DomainEvent, ServerDiscoveryService, ServerLogManager};
-use mcpmux_gateway::{
+use beacongw_core::{DomainEvent, ServerDiscoveryService, ServerLogManager};
+use beacongw_gateway::{
     mcp::mcp_oauth_middleware,
     server::{
         oauth_metadata, resource_metadata, AppState, DependenciesBuilder, GatewayDependencies,
         GatewayState, ServiceContainer,
     },
 };
-use mcpmux_storage::SqliteSpaceRepository;
+use beacongw_storage::SqliteSpaceRepository;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
@@ -38,7 +38,7 @@ use tests::mocks::*;
 async fn echo_client_id(req: Request<Body>) -> Response {
     let cid = req
         .headers()
-        .get("x-mcpmux-client-id")
+        .get("x-beacongw-client-id")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
@@ -62,7 +62,7 @@ impl Harness {
         let database = Arc::new(tokio::sync::Mutex::new(test_db.db));
 
         let space_repo = Arc::new(SqliteSpaceRepository::new(database.clone()));
-        let space = mcpmux_core::domain::Space {
+        let space = beacongw_core::domain::Space {
             id: space_id,
             name: "Test Space".to_string(),
             icon: None,
@@ -72,10 +72,10 @@ impl Harness {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        mcpmux_core::SpaceRepository::create(&*space_repo, &space)
+        beacongw_core::SpaceRepository::create(&*space_repo, &space)
             .await
             .expect("create space");
-        mcpmux_core::SpaceRepository::set_default(&*space_repo, &space_id)
+        beacongw_core::SpaceRepository::set_default(&*space_repo, &space_id)
             .await
             .expect("set default");
 
@@ -84,21 +84,21 @@ impl Harness {
             .with_credential_repo(Arc::new(MockCredentialRepository::new()))
             .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
             .with_feature_repo(Arc::new(MockServerFeatureRepository::new())
-                as Arc<dyn mcpmux_core::ServerFeatureRepository>)
+                as Arc<dyn beacongw_core::ServerFeatureRepository>)
             .with_feature_set_repo(Arc::new(MockFeatureSetRepository::new())
-                as Arc<dyn mcpmux_core::FeatureSetRepository>)
+                as Arc<dyn beacongw_core::FeatureSetRepository>)
             .with_server_discovery(Arc::new(ServerDiscoveryService::new(
                 std::path::PathBuf::from("test-data"),
                 std::path::PathBuf::from("test-spaces"),
             )))
             .with_log_manager(Arc::new(ServerLogManager::new(
-                mcpmux_core::LogConfig::default(),
+                beacongw_core::LogConfig::default(),
             )))
             .with_database(database)
             .build()
             .expect("build dependencies");
         let deps = GatewayDependencies {
-            space_repo: space_repo as Arc<dyn mcpmux_core::SpaceRepository>,
+            space_repo: space_repo as Arc<dyn beacongw_core::SpaceRepository>,
             ..deps
         };
 
@@ -190,7 +190,7 @@ async fn authless_gateway_accepts_request_without_token() {
     );
     // The middleware injected an anonymous identity rather than rejecting.
     let body = resp.text().await.unwrap();
-    assert_eq!(body, "mcpmux-anonymous");
+    assert_eq!(body, "beacongw-anonymous");
 }
 
 #[tokio::test]
@@ -325,7 +325,7 @@ async fn origin_guard_applies_when_auth_is_required_too() {
 #[tokio::test]
 async fn oversized_mcp_bodies_are_refused() {
     let h = Harness::start(true).await;
-    let body = vec![b' '; mcpmux_gateway::mcp::MAX_MCP_REQUEST_BODY + 1];
+    let body = vec![b' '; beacongw_gateway::mcp::MAX_MCP_REQUEST_BODY + 1];
     let status = reqwest::Client::new()
         .post(&h.url)
         .header("content-type", "application/json")
@@ -370,7 +370,7 @@ async fn oversized_chunked_mcp_bodies_are_refused() {
         .is_err();
     let chunk = vec![b' '; 1024 * 1024];
     let header = format!("{:x}\r\n", chunk.len());
-    for _ in 0..(mcpmux_gateway::mcp::MAX_MCP_REQUEST_BODY / chunk.len() + 1) {
+    for _ in 0..(beacongw_gateway::mcp::MAX_MCP_REQUEST_BODY / chunk.len() + 1) {
         if write_failed {
             break; // the server already answered and closed
         }
@@ -405,7 +405,7 @@ async fn oversized_bodies_on_other_routes_are_refused() {
     let router = Router::new()
         .route("/oauth/token", post(|| async { "ok" }))
         .layer(axum::middleware::from_fn(
-            mcpmux_gateway::server::logging_middleware::http_logging_middleware,
+            beacongw_gateway::server::logging_middleware::http_logging_middleware,
         ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/oauth/token", listener.local_addr().unwrap());
@@ -413,7 +413,7 @@ async fn oversized_bodies_on_other_routes_are_refused() {
         axum::serve(listener, router).await.unwrap();
     });
 
-    let big = vec![b'a'; mcpmux_gateway::server::logging_middleware::MAX_NON_MCP_REQUEST_BODY + 1];
+    let big = vec![b'a'; beacongw_gateway::server::logging_middleware::MAX_NON_MCP_REQUEST_BODY + 1];
     let status = reqwest::Client::new()
         .post(&url)
         .body(big)

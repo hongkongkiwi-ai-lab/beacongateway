@@ -6,7 +6,7 @@
  * "Mapped" segment (folders that have an explicit binding), alongside the
  * existing "Unmapped" one, so the two stay mutually exclusive.
  *
- * `@mcpmux/ui` is aliased to the real source in vitest.config so the real
+ * `@beacongw/ui` is aliased to the real source in vitest.config so the real
  * controls render.
  */
 

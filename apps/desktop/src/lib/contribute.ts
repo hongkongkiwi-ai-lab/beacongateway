@@ -14,16 +14,16 @@ import { openUrl } from '@/lib/api/gateway';
 
 export const CONTRIBUTE = {
   /** Main desktop + gateway repo. */
-  repo: 'https://github.com/mcpmux/mcp-mux',
+  repo: 'https://github.com/beacongw/mcp-mux',
   /** Community-maintained server-definition registry. */
-  serversRepo: 'https://github.com/mcpmux/mcp-servers',
+  serversRepo: 'https://github.com/beacongw/mcp-servers',
   /** Marketing site. */
-  site: 'https://mcpmux.com',
+  site: 'https://beacongateway.dev',
   /** New bug report, pre-filled with the bug_report template. */
-  bug: 'https://github.com/mcpmux/mcp-mux/issues/new?template=bug_report.yml',
+  bug: 'https://github.com/beacongw/mcp-mux/issues/new?template=bug_report.yml',
   /** Feature request for the app itself, pre-filled with the feature_request template. */
   featureRequest:
-    'https://github.com/mcpmux/mcp-mux/issues/new?template=feature_request.yml',
+    'https://github.com/beacongw/mcp-mux/issues/new?template=feature_request.yml',
   /**
    * Request a new server definition in the community registry. Opens the
    * `request-server.yml` issue template and encodes the user's search term
@@ -31,7 +31,7 @@ export const CONTRIBUTE = {
    */
   requestServer(searchTerm?: string): string {
     const base =
-      'https://github.com/mcpmux/mcp-servers/issues/new?template=request-server.yml';
+      'https://github.com/beacongw/mcp-servers/issues/new?template=request-server.yml';
     if (!searchTerm) return base;
     const title = encodeURIComponent(`[Request] ${searchTerm.slice(0, 120)}`);
     return `${base}&title=${title}`;
@@ -41,10 +41,10 @@ export const CONTRIBUTE = {
    * CONTRIBUTING guide. Server definitions are JSON files landed via PR,
    * not issues, so we send users straight down the fork → PR path.
    */
-  contributeServer: 'https://github.com/mcpmux/mcp-servers/blob/main/CONTRIBUTING.md',
+  contributeServer: 'https://github.com/beacongw/mcp-servers/blob/main/CONTRIBUTING.md',
   /** Report a bug in an existing server definition. */
   serverDefinitionBug:
-    'https://github.com/mcpmux/mcp-servers/issues/new?template=bug-report.yml',
+    'https://github.com/beacongw/mcp-servers/issues/new?template=bug-report.yml',
 } as const;
 
 /**

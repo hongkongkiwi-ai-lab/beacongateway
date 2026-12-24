@@ -1,4 +1,4 @@
-# McpMux headless
+# Beacon Gateway headless
 
 Manage upstream MCP servers, OAuth, clients and permissions from the [embedded local web console](docs/headless.md#local-web-console). No desktop runtime is required.
 
@@ -8,18 +8,18 @@ This fork adds per-server HTTP endpoints, declarative server configuration and a
 
 ---
 
-# McpMux
+# Beacon Gateway
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![GitHub release](https://img.shields.io/github/v/release/mcpmux/mcp-mux)](https://github.com/mcpmux/mcp-mux/releases)
-[![CI](https://github.com/mcpmux/mcp-mux/actions/workflows/ci.yml/badge.svg)](https://github.com/mcpmux/mcp-mux/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/beacongw/mcp-mux)](https://github.com/beacongw/mcp-mux/releases)
+[![CI](https://github.com/beacongw/mcp-mux/actions/workflows/ci.yml/badge.svg)](https://github.com/beacongw/mcp-mux/actions/workflows/ci.yml)
 ![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
 
 ### One app to manage all your MCP servers across every AI client.
 
-**[Website](https://mcpmux.com)** · **[Download](https://mcpmux.com/download)** · **[Discover Servers](https://mcpmux.com)** · **[Features](https://mcpmux.com/features)** · **[Discord](https://discord.gg/b4RDmwAHAN)**
+**[Website](https://beacongateway.dev)** · **[Download](https://beacongateway.dev/download)** · **[Discover Servers](https://beacongateway.dev)** · **[Features](https://beacongateway.dev/features)** · **[Discord](https://discord.gg/b4RDmwAHAN)**
 
 ---
 
@@ -46,15 +46,15 @@ And those API keys? Sitting in **plain-text JSON files** anyone on your machine 
 
 ## The Fix
 
-McpMux is a desktop app that runs a local MCP gateway. You configure servers once — every AI client connects through a single URL.
+Beacon Gateway is a desktop app that runs a local MCP gateway. You configure servers once — every AI client connects through a single URL.
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
-│  With McpMux: one gateway, every client                                 │
+│  With Beacon Gateway: one gateway, every client                                 │
 │                                                                         │
 │  Cursor       ─┐                                                        │
 │  Claude       ─┤                  ┌──→  GitHub                          │
-│  VS Code      ─┼──→  McpMux      ├──→  Slack                           │
+│  VS Code      ─┼──→  Beacon Gateway      ├──→  Slack                           │
 │  Windsurf     ─┤   localhost:45818├──→  PostgreSQL                      │
 │  Any client   ─┘                  └──→  + all your servers              │
 │                                                                         │
@@ -62,11 +62,11 @@ McpMux is a desktop app that runs a local MCP gateway. You configure servers onc
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-Add a server in McpMux and every connected client picks it up instantly — no restart, no manual refresh. Remove a tool or update a prompt? Every client knows immediately.
+Add a server in Beacon Gateway and every connected client picks it up instantly — no restart, no manual refresh. Remove a tool or update a prompt? Every client knows immediately.
 
-Lightweight and cross-platform — built in Rust with Tauri 2, McpMux uses minimal CPU and memory while running quietly in your system tray on Windows, macOS, and Linux.
+Lightweight and cross-platform — built in Rust with Tauri 2, Beacon Gateway uses minimal CPU and memory while running quietly in your system tray on Windows, macOS, and Linux.
 
-![McpMux Dashboard](docs/screenshots/space-switcher.png)
+![Beacon Gateway Dashboard](docs/screenshots/space-switcher.png)
 
 ---
 
@@ -79,7 +79,7 @@ Lightweight and cross-platform — built in Rust with Tauri 2, McpMux uses minim
 ```json
 {
   "mcpServers": {
-    "mcpmux": {
+    "beacongw": {
       "type": "http",
       "url": "http://localhost:45818/mcp"
     }
@@ -89,7 +89,7 @@ Lightweight and cross-platform — built in Rust with Tauri 2, McpMux uses minim
 
 **3.** Done. Every tool from every server is available in every client, right now.
 
-McpMux routes calls to the right server, refreshes OAuth tokens automatically, and keeps credentials encrypted in your OS keychain — you never think about it again. It also keeps **itself** current: new versions download and install on launch by default (toggle in Settings), so a restart is all it takes.
+Beacon Gateway routes calls to the right server, refreshes OAuth tokens automatically, and keeps credentials encrypted in your OS keychain — you never think about it again. It also keeps **itself** current: new versions download and install on launch by default (toggle in Settings), so a restart is all it takes.
 
 ---
 
@@ -97,19 +97,19 @@ McpMux routes calls to the right server, refreshes OAuth tokens automatically, a
 
 ### All Your Servers, One Place
 
-No more duplicating server configs across Cursor, Claude, VS Code, and Windsurf. Install a server in McpMux and it's immediately available everywhere. Expand any server to inspect its tools, prompts, and resources. See live connection status. OAuth tokens refresh automatically in the background.
+No more duplicating server configs across Cursor, Claude, VS Code, and Windsurf. Install a server in Beacon Gateway and it's immediately available everywhere. Expand any server to inspect its tools, prompts, and resources. See live connection status. OAuth tokens refresh automatically in the background.
 
 ![Server Management — Azure, AWS, Notion, Docker, Slack all connected](docs/screenshots/servers.png)
 
 ### 100+ Servers, One Click
 
-Stop hunting for MCP server repos and hand-writing transport configs. Browse a curated registry of 100+ servers — GitHub, Slack, PostgreSQL, Docker, Notion, AWS, Azure, and more. Click install, enter your credentials, and the server is live across every AI client you use. You can also browse the full registry at [mcpmux.com](https://mcpmux.com).
+Stop hunting for MCP server repos and hand-writing transport configs. Browse a curated registry of 100+ servers — GitHub, Slack, PostgreSQL, Docker, Notion, AWS, Azure, and more. Click install, enter your credentials, and the server is live across every AI client you use. You can also browse the full registry at [beacongateway.dev](https://beacongateway.dev).
 
 ![Discover — browse 100+ servers and install with one click](docs/screenshots/discover.png)
 
-The full registry is also available on the web at [mcpmux.com](https://mcpmux.com) — with search, categories, and one-click install via deep links.
+The full registry is also available on the web at [beacongateway.dev](https://beacongateway.dev) — with search, categories, and one-click install via deep links.
 
-![mcpmux.com — server registry on the web](docs/screenshots/discover-web.png)
+![beacongateway.dev — server registry on the web](docs/screenshots/discover-web.png)
 
 ### Workspaces That Keep Things Separate
 
@@ -119,7 +119,7 @@ Create isolated Spaces — each with their own servers, credentials, and permiss
 
 ### Different Tools for Different Folders
 
-Your AI client tells McpMux which folder it's working in (its MCP *root*). McpMux uses that to **route each workspace to its own toolset** — open your backend repo and the AI sees your database and deploy tools; open a docs folder and it sees only search and filesystem. Map a folder once in the **Workspaces** tab (or let the AI do it — see below) and every future session from that exact path resolves automatically. Matching is per-folder and exact, so nothing leaks across projects.
+Your AI client tells Beacon Gateway which folder it's working in (its MCP *root*). Beacon Gateway uses that to **route each workspace to its own toolset** — open your backend repo and the AI sees your database and deploy tools; open a docs folder and it sees only search and filesystem. Map a folder once in the **Workspaces** tab (or let the AI do it — see below) and every future session from that exact path resolves automatically. Matching is per-folder and exact, so nothing leaks across projects.
 
 ![Workspaces — map a folder to the Space and FeatureSet it should get](docs/screenshots/workspaces.png)
 
@@ -137,13 +137,13 @@ Cursor, VS Code, Windsurf, Claude Code — see every AI app connected to your ga
 
 ### Let Your AI Curate Its Own Toolset
 
-Hand an assistant a hundred tools and it burns tokens and reaches for the wrong one. McpMux ships a built-in **Tool Optimization** capability so the AI can keep *itself* lean — straight from chat, no config files.
+Hand an assistant a hundred tools and it burns tokens and reaches for the wrong one. Beacon Gateway ships a built-in **Tool Optimization** capability so the AI can keep *itself* lean — straight from chat, no config files.
 
 Start a request with **`@mux`** and the assistant can:
 
-- **Discover** what's available — `mcpmux_list_spaces`, `mcpmux_list_all_tools`, `mcpmux_search_tools`
-- **Compose** a focused FeatureSet of just the tools it needs — `mcpmux_manage_feature_set`
-- **Pin** the current folder to that set so it sticks — `mcpmux_bind_current_workspace`
+- **Discover** what's available — `beacongw_list_spaces`, `beacongw_list_all_tools`, `beacongw_search_tools`
+- **Compose** a focused FeatureSet of just the tools it needs — `beacongw_manage_feature_set`
+- **Pin** the current folder to that set so it sticks — `beacongw_bind_current_workspace`
 
 ![Tool Optimization — the built-in self-management tools the AI drives, reads silent and writes gated](docs/screenshots/tool-optimization.png)
 
@@ -157,7 +157,7 @@ Reads are silent; anything that changes your setup pops a **one-click approval d
 
 ## Security
 
-MCP defaults to plain-text config files with raw API keys. McpMux replaces that with defense in depth:
+MCP defaults to plain-text config files with raw API keys. Beacon Gateway replaces that with defense in depth:
 
 - **OS Keychain** — secrets in platform-native secure storage (DPAPI on Windows, Keychain on macOS, libsecret on Linux), never in plain-text files
 - **AES-256-GCM** — field-level database encryption for all sensitive data
@@ -173,19 +173,19 @@ All MCP traffic stays on your machine. Cloud sync (optional, coming soon) only c
 
 ## Getting Started
 
-**1. [Download McpMux](https://mcpmux.com/download)** — Windows, macOS, Linux
+**1. [Download Beacon Gateway](https://beacongateway.dev/download)** — Windows, macOS, Linux
 
-**2. Add servers** — use the Discover tab to browse 100+ servers, or [explore servers on mcpmux.com](https://mcpmux.com) and install with one click
+**2. Add servers** — use the Discover tab to browse 100+ servers, or [explore servers on beacongateway.dev](https://beacongateway.dev) and install with one click
 
 **3. Paste the config** — copy the snippet from the Dashboard into your AI clients
 
 That's the last config file you'll ever touch.
 
-> **Linux quick install:** `curl -fsSL https://install.mcpmux.com | bash`
+> **Linux quick install:** `curl -fsSL https://install.beacongateway.dev | bash`
 >
-> **macOS via Homebrew:** `brew install --cask mcpmux/tap/mcpmux`
+> **macOS via Homebrew:** `brew install --cask beacongw/tap/beacongw`
 >
-> See [mcpmux.com/download](https://mcpmux.com/download) for all platforms and install methods.
+> See [beacongateway.dev/download](https://beacongateway.dev/download) for all platforms and install methods.
 
 ---
 
@@ -193,7 +193,7 @@ That's the last config file you'll ever touch.
 
 **Quick install** (detects your distro automatically):
 ```bash
-curl -fsSL https://install.mcpmux.com | bash
+curl -fsSL https://install.beacongateway.dev | bash
 ```
 
 <details>
@@ -201,26 +201,26 @@ curl -fsSL https://install.mcpmux.com | bash
 
 **Debian / Ubuntu** (APT repository for automatic updates):
 ```bash
-curl -fsSL https://install.mcpmux.com/apt | sudo bash
+curl -fsSL https://install.beacongateway.dev/apt | sudo bash
 ```
 
 **Fedora / RHEL** (from GitHub Releases):
 ```bash
 # Download the latest .rpm
-sudo dnf install https://github.com/mcpmux/mcp-mux/releases/latest/download/mcpmux-0.0.12-1.amd64.rpm
+sudo dnf install https://github.com/beacongw/mcp-mux/releases/latest/download/beacongw-0.0.12-1.amd64.rpm
 ```
 
 **Arch Linux** (AUR):
 ```bash
-yay -S mcpmux-bin
+yay -S beacongw-bin
 ```
 
 **AppImage** (any distro):
 ```bash
-curl -fsSL https://install.mcpmux.com | bash  # auto-detects, falls back to AppImage
+curl -fsSL https://install.beacongateway.dev | bash  # auto-detects, falls back to AppImage
 ```
 
-Or download directly from [GitHub Releases](https://github.com/mcpmux/mcp-mux/releases/latest).
+Or download directly from [GitHub Releases](https://github.com/beacongw/mcp-mux/releases/latest).
 
 </details>
 
@@ -246,10 +246,10 @@ Built with **Tauri 2** (Rust + React 19), **Axum** for the gateway, **ring** for
 mcp-mux/
 ├── apps/desktop/          # Tauri desktop app (React + Rust)
 ├── crates/
-│   ├── mcpmux-core/       # Domain logic
-│   ├── mcpmux-gateway/    # HTTP gateway, OAuth, routing
-│   ├── mcpmux-storage/    # SQLite + encryption + OS keychain
-│   └── mcpmux-mcp/        # MCP protocol
+│   ├── beacongw-core/       # Domain logic
+│   ├── beacongw-gateway/    # HTTP gateway, OAuth, routing
+│   ├── beacongw-storage/    # SQLite + encryption + OS keychain
+│   └── beacongw-mcp/        # MCP protocol
 ├── packages/ui/           # Shared UI components
 └── tests/                 # Unit, integration, E2E tests
 ```
@@ -258,10 +258,10 @@ mcp-mux/
 
 ## Links
 
-- **Website & Server Discovery** — [mcpmux.com](https://mcpmux.com)
-- **Download** — [mcpmux.com/download](https://mcpmux.com/download)
-- **Features** — [mcpmux.com/features](https://mcpmux.com/features)
-- **Server Definitions Repo** — [github.com/mcpmux/mcp-servers](https://github.com/mcpmux/mcp-servers)
+- **Website & Server Discovery** — [beacongateway.dev](https://beacongateway.dev)
+- **Download** — [beacongateway.dev/download](https://beacongateway.dev/download)
+- **Features** — [beacongateway.dev/features](https://beacongateway.dev/features)
+- **Server Definitions Repo** — [github.com/beacongw/mcp-servers](https://github.com/beacongw/mcp-servers)
 - **Community Chat** — [Discord](https://discord.gg/b4RDmwAHAN)
 
 ## Contributing

@@ -3,9 +3,9 @@
 //! Tests for feature set CRUD, builtin types (All, Default, ServerAll),
 //! and feature member composition.
 
-use mcpmux_core::domain::{FeatureSetMember, FeatureSetType, MemberMode};
-use mcpmux_core::repository::{FeatureSetRepository, SpaceRepository};
-use mcpmux_storage::{SqliteFeatureSetRepository, SqliteSpaceRepository};
+use beacongw_core::domain::{FeatureSetMember, FeatureSetType, MemberMode};
+use beacongw_core::repository::{FeatureSetRepository, SpaceRepository};
+use beacongw_storage::{SqliteFeatureSetRepository, SqliteSpaceRepository};
 use std::sync::Arc;
 use tests::{db::TestDatabase, fixtures};
 use tokio::sync::Mutex;

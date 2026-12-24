@@ -21,7 +21,7 @@ import {
   FolderPlus,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { PageHeader } from '@mcpmux/ui';
+import { PageHeader } from '@beacongw/ui';
 import { ConnectionCard } from '@/components/ConnectionCard';
 import { StarterToolsCard } from '@/components/StarterToolsNotice';
 import { useStarterToolSummary } from '@/hooks/useStarterToolSummary';
@@ -252,7 +252,7 @@ export function HomePage() {
   });
 
   // Keep the FeatureSets + Clients tiles live when those change anywhere —
-  // e.g. an MCP client composing a FeatureSet via `mcpmux_manage_feature_set`,
+  // e.g. an MCP client composing a FeatureSet via `beacongw_manage_feature_set`,
   // or a new app authenticating. Without this the counts go stale until a
   // Space switch or reload.
   const { subscribe } = useDomainEvents();

@@ -1,27 +1,27 @@
 [package]
-name = "mcpmux-cli"
+name = "beacongw-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "McpMux operator CLI — talks to a running mcpmuxd over its local control socket"
+description = "Beacon Gateway operator CLI — talks to a running beacongw-server over its local control socket"
 
 [[bin]]
-name = "mcpmux-cli"
+name = "beacongw"
 path = "src/main.rs"
 
 [lib]
-name = "mcpmux_cli"
+name = "beacongw_cli"
 path = "src/lib.rs"
 
 [dependencies]
 rmcp.workspace = true
 reqwest.workspace = true
-mcpmux-control.workspace = true
-mcpmux-runtime.workspace = true
+beacongw-control.workspace = true
+beacongw-runtime.workspace = true
 # Only for configure_child_process_platform (already a transitive dependency
-# through mcpmux-runtime).
-mcpmux-gateway.workspace = true
+# through beacongw-runtime).
+beacongw-gateway.workspace = true
 
 clap.workspace = true
 

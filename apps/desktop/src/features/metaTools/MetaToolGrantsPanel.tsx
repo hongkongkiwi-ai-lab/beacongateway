@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, KeyRound, Loader2, ShieldCheck, Trash2 } from 'lucide-react';
-import { Button, Card, CardContent, CardHeader, CardTitle, Switch } from '@mcpmux/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle, Switch } from '@beacongw/ui';
 import { useSpaces } from '@/stores/selectors';
 import {
   getMetaToolsRequireApproval,
@@ -11,7 +11,7 @@ import {
 } from '@/lib/api/metaTools';
 
 /**
- * Approvals for the `mcpmux_*` self-management writes:
+ * Approvals for the `beacongw_*` self-management writes:
  *   1. The master "Require approval" switch — persisted; OFF auto-approves
  *      every write on this (trusted, local) machine.
  *   2. The session-scoped "always allow (client, tool)" grants, which live in
@@ -84,7 +84,7 @@ export function MetaToolGrantsPanel() {
           Tool-management approvals
         </CardTitle>
         <p className="mt-1 text-xs text-[rgb(var(--muted))]">
-          Control approval for the <code className="font-mono">mcpmux_*</code> writes a connected
+          Control approval for the <code className="font-mono">beacongw_*</code> writes a connected
           AI can make (create/update/delete feature sets, bind a workspace).
         </p>
       </CardHeader>
@@ -112,12 +112,12 @@ export function MetaToolGrantsPanel() {
               <p className="mt-0.5 text-xs text-[rgb(var(--muted))]">
                 {requireApproval === false ? (
                   <span className="text-amber-800 dark:text-amber-300">
-                    Off — every <code className="font-mono">mcpmux_*</code> write is applied without
+                    Off — every <code className="font-mono">beacongw_*</code> write is applied without
                     asking. Only leave this off on a machine where you trust every connected client.
                   </span>
                 ) : (
                   <>
-                    On — each <code className="font-mono">mcpmux_*</code> write prompts you to Allow
+                    On — each <code className="font-mono">beacongw_*</code> write prompts you to Allow
                     or Deny. Turn off to auto-approve on a trusted machine.
                   </>
                 )}

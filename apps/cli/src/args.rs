@@ -1,4 +1,4 @@
-//! `mcpmux` — operator CLI for a running McpMux daemon.
+//! `beacongw` — operator CLI for a running Beacon Gateway daemon.
 //!
 //! The CLI never touches the database. Every command is a request over the
 //! daemon's local Unix control socket; if the daemon is not running, the CLI
@@ -17,8 +17,8 @@ pub enum OutputMode {
 
 #[derive(Debug, Clone, Parser)]
 #[command(
-    name = "mcpmux-cli",
-    about = "McpMux operator CLI (talks to a running mcpmuxd)",
+    name = "beacongw",
+    about = "Beacon Gateway operator CLI (talks to a running beacongw-server)",
     version
 )]
 pub struct Cli {
@@ -26,7 +26,7 @@ pub struct Cli {
     pub command: Command,
 
     /// Persistent data directory. Must match the daemon's `--data-dir`.
-    #[arg(long, env = "MCPMUX_DATA_DIR", value_name = "PATH", global = true)]
+    #[arg(long, env = "BEACONGW_DATA_DIR", value_name = "PATH", global = true)]
     pub data_dir: Option<PathBuf>,
 
     /// Explicit control-socket path. Overrides the XDG-derived default.
@@ -143,7 +143,7 @@ pub enum DaemonCommand {
     /// Restart the daemon by SIGTERM-ing the live process, waiting for it to
     /// exit, and re-execing it with the same arguments. Refuses when the
     /// daemon runs under systemd; use `systemctl --user restart
-    /// mcpmux.service` there instead.
+    /// beacongw.service` there instead.
     Restart,
 }
 
@@ -560,7 +560,7 @@ pub enum SyncCommand {
         #[arg(long)]
         no_git_push: bool,
     },
-    /// Pull encrypted bundle from git, merge with local-only servers, and import into mcpmuxd.
+    /// Pull encrypted bundle from git, merge with local-only servers, and import into beacongw-server.
     Pull {
         #[arg(long, value_name = "SPACE")]
         space: Option<String>,

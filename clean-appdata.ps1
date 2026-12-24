@@ -1,10 +1,10 @@
-# Clean McpMux AppData for fresh start and migrations
+# Clean Beacon Gateway AppData for fresh start and migrations
 # This removes the database and any cached data
 
-$AppName = "com.mcpmux.desktop"
+$AppName = "com.beacongw.desktop"
 $AppDataPath = Join-Path $env:LOCALAPPDATA $AppName
 
-Write-Host "McpMux AppData Cleaner" -ForegroundColor Cyan
+Write-Host "Beacon Gateway AppData Cleaner" -ForegroundColor Cyan
 Write-Host "=======================" -ForegroundColor Cyan
 Write-Host ""
 
@@ -23,22 +23,22 @@ if (Test-Path $AppDataPath) {
     $confirm = Read-Host "Delete all contents? (Y/n)"
 
     if ($confirm -eq '' -or $confirm -eq 'y' -or $confirm -eq 'Y') {
-        # Check for running McpMux processes
-        $mcpmuxProcesses = Get-Process -Name "McpMux*", "mcpmux*" -ErrorAction SilentlyContinue
-        if ($mcpmuxProcesses) {
+        # Check for running Beacon Gateway processes
+        $beacongwProcesses = Get-Process -Name "Beacon Gateway*", "beacongw*" -ErrorAction SilentlyContinue
+        if ($beacongwProcesses) {
             Write-Host ""
-            Write-Host "⚠ McpMux is running! Processes found:" -ForegroundColor Yellow
-            $mcpmuxProcesses | ForEach-Object { Write-Host "  - $($_.ProcessName) (PID: $($_.Id))" -ForegroundColor Yellow }
+            Write-Host "⚠ Beacon Gateway is running! Processes found:" -ForegroundColor Yellow
+            $beacongwProcesses | ForEach-Object { Write-Host "  - $($_.ProcessName) (PID: $($_.Id))" -ForegroundColor Yellow }
             Write-Host ""
             $killConfirm = Read-Host "Kill these processes? (Y/n)"
             if ($killConfirm -eq '' -or $killConfirm -eq 'y' -or $killConfirm -eq 'Y') {
-                $mcpmuxProcesses | Stop-Process -Force
+                $beacongwProcesses | Stop-Process -Force
                 Write-Host "  Processes terminated." -ForegroundColor Gray
                 Start-Sleep -Seconds 1  # Give OS time to release file handles
             }
             else {
                 Write-Host ""
-                Write-Host "Cancelled. Please close McpMux first." -ForegroundColor Yellow
+                Write-Host "Cancelled. Please close Beacon Gateway first." -ForegroundColor Yellow
                 return
             }
         }
@@ -52,7 +52,7 @@ if (Test-Path $AppDataPath) {
         catch {
             Write-Host ""
             Write-Host "✗ Failed to clean AppData: $_" -ForegroundColor Red
-            Write-Host "  Make sure McpMux is not running." -ForegroundColor Yellow
+            Write-Host "  Make sure Beacon Gateway is not running." -ForegroundColor Yellow
         }
     }
     else {

@@ -10,7 +10,7 @@ import {
   ErrorCode,
 } from '@modelcontextprotocol/sdk/types.js';
 
-const identity = { name: 'mcpmux', version: '1.0.0' };
+const identity = { name: 'beacongw', version: '1.0.0' };
 
 async function upstream(env, id, run) {
   const url = new URL(env.SERVERS[id]);

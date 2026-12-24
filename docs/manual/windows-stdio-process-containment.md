@@ -1,9 +1,9 @@
 # Windows stdio process containment
 
-Technical record of how McpMux launches stdio MCP servers on Windows, why the
+Technical record of how Beacon Gateway launches stdio MCP servers on Windows, why the
 obvious approach does not work, and how to verify changes to it.
 
-Scope: `crates/mcpmux-gateway/src/pool/transport/stdio.rs`. (`mcpmux-mcp` has
+Scope: `crates/beacongw-gateway/src/pool/transport/stdio.rs`. (`beacongw-mcp` has
 its own spawn, but no shipped binary depends on that crate, so it is unchanged.)
 
 ## The symptom
@@ -156,10 +156,10 @@ windows = "0.62.2"
 
 # OAuth
 oauth2 = "5"
-mcpmux-core.workspace = true
+beacongw-core.workspace = true
 ```
 
-makes `oauth2`, `mcpmux-core` and `mcpmux-storage` **Windows-only**, and Linux
+makes `oauth2`, `beacongw-core` and `beacongw-storage` **Windows-only**, and Linux
 CI then fails with `cannot find module or crate`. Always place
 `[target.'cfg(windows)'.dependencies]` after every shared dependency.
 
@@ -169,7 +169,7 @@ table, not by reading it:
 
 ```python
 import tomllib
-d = tomllib.load(open("crates/mcpmux-gateway/Cargo.toml", "rb"))
+d = tomllib.load(open("crates/beacongw-gateway/Cargo.toml", "rb"))
 print(sorted(d.get("target", {}).get("cfg(windows)", {}).get("dependencies", {})))
 # expected: ['process-wrap', 'windows']
 ```

@@ -1,9 +1,9 @@
 //! Stored secrets are bound to their row: a ciphertext copied elsewhere does
 //! not decrypt, and values written by earlier builds are converted in place.
 
-use mcpmux_core::repository::{CredentialRepository, InstalledServerRepository, SpaceRepository};
-use mcpmux_core::{Credential, CredentialType};
-use mcpmux_storage::{
+use beacongw_core::repository::{CredentialRepository, InstalledServerRepository, SpaceRepository};
+use beacongw_core::{Credential, CredentialType};
+use beacongw_storage::{
     generate_master_key, Database, FieldEncryptor, SqliteCredentialRepository,
     SqliteInstalledServerRepository, SqliteSpaceRepository,
 };
@@ -21,7 +21,7 @@ struct Setup {
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = Arc::new(Mutex::new(
-        Database::open(&dir.path().join("mcpmux.db")).unwrap(),
+        Database::open(&dir.path().join("beacongw.db")).unwrap(),
     ));
     let enc = Arc::new(FieldEncryptor::new(&generate_master_key().unwrap()).unwrap());
     let space = fixtures::test_space("Test Space");
@@ -156,7 +156,7 @@ async fn values_from_earlier_builds_are_bound_and_still_read() {
 
 /// Once every stored value is bound, legacy-looking values are refused: a
 /// plaintext override or an unbound ciphertext put into the database later
-/// wasn't written by McpMux.
+/// wasn't written by Beacon Gateway.
 #[tokio::test]
 async fn once_everything_is_bound_unbound_values_are_refused() {
     let s = setup().await;
@@ -252,8 +252,8 @@ async fn a_value_copied_between_columns_of_one_row_does_not_decrypt() {
 /// earlier build is converted and still read.
 #[tokio::test]
 async fn client_secrets_are_bound_and_legacy_ones_converted() {
-    use mcpmux_core::{OutboundOAuthRegistration, OutboundOAuthRepository};
-    use mcpmux_storage::SqliteOutboundOAuthRepository;
+    use beacongw_core::{OutboundOAuthRegistration, OutboundOAuthRepository};
+    use beacongw_storage::SqliteOutboundOAuthRepository;
 
     let s = setup().await;
     let repo = SqliteOutboundOAuthRepository::new(Arc::clone(&s.db), Arc::clone(&s.enc));

@@ -1,7 +1,7 @@
 use tauri::State;
-use mcpmux_core::service::server_discovery::ServerDiscoveryService;
-use mcpmux_core::domain::server::ServerDefinition;
-use mcpmux_core::application::ServerAppService;
+use beacongw_core::service::server_discovery::ServerDiscoveryService;
+use beacongw_core::domain::server::ServerDefinition;
+use beacongw_core::application::ServerAppService;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 

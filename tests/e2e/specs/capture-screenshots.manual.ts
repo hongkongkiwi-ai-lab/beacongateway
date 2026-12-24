@@ -20,7 +20,7 @@
  *   pnpm exec wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/specs/capture-screenshots.manual.ts
  *
  * Prerequisites:
- *   - Desktop app built: `pnpm build` (needs target/release/mcpmux.exe)
+ *   - Desktop app built: `pnpm build` (needs target/release/beacongw.exe)
  *   - Mock bundle API fixtures updated: tests/e2e/mocks/mock-bundle-api/fixtures.ts
  *
  * To change what appears in screenshots, edit:
@@ -29,7 +29,7 @@
  *
  * Output:
  *   - docs/screenshots/*.png              (for README)
- *   - ../mcpmux.discover.ui/public/screenshots/*.png (for discover site)
+ *   - ../beacongw.discover.ui/public/screenshots/*.png (for discover site)
  */
 
 import path from 'path';
@@ -55,7 +55,7 @@ import { PRESEED } from '../mocks/screenshot-preseed';
 
 // Output paths
 const DOCS_DIR = path.resolve('./docs/screenshots');
-const DISCOVER_DIR = path.resolve('../mcpmux.discover.ui/public/screenshots');
+const DISCOVER_DIR = path.resolve('../beacongw.discover.ui/public/screenshots');
 
 function ensureDir(dir: string) {
   fs.mkdirSync(dir, { recursive: true });
@@ -573,7 +573,7 @@ describe('Screenshot Capture', function () {
       request_id: 'shot-approval',
       client_id: '00000000-0000-0000-0000-0000000000aa',
       payload: {
-        tool_name: 'mcpmux_manage_feature_set',
+        tool_name: 'beacongw_manage_feature_set',
         summary: "Create FeatureSet 'Frontend' in Space 'My Space' with 6 tool(s)",
         space_name: 'My Space',
         diff: {
@@ -967,7 +967,7 @@ describe('Screenshot Capture', function () {
       }
     } catch {
       console.warn('[screenshot] Discover dev server not running on port 3000, skipping');
-      console.warn('[screenshot] To capture: cd ../mcpmux.discover.ui && pnpm dev');
+      console.warn('[screenshot] To capture: cd ../beacongw.discover.ui && pnpm dev');
       return;
     }
 

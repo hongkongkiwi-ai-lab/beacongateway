@@ -13,7 +13,7 @@ export default defineConfig(async () => ({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
-      '@mcpmux/ui': path.resolve(__dirname, '../../packages/ui/src'),
+      '@beacongw/ui': path.resolve(__dirname, '../../packages/ui/src'),
     },
   },
 

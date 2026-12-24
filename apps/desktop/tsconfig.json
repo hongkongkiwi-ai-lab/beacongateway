@@ -24,7 +24,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["./src/*"],
-      "@mcpmux/ui": ["../../packages/ui/src"]
+      "@beacongw/ui": ["../../packages/ui/src"]
     }
   },
   "include": ["src"],

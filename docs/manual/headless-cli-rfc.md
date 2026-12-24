@@ -1,14 +1,14 @@
 # Headless daemon and CLI — RFC
 
 **Status:** Proposed (PR #1 of the headless-cli-roadmap phases)
-**Owner:** McpMux maintainers
+**Owner:** Beacon Gateway maintainers
 **Operations:** [headless-daemon-operations.md](./headless-daemon-operations.md)
 **Related:** [`headless-cli-roadmap.md`](./headless-cli-roadmap.md)
 
 ## Purpose
 
-Add a Linux headless deployment of McpMux without removing the desktop application:
-a long-running `mcpmuxd` daemon plus an operator CLI (`mcpmux`). The result
+Add a Linux headless deployment of Beacon Gateway without removing the desktop application:
+a long-running `beacongw-server` daemon plus an operator CLI (`beacongw`). The result
 must not regress any desktop behaviour and must continue to work against
 existing user data.
 
@@ -38,8 +38,8 @@ a future, separately reviewed phase.
 **Resolved: file-backed keys on headless Linux, OS keychain on macOS, DPAPI on
 Windows.**
 
-`mcpmux-runtime` reuses the existing provider selection from
-`mcpmux_storage::create_key_provider`. On Linux with no Secret Service
+`beacongw-runtime` reuses the existing provider selection from
+`beacongw_storage::create_key_provider`. On Linux with no Secret Service
 available it falls back to `FileKeyProvider` (already 0700/0600-permissioned).
 A `--key-provider` flag (Phase 2) will let the operator force the policy.
 
@@ -49,10 +49,10 @@ that may not be available across SSH logins.
 
 ### Decision 4 — Desktop and daemon data directory
 
-**Resolved: separate profiles; explicit `mcpmux-cli config export|import` for
+**Resolved: separate profiles; explicit `beacongw-cli config export|import` for
 handoff. Concurrent access to the same data directory is forbidden.**
 
-The runtime acquires an exclusive `flock` on `<data_dir>/mcpmux.lock` at
+The runtime acquires an exclusive `flock` on `<data_dir>/beacongw.lock` at
 startup. The lock records the owning PID. If the desktop or the daemon is
 already holding the lock, the other process exits with an actionable error
 identifying the owner — never silently repairs or removes the lockfile.
@@ -63,10 +63,10 @@ CLI work). The roadmap defers a live handoff command.
 
 ## Target architecture
 
-The runtime crate (`mcpmux-runtime`) owns the bootstrap that the desktop
+The runtime crate (`beacongw-runtime`) owns the bootstrap that the desktop
 currently inlines in `apps/desktop/src-tauri/src/state/mod.rs`:
 
-1. Path resolution (`--data-dir` → `$XDG_STATE_HOME/mcpmux` fallback).
+1. Path resolution (`--data-dir` → `$XDG_STATE_HOME/beacongw` fallback).
 2. Exclusive data-dir lock with PID-stamped error.
 3. Key-provider selection (auto now, `--key-provider` in Phase 2).
 4. SQLite + migrations + 11 repository handles + `FieldEncryptor`.
@@ -77,9 +77,9 @@ currently inlines in `apps/desktop/src-tauri/src/state/mod.rs`:
 9. Optional single shared `EventBus` bridged from the gateway's broadcast.
 
 Both `apps/desktop/src-tauri` and the new `apps/daemon` call into the same
-crate. No Tauri dependency is allowed in `mcpmux-runtime`,
-`mcpmux-core`, `mcpmux-gateway`, or `mcpmux-storage` — verified before the
-PR lands by `cargo tree -p mcpmux-runtime | grep tauri`.
+crate. No Tauri dependency is allowed in `beacongw-runtime`,
+`beacongw-core`, `beacongw-gateway`, or `beacongw-storage` — verified before the
+PR lands by `cargo tree -p beacongw-runtime | grep tauri`.
 
 ## Compatibility rules
 
@@ -94,7 +94,7 @@ PR lands by `cargo tree -p mcpmux-runtime | grep tauri`.
   `keychain` fails rather than falling back, and `file` selects the existing
   owner-only file provider on Unix.
 - **Desktop behaviour is unchanged.** The desktop refactor is a pure
-  rearrangement: `AppState::new` delegates to `mcpmux-runtime::RuntimeBuilder`,
+  rearrangement: `AppState::new` delegates to `beacongw-runtime::RuntimeBuilder`,
   the duplicated gateway construction in `lib.rs` and `commands/gateway.rs`
   collapses to a single helper, and all Tauri-specific seams (approval
   publisher, domain-event bridge, file watcher) remain in the desktop.
@@ -103,13 +103,13 @@ PR lands by `cargo tree -p mcpmux-runtime | grep tauri`.
 
 | Item | Name |
 | --- | --- |
-| Daemon binary | `mcpmuxd` |
-| CLI binary (Phase 3) | `mcpmux-cli` (package `mcpmux-cli`; the desktop app already owns the `mcpmux` binary/product name) |
-| Runtime crate | `mcpmux-runtime` |
-| Control protocol crate | `mcpmux-control` |
-| systemd unit | `mcpmux.service` |
-| Control socket | `$XDG_RUNTIME_DIR/mcpmux/<data-dir-id>/control.sock` (0600), one per data directory |
-| Data dir | `$XDG_STATE_HOME/mcpmux` (or `--data-dir`) |
+| Daemon binary | `beacongw-server` |
+| CLI binary (Phase 3) | `beacongw-cli` (package `beacongw-cli`; the desktop app already owns the `beacongw` binary/product name) |
+| Runtime crate | `beacongw-runtime` |
+| Control protocol crate | `beacongw-control` |
+| systemd unit | `beacongw.service` |
+| Control socket | `$XDG_RUNTIME_DIR/beacongw/<data-dir-id>/control.sock` (0600), one per data directory |
+| Data dir | `$XDG_STATE_HOME/beacongw` (or `--data-dir`) |
 | Logs dir | `<data-dir>/logs` (or `--log-dir`) |
 | Default port | `127.0.0.1:45818` (existing `DEFAULT_GATEWAY_PORT`) |
 
@@ -119,13 +119,13 @@ This RFC originally covered **Phase 0 + Phase 1**. The workspace now also
 contains the Phase 2 (doctor), Phase 3 and Phase 4 implementations:
 
 - Phase 2 (headless secrets and lifecycle) — **partially implemented**:
-  `mcpmux-cli doctor` audits data dir, lock, key-file permissions, database,
+  `beacongw-cli doctor` audits data dir, lock, key-file permissions, database,
   listener, registry reachability, and server executables. Permission checks
   are enforced by `doctor` (`FAIL` on world-readable keys) rather than
   refusing startup; startup refusal remains Phase 2 work.
 - Phase 3 (control socket, CLI, read-only commands) — **implemented**:
-  `mcpmux-control` (versioned wire protocol) + the daemon's Unix control
-  socket + `mcpmux-cli` read-only commands.
+  `beacongw-control` (versioned wire protocol) + the daemon's Unix control
+  socket + `beacongw-cli` read-only commands.
 - Phase 4 (mutating CLI, config export/import, workspace snippet) —
   **implemented**: Space / FeatureSet / server / base-dir / workspace-binding
   mutations, `config export|export-space|import|validate`, and
@@ -142,9 +142,9 @@ Still NOT covered:
 
 On Linux, install and start a per-user service with:
 
-    mcpmuxd service install --key-provider file
+    beacongw-server service install --key-provider file
 
-The command writes the user systemd mcpmux.service unit, runs systemctl
+The command writes the user systemd beacongw.service unit, runs systemctl
 --user daemon-reload, enables the unit, and restarts it. The generated unit
 preserves all supplied daemon options and always binds the gateway to loopback.
 
@@ -156,9 +156,9 @@ roadmap.
 
 | Layer | Required coverage | Where |
 | --- | --- | --- |
-| `mcpmux-runtime` | path resolution, lock acquire/conflict, migrations, key-provider, GatewayDependencies build, shutdown | `tests/rust/tests/runtime/` |
-| `mcpmux-control` | frame round-trip, oversized-frame rejection, stable method names, error envelope | `crates/mcpmux-control/src/lib.rs` unit tests |
-| `mcpmuxd` control socket | spawn → socket ready → ping/status, protocol-version mismatch, unknown method, live event stream → SIGTERM → clean exit | `apps/daemon/tests/daemon.rs` |
+| `beacongw-runtime` | path resolution, lock acquire/conflict, migrations, key-provider, GatewayDependencies build, shutdown | `tests/rust/tests/runtime/` |
+| `beacongw-control` | frame round-trip, oversized-frame rejection, stable method names, error envelope | `crates/beacongw-control/src/lib.rs` unit tests |
+| `beacongw-server` control socket | spawn → socket ready → ping/status, protocol-version mismatch, unknown method, live event stream → SIGTERM → clean exit | `apps/daemon/tests/daemon.rs` |
 | Desktop smoke | `AppState::new` against fixture data-dir still produces a working state | existing desktop tests + `tests/rust/tests/runtime/bootstrap.rs` |
 
 Per the roadmap: every test uses a disposable `TempDir`. No test points at a
@@ -168,10 +168,10 @@ developer's real data directory or credential store.
 
 | Change | Rollback |
 | --- | --- |
-| New `mcpmux-runtime` crate | Revert commit; desktop `AppState::new` falls back to inlined bootstrap. |
-| New `mcpmux-control` crate + `apps/cli` | Delete the crate/`apps/cli` + remove from root `Cargo.toml`; the daemon compiles without the control socket module. |
+| New `beacongw-runtime` crate | Revert commit; desktop `AppState::new` falls back to inlined bootstrap. |
+| New `beacongw-control` crate + `apps/cli` | Delete the crate/`apps/cli` + remove from root `Cargo.toml`; the daemon compiles without the control socket module. |
 | `apps/daemon` binary | Delete directory + remove from root `Cargo.toml`. |
-| Desktop delegating to runtime | Keep both code paths behind a feature flag? No — `mcpmux-runtime` is the only supported path going forward. Revert the whole PR. |
+| Desktop delegating to runtime | Keep both code paths behind a feature flag? No — `beacongw-runtime` is the only supported path going forward. Revert the whole PR. |
 | `tests/rust/tests/runtime/` | Remove the directory; no behavioural impact. |
 
 ## Out of scope

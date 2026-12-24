@@ -1,5 +1,5 @@
 /**
- * PostHog analytics for McpMux desktop app.
+ * PostHog analytics for Beacon Gateway desktop app.
  *
  * - Anonymous by default (no PII collected)
  * - Opt-out toggle available in Settings

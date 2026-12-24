@@ -1,5 +1,5 @@
 /**
- * The deep-link install modal (`mcpmux://install?server=...`) shows an auth
+ * The deep-link install modal (`beacongw://install?server=...`) shows an auth
  * badge for the server being installed. A `basic` (username/password) server
  * must not be labeled "API Key".
  */
@@ -44,7 +44,7 @@ function serverWithAuth(auth: AuthConfig): ServerDefinition {
     transport: { type: 'stdio', command: 'npx', args: [], env: {}, metadata: { inputs: [] } },
     categories: [],
     publisher: null,
-    source: { type: 'Registry', url: 'https://api.mcpmux.com', name: 'McpMux Registry' },
+    source: { type: 'Registry', url: 'https://api.beacongateway.dev', name: 'Beacon Gateway Registry' },
   } as ServerDefinition;
 }
 

@@ -4,7 +4,7 @@
 //! stack exactly as `build_router` wires it (unlike tests that mount handlers
 //! on their own `Router`).
 
-use mcpmux_gateway::{GatewayConfig, GatewayServerHandle};
+use beacongw_gateway::{GatewayConfig, GatewayServerHandle};
 
 use super::Fixture;
 
@@ -12,7 +12,7 @@ use super::Fixture;
 struct LiveGateway {
     base: String,
     handle: Option<GatewayServerHandle>,
-    _runtime: std::sync::Arc<mcpmux_runtime::Runtime>,
+    _runtime: std::sync::Arc<beacongw_runtime::Runtime>,
     _fixture: Fixture,
 }
 
@@ -47,7 +47,7 @@ impl LiveGateway {
 
     async fn stop(mut self) {
         if let Some(handle) = self.handle.take() {
-            mcpmux_runtime::shutdown_gateway_handle(handle).await;
+            beacongw_runtime::shutdown_gateway_handle(handle).await;
         }
     }
 }

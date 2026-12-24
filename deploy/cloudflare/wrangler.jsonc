@@ -1,12 +1,12 @@
 {
-  "name": "mcpmux",
+  "name": "beacongw",
   "main": "worker.js",
   "build": {"command":"node build.mjs","watch_dir":"../../apps/daemon/src/web"},
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
-  "d1_databases": [{"binding":"USAGE","database_name":"mcpmux-usage","migrations_dir":"../../crates/mcpmux-storage/src/usage"}],
+  "d1_databases": [{"binding":"USAGE","database_name":"beacongw-usage","migrations_dir":"../../crates/beacongw-storage/src/usage"}],
   "durable_objects": { "bindings": [{ "name": "STATE", "class_name": "Gateway" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
   "ratelimits": [

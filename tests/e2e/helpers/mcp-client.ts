@@ -2,13 +2,13 @@
  * MCP Client Helper for E2E Tests
  *
  * Provides functions to perform the full OAuth 2.1 + PKCE flow
- * against the McpMux gateway programmatically and obtain an access token.
+ * against the Beacon Gateway gateway programmatically and obtain an access token.
  *
  * This enables tests to connect an MCP client to the gateway
  * without going through the browser-based consent flow.
  *
  * IMPORTANT: The `/oauth/consent/approve` HTTP endpoint is only available
- * when `MCPMUX_E2E_TEST=1` environment variable is set. In production,
+ * when `BEACONGW_E2E_TEST=1` environment variable is set. In production,
  * consent approval is restricted to Tauri IPC (desktop app UI) only.
  */
 
@@ -94,7 +94,7 @@ export async function obtainAccessToken(
   const html = await authorizeRes.text();
 
   // Extract request_id from the deep link in the HTML
-  // Format: mcpmux://authorize?request_id=<id>
+  // Format: beacongw://authorize?request_id=<id>
   const requestIdMatch = html.match(/request_id=([^"&\s]+)/);
   if (!requestIdMatch) {
     throw new Error(

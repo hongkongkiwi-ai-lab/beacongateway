@@ -4,7 +4,7 @@
 //! Generating a config with resolved credentials is deliberately not exposed
 //! over IPC: nothing in the UI needs it, and it would hand out every secret.
 
-use mcpmux_core::ConfigFormat;
+use beacongw_core::ConfigFormat;
 use std::collections::HashMap;
 
 /// Get the config format from client type

@@ -105,9 +105,9 @@ describe('Settings Page', () => {
       const text = await logsPath.getText();
       console.log('[DEBUG] Logs path:', text);
       
-      // Path should contain mcpmux or logs
+      // Path should contain beacongw or logs
       const hasValidPath = 
-        text.includes('mcpmux') || 
+        text.includes('beacongw') || 
         text.includes('logs') ||
         text.includes('AppData') ||
         text.includes('Loading');

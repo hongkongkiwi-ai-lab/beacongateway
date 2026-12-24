@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "mcpmux-container",
+  "name": "beacongw-container",
   "main": "worker.mjs",
   "compatibility_date": "2026-09-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -8,7 +8,7 @@
   "preview_urls": false,
   "containers": [
     {
-      "class_name": "McpMuxContainer",
+      "class_name": "Beacon GatewayContainer",
       "image": "./Dockerfile",
       "instance_type": "standard-1",
       "max_instances": 1
@@ -17,15 +17,15 @@
   "durable_objects": {
     "bindings": [
       {
-        "name": "MCPMUX",
-        "class_name": "McpMuxContainer"
+        "name": "BEACONGW",
+        "class_name": "Beacon GatewayContainer"
       }
     ]
   },
   "migrations": [
     {
       "tag": "v1",
-      "new_sqlite_classes": ["McpMuxContainer"]
+      "new_sqlite_classes": ["Beacon GatewayContainer"]
     }
   ],
   "vars": {

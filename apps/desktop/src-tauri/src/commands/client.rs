@@ -4,7 +4,7 @@
 //! Connection modes and per-client FeatureSet grants no longer exist —
 //! routing is entirely driven by WorkspaceBinding + Space default FS.
 
-use mcpmux_core::Client;
+use beacongw_core::Client;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use uuid::Uuid;

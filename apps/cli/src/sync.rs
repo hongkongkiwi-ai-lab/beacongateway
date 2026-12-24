@@ -1,4 +1,4 @@
-//! Encrypted multi-machine config sync (`mcpmux-cli sync`).
+//! Encrypted multi-machine config sync (`beacongw sync`).
 //!
 //! Stores plaintext server classifications (`manifest.json`) alongside an
 //! AES-256-GCM encrypted server bundle (`bundle.enc`) in a private git repo.
@@ -13,7 +13,7 @@ use std::process::Command as ProcessCommand;
 
 use anyhow::{bail, Context, Result};
 use chrono::Utc;
-use mcpmux_control::Method;
+use beacongw_control::Method;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -72,7 +72,7 @@ pub fn resolve_data_dir(explicit: Option<&Path>) -> Result<PathBuf> {
     if let Some(dir) = explicit {
         return Ok(dir.to_path_buf());
     }
-    if let Ok(env_dir) = std::env::var("MCPMUX_DATA_DIR") {
+    if let Ok(env_dir) = std::env::var("BEACONGW_DATA_DIR") {
         if !env_dir.trim().is_empty() {
             return Ok(PathBuf::from(env_dir));
         }
@@ -80,7 +80,7 @@ pub fn resolve_data_dir(explicit: Option<&Path>) -> Result<PathBuf> {
     let base = dirs::state_dir()
         .or_else(dirs::data_local_dir)
         .context("cannot determine default data dir; pass --data-dir")?;
-    Ok(base.join("mcpmux"))
+    Ok(base.join("beacongw"))
 }
 
 fn config_path(data_dir: &Path) -> PathBuf {
@@ -91,7 +91,7 @@ fn load_config(data_dir: &Path) -> Result<SyncConfig> {
     let path = config_path(data_dir);
     let raw = fs::read_to_string(&path).with_context(|| {
         format!(
-            "sync is not configured at {} (run `mcpmux-cli sync init`)",
+            "sync is not configured at {} (run `beacongw sync init`)",
             path.display()
         )
     })?;

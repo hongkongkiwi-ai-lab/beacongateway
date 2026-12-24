@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Plus, Loader2, X, Eye, EyeOff, Trash2, KeyRound } from 'lucide-react';
-import { Button, Card, CardHeader, CardTitle, CardContent } from '@mcpmux/ui';
+import { Button, Card, CardHeader, CardTitle, CardContent } from '@beacongw/ui';
 import { createCredentialProfile, type CredentialProfileSummary } from '@/lib/api/credentials';
 
 interface CreateProfileModalProps {

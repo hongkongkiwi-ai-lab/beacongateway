@@ -1,13 +1,13 @@
 ---
 title: Security & Credential Encryption
-description: McpMux encrypts the credentials it stores with AES-256-GCM and keeps the encryption key in the OS keychain. Learn about McpMux's security model.
+description: Beacon Gateway encrypts the credentials it stores with AES-256-GCM and keeps the encryption key in the OS keychain. Learn about Beacon Gateway's security model.
 ---
 
-Security is a core design principle of McpMux. The credentials it stores — API keys, OAuth tokens, passwords, and secret server settings — are encrypted before they are written to its database.
+Security is a core design principle of Beacon Gateway. The credentials it stores — API keys, OAuth tokens, passwords, and secret server settings — are encrypted before they are written to its database.
 
 ## The Problem with MCP Credentials Today
 
-Without McpMux, MCP server credentials are stored in plaintext JSON configuration files:
+Without Beacon Gateway, MCP server credentials are stored in plaintext JSON configuration files:
 
 ```json
 {
@@ -23,11 +23,11 @@ Without McpMux, MCP server credentials are stored in plaintext JSON configuratio
 
 These files sit in your home directory, readable by any process on your machine. If your machine is compromised, every MCP credential is immediately exposed.
 
-## How McpMux Protects Credentials
+## How Beacon Gateway Protects Credentials
 
 ### AES-256-GCM Encryption
 
-Every credential stored by McpMux is encrypted using **AES-256-GCM** (Galois/Counter Mode), the authenticated encryption standard used by banks and governments. Each value is encrypted separately with its own random nonce, so the database never holds a credential in readable form.
+Every credential stored by Beacon Gateway is encrypted using **AES-256-GCM** (Galois/Counter Mode), the authenticated encryption standard used by banks and governments. Each value is encrypted separately with its own random nonce, so the database never holds a credential in readable form.
 
 ### OS Keychain Integration
 
@@ -39,11 +39,11 @@ Encryption keys are stored in the operating system's secure keychain:
 | macOS | **Keychain** — stored in your login keychain, unlocked with your login password |
 | Linux | **Secret Service** (GNOME Keyring / KWallet) — unlocked with your login session |
 
-Where no keychain is available (for example a headless Linux server without a Secret Service), McpMux keeps the key in a file in its data directory that only your user can read. Running a Secret Service provider such as `gnome-keyring` is more secure.
+Where no keychain is available (for example a headless Linux server without a Secret Service), Beacon Gateway keeps the key in a file in its data directory that only your user can read. Running a Secret Service provider such as `gnome-keyring` is more secure.
 
 ### One Key per Installation
 
-McpMux uses a single master key per installation (per data directory) for all stored credentials; there are no separate per-token or per-Space keys. Anyone who obtains both the database and that key can decrypt its contents, which is why the key lives in the OS keychain rather than next to the database.
+Beacon Gateway uses a single master key per installation (per data directory) for all stored credentials; there are no separate per-token or per-Space keys. Anyone who obtains both the database and that key can decrypt its contents, which is why the key lives in the OS keychain rather than next to the database.
 
 ### Secure Deletion
 
@@ -64,7 +64,7 @@ This means:
 
 ## Before vs After
 
-| | Without McpMux | With McpMux |
+| | Without Beacon Gateway | With Beacon Gateway |
 |---|---|---|
 | **Storage** | Plaintext JSON files | AES-256-GCM encrypted database |
 | **Key management** | None — keys are in the file | OS keychain (DPAPI / Keychain / Secret Service), owner-only key file where none exists |
@@ -76,7 +76,7 @@ This means:
 
 ## OAuth Security
 
-For servers using OAuth 2.1, McpMux implements the full security specification:
+For servers using OAuth 2.1, Beacon Gateway implements the full security specification:
 
 - **PKCE** (Proof Key for Code Exchange) — prevents authorization code interception
 - **Short-lived tokens** — access tokens expire after approximately 1 hour
@@ -84,11 +84,11 @@ For servers using OAuth 2.1, McpMux implements the full security specification:
 - **Encrypted storage** — both access and refresh tokens are encrypted at rest
 - **Consent UI** — OAuth authorization requests show a consent dialog in the desktop app, ensuring the user explicitly approves each connection
 
-![Consent dialog — every new app connection must be explicitly approved in the desktop app](https://mcpmux.com/screenshots/clients.png)
+![Consent dialog — every new app connection must be explicitly approved in the desktop app](https://beacongateway.dev/screenshots/clients.png)
 
 ## Deep Link Security
 
-When McpMux receives an OAuth authorization request via deep link (`mcpmux://authorize?request_id=xxx`):
+When Beacon Gateway receives an OAuth authorization request via deep link (`beacongw://authorize?request_id=xxx`):
 
 - Only the `request_id` is passed in the URL — no client information or credentials
 - The consent token is shared only via local IPC, never over HTTP
@@ -96,7 +96,7 @@ When McpMux receives an OAuth authorization request via deep link (`mcpmux://aut
 
 ## Next Steps
 
-- [Get started with McpMux](/docs/getting-started/) to see encryption in action
+- [Get started with Beacon Gateway](/docs/getting-started/) to see encryption in action
 - [Learn about Spaces](/docs/spaces/) for credential isolation
 - [Configure Servers](/docs/servers/) with encrypted credential storage
-- [Download McpMux](/download/) to protect your MCP credentials today
+- [Download Beacon Gateway](/download/) to protect your MCP credentials today

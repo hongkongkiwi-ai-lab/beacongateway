@@ -1,5 +1,5 @@
 /**
- * Global, navigation-persistent log of `mcpmux_*` meta-tool invocations.
+ * Global, navigation-persistent log of `beacongw_*` meta-tool invocations.
  *
  * The audit panel (`MetaToolAuditLog`) previously kept rows in component-local
  * state with a `meta-tool-invoked` listener mounted only while the panel was

@@ -1,13 +1,13 @@
 //! Repository integration tests
 
-use mcpmux_storage::SqliteSpaceRepository;
+use beacongw_storage::SqliteSpaceRepository;
 use pretty_assertions::assert_eq;
 use std::sync::Arc;
 use tests::{db::TestDatabase, fixtures};
 use tokio::sync::Mutex;
 
 // Import the trait to use its methods
-use mcpmux_core::repository::SpaceRepository;
+use beacongw_core::repository::SpaceRepository;
 
 #[tokio::test]
 async fn test_space_repository_create_and_get() {

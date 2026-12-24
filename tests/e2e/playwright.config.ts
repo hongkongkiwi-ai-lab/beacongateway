@@ -52,7 +52,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm --filter @mcpmux/desktop dev:web',
+    command: 'pnpm --filter @beacongw/desktop dev:web',
     url: 'http://localhost:1420',
     reuseExistingServer: !process.env.CI,
     cwd: '../..',

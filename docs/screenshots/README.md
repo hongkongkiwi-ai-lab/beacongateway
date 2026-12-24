@@ -1,6 +1,6 @@
 # Screenshot Generation
 
-Automated screenshots of the McpMux desktop app for docs and marketing.
+Automated screenshots of the Beacon Gateway desktop app for docs and marketing.
 
 ## Quick Start
 
@@ -9,7 +9,7 @@ Automated screenshots of the McpMux desktop app for docs and marketing.
 pnpm build
 
 # 2. (Optional) Start the discover web UI for web screenshots
-cd ../mcpmux.discover.ui && pnpm dev &
+cd ../beacongw.discover.ui && pnpm dev &
 
 # 3. Run the screenshot capture spec
 pnpm exec wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/specs/capture-screenshots.manual.ts
@@ -41,7 +41,7 @@ pnpm exec wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/specs/capture-screens
 | `server-expanded.png` | Server card expanded showing tools, prompts, resources |
 | `space-switcher.png` | Sidebar with space switcher dropdown open (full window) |
 | `install-modal.png` | Server install modal from registry |
-| `meta-tool-approval.png` | Tool Optimization approval dialog — names the target Space; shown when an MCP client requests a `mcpmux_*` write (full window) |
+| `meta-tool-approval.png` | Tool Optimization approval dialog — names the target Space; shown when an MCP client requests a `beacongw_*` write (full window) |
 
 ### Web Screenshots
 
@@ -54,7 +54,7 @@ pnpm exec wdio run tests/e2e/wdio.conf.ts --spec tests/e2e/specs/capture-screens
 Screenshots are saved to two locations:
 
 - **`mcp-mux/docs/screenshots/`** — Used by the project README
-- **`mcpmux.discover.ui/public/screenshots/`** — Used by the discover website
+- **`beacongw.discover.ui/public/screenshots/`** — Used by the discover website
 
 ## Screenshot Strategy
 
@@ -95,4 +95,4 @@ After editing, re-run the capture command above.
 - This spec uses `.manual.ts` (not `.wdio.ts`) so it is **excluded from `pnpm test:e2e`** — it only runs when invoked explicitly
 - Server definitions come from `tests/e2e/mocks/mock-bundle-api/fixtures.ts`
 - The app must be built before running (`pnpm build`) — the signing error is non-blocking
-- For discover-web screenshots, start the discover UI dev server first: `cd ../mcpmux.discover.ui && pnpm dev`
+- For discover-web screenshots, start the discover UI dev server first: `cd ../beacongw.discover.ui && pnpm dev`

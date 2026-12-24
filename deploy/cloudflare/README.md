@@ -1,4 +1,4 @@
-# McpMux on Cloudflare Workers
+# Beacon Gateway on Cloudflare Workers
 
 This deployment runs a stateless Streamable HTTP **tools** gateway
 at `/mcp` and a console at `/` with a member portal at `/account`. A SQLite-backed Durable
@@ -63,7 +63,7 @@ Confirm the account with `wrangler whoami`. Keep account-specific Wrangler
 configs (`database_id`, custom domains, `OAUTH_CLIENTS`, `SERVER_AUTH`) in a
 separate private deployment repository rather than committing them here.
 
-- Before the first rollout create the database with `wrangler d1 create mcpmux-usage`
+- Before the first rollout create the database with `wrangler d1 create beacongw-usage`
   and put its returned `database_id` in your private Wrangler config's `USAGE`
   binding. Apply `wrangler d1 migrations apply USAGE --remote` before deploying.
   These are the same usage migrations that the native SQLite store applies. Keep

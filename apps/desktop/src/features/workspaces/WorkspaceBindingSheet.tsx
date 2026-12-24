@@ -22,7 +22,7 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { Check, ChevronDown, FolderOpen, Hash, Loader2, Sparkles, X } from 'lucide-react';
-import { Button } from '@mcpmux/ui';
+import { Button } from '@beacongw/ui';
 import { createWorkspaceBinding, looksLikeFolderPath } from '@/lib/api/workspaceBindings';
 import {
   isStarterFeatureSet,

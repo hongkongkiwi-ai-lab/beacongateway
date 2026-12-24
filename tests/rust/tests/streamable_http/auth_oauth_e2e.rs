@@ -20,16 +20,16 @@ use axum::{
     Router,
 };
 use base64::Engine;
-use mcpmux_core::{DomainEvent, ServerDiscoveryService, ServerLogManager, SpaceRepository};
-use mcpmux_gateway::{
+use beacongw_core::{DomainEvent, ServerDiscoveryService, ServerLogManager, SpaceRepository};
+use beacongw_gateway::{
     consumers::MCPNotifier,
-    mcp::{mcp_oauth_middleware, McpMuxGatewayHandler},
+    mcp::{mcp_oauth_middleware, BeaconGwGatewayHandler},
     server::{
         oauth_authorize, oauth_consent_approve, oauth_register, oauth_token, DependenciesBuilder,
         GatewayDependencies, GatewayState, ServiceContainer,
     },
 };
-use mcpmux_storage::{InboundClientRepository, SqliteSpaceRepository};
+use beacongw_storage::{InboundClientRepository, SqliteSpaceRepository};
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
@@ -75,7 +75,7 @@ impl Harness {
         // Seed a default space so an authenticated client can resolve one.
         let space_repo = Arc::new(SqliteSpaceRepository::new(database.clone()));
         let space_id = Uuid::new_v4();
-        let space = mcpmux_core::domain::Space {
+        let space = beacongw_core::domain::Space {
             id: space_id,
             name: "Test Space".to_string(),
             icon: Some("test".to_string()),
@@ -98,25 +98,25 @@ impl Harness {
             .with_installed_server_repo(Arc::new(MockInstalledServerRepository::new()))
             .with_credential_repo(Arc::new(MockCredentialRepository::new()))
             .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
-            .with_feature_repo(feature_repo as Arc<dyn mcpmux_core::ServerFeatureRepository>)
-            .with_feature_set_repo(feature_set_repo as Arc<dyn mcpmux_core::FeatureSetRepository>)
+            .with_feature_repo(feature_repo as Arc<dyn beacongw_core::ServerFeatureRepository>)
+            .with_feature_set_repo(feature_set_repo as Arc<dyn beacongw_core::FeatureSetRepository>)
             .with_server_discovery(Arc::new(ServerDiscoveryService::new(
                 std::path::PathBuf::from("test-data"),
                 std::path::PathBuf::from("test-spaces"),
             )))
             .with_log_manager(Arc::new(ServerLogManager::new(
-                mcpmux_core::LogConfig::default(),
+                beacongw_core::LogConfig::default(),
             )))
             .with_database(database.clone())
             // CIMD documents in these tests come from a loopback mock server.
             .with_cimd_fetcher(Arc::new(
-                mcpmux_core::CimdMetadataFetcher::allowing_loopback_http_for_tests()
+                beacongw_core::CimdMetadataFetcher::allowing_loopback_http_for_tests()
                     .expect("cimd fetcher"),
             ))
             .build()
             .expect("build dependencies");
         let deps = GatewayDependencies {
-            space_repo: space_repo as Arc<dyn mcpmux_core::SpaceRepository>,
+            space_repo: space_repo as Arc<dyn beacongw_core::SpaceRepository>,
             inbound_client_repo: inbound_client_repo.clone(),
             ..deps
         };
@@ -131,7 +131,7 @@ impl Harness {
         gw_state.set_database(database.clone());
         gw_state.set_client_metadata_service(deps.client_metadata_service.clone());
         gw_state.set_jwt_secret(zeroize::Zeroizing::new(
-            [7u8; mcpmux_storage::JWT_SECRET_SIZE],
+            [7u8; beacongw_storage::JWT_SECRET_SIZE],
         ));
         let gateway_state = Arc::new(tokio::sync::RwLock::new(gw_state));
 
@@ -146,7 +146,7 @@ impl Harness {
             services.pool_services.feature_service.clone(),
         ));
         notifier.clone().start(event_tx.subscribe());
-        let handler = McpMuxGatewayHandler::new(services.clone(), notifier.clone());
+        let handler = BeaconGwGatewayHandler::new(services.clone(), notifier.clone());
 
         let mut http_cfg = StreamableHttpServerConfig::default();
         http_cfg.legacy_session_mode = true;
@@ -168,7 +168,7 @@ impl Harness {
                 ));
         // Public OAuth flow routes, mounted exactly as production does. The
         // consent-approve endpoint is the same handler production gates behind
-        // MCPMUX_E2E_TEST; mounting it directly keeps the test self-contained.
+        // BEACONGW_E2E_TEST; mounting it directly keeps the test self-contained.
         let oauth_routes = Router::new()
             .route("/oauth/register", post(oauth_register))
             .route("/oauth/authorize", get(oauth_authorize))
@@ -631,7 +631,7 @@ async fn stored_redirect_outside_the_policy_is_refused_at_authorize() {
 }
 
 /// The JWT secret the harness configures (see `Harness::start`).
-const JWT_SECRET: [u8; mcpmux_storage::JWT_SECRET_SIZE] = [7u8; mcpmux_storage::JWT_SECRET_SIZE];
+const JWT_SECRET: [u8; beacongw_storage::JWT_SECRET_SIZE] = [7u8; beacongw_storage::JWT_SECRET_SIZE];
 
 /// Register, authorize, approve and exchange: returns (client_id, access, refresh).
 async fn signed_in_client(
@@ -752,9 +752,9 @@ async fn tokens_for_unapproved_clients_are_refused() {
     // Registered, never approved: a token minted for it (e.g. one issued by an
     // older build) must not open /mcp or refresh.
     let client_id = register(&http, &h.base, "never-approved").await;
-    let access = mcpmux_gateway::auth::create_access_token(&client_id, None, 3600, &JWT_SECRET);
+    let access = beacongw_gateway::auth::create_access_token(&client_id, None, 3600, &JWT_SECRET);
     let refresh =
-        mcpmux_gateway::auth::create_refresh_token(&client_id, None, "fam", "tok", &JWT_SECRET);
+        beacongw_gateway::auth::create_refresh_token(&client_id, None, "fam", "tok", &JWT_SECRET);
 
     assert_eq!(
         mcp_status(&http, &h.base, &access).await,

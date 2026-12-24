@@ -3,7 +3,7 @@
 //! Tests for DCR validation logic. Full integration tests with database
 //! are in the database test suite.
 
-use mcpmux_gateway::oauth::{validate_redirect_uris, DcrError, DcrRequest};
+use beacongw_gateway::oauth::{validate_redirect_uris, DcrError, DcrRequest};
 
 // =============================================================================
 // Redirect URI Validation Tests
@@ -192,8 +192,8 @@ fn test_dcr_request_with_full_fields() {
 /// it gets a client of its own, and keeps getting that one.
 #[tokio::test]
 async fn a_same_name_client_with_other_redirects_is_not_reused() {
-    use mcpmux_gateway::oauth::process_dcr_request;
-    use mcpmux_storage::{Database, InboundClientRepository};
+    use beacongw_gateway::oauth::process_dcr_request;
+    use beacongw_storage::{Database, InboundClientRepository};
     use std::sync::Arc;
 
     let db = Arc::new(tokio::sync::Mutex::new(Database::open_in_memory().unwrap()));

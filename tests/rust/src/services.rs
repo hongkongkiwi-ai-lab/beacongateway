@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use mcpmux_core::DomainEvent;
+use beacongw_core::DomainEvent;
 use tokio::sync::broadcast;
 
-use mcpmux_gateway::pool::{FeatureService, PoolService, ServerManager, TokenService};
-use mcpmux_gateway::services::PrefixCacheService;
+use beacongw_gateway::pool::{FeatureService, PoolService, ServerManager, TokenService};
+use beacongw_gateway::services::PrefixCacheService;
 
 use crate::mocks::{
     MockCredentialRepository, MockFeatureSetRepository, MockOutboundOAuthRepository,
@@ -115,8 +115,8 @@ fn create_mock_connection_service(
     credential_repo: Arc<MockCredentialRepository>,
     oauth_repo: Arc<MockOutboundOAuthRepository>,
     prefix_cache: Arc<PrefixCacheService>,
-) -> Arc<mcpmux_gateway::pool::ConnectionService> {
-    use mcpmux_gateway::pool::{ConnectionService, OutboundOAuthManager, TokenService};
+) -> Arc<beacongw_gateway::pool::ConnectionService> {
+    use beacongw_gateway::pool::{ConnectionService, OutboundOAuthManager, TokenService};
 
     // Create minimal token service
     let token_service = Arc::new(TokenService::new(
@@ -189,7 +189,7 @@ pub fn test_feature_service() -> (
 #[cfg(test)]
 mod tests {
     use super::*;
-    use mcpmux_gateway::pool::ServerKey;
+    use beacongw_gateway::pool::ServerKey;
     use uuid::Uuid;
 
     #[tokio::test]
@@ -222,7 +222,7 @@ mod tests {
         } = first_event
         {
             assert_eq!(server_id, "test-server");
-            assert_eq!(*status, mcpmux_core::ConnectionStatus::Connecting);
+            assert_eq!(*status, beacongw_core::ConnectionStatus::Connecting);
         } else {
             panic!("Expected ServerStatusChanged event, got {:?}", first_event);
         }
@@ -249,7 +249,7 @@ mod tests {
         // Should have Disconnected event
         let has_disconnected = events.iter().any(|e| {
             matches!(e, DomainEvent::ServerStatusChanged { status, .. }
-                if *status == mcpmux_core::ConnectionStatus::Disconnected)
+                if *status == beacongw_core::ConnectionStatus::Disconnected)
         });
         assert!(has_disconnected, "Should emit Disconnected event");
     }

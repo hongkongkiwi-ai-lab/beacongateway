@@ -1,16 +1,16 @@
 ---
 title: Gateway — Local MCP Proxy
-description: The McpMux Gateway runs on localhost:45818 and routes MCP requests from AI clients to the correct servers with automatic authentication and permission filtering.
+description: The Beacon Gateway Gateway runs on localhost:45818 and routes MCP requests from AI clients to the correct servers with automatic authentication and permission filtering.
 ---
 
-The **Gateway** is the core of McpMux — a local HTTP server that acts as a single entry point for all your AI clients. Instead of configuring each client to connect to each MCP server individually, every client connects to the gateway at `http://localhost:45818/mcp`.
+The **Gateway** is the core of Beacon Gateway — a local HTTP server that acts as a single entry point for all your AI clients. Instead of configuring each client to connect to each MCP server individually, every client connects to the gateway at `http://localhost:45818/mcp`.
 
 ## How It Works
 
 ```
 Cursor ──────────┐
 Claude Desktop ──┤
-VS Code ─────────┤──→ McpMux Gateway ──┬──→ GitHub Server
+VS Code ─────────┤──→ Beacon Gateway Gateway ──┬──→ GitHub Server
 Windsurf ────────┤    (localhost:45818) ├──→ Slack Server
 ChatGPT ─────────┘                     ├──→ PostgreSQL Server
                                        └──→ Filesystem Server
@@ -53,7 +53,7 @@ For servers that use OAuth 2.1 + PKCE authentication, the gateway handles the fu
 - **Initial authorization** — opens a browser for you to log in and grant permissions
 - **Token storage** — tokens are encrypted and stored in the OS keychain
 - **Automatic refresh** — when a token expires, the gateway refreshes it transparently
-- **Re-authorization** — if a refresh fails, McpMux prompts you to re-authenticate
+- **Re-authorization** — if a refresh fails, Beacon Gateway prompts you to re-authenticate
 
 You never need to manually manage OAuth tokens — the gateway takes care of it.
 
@@ -69,18 +69,18 @@ The gateway maintains a pool of connections to backend MCP servers:
 
 This means if two clients in the same Space both use the GitHub server, they share a single connection to GitHub — reducing resource usage.
 
-![Dashboard showing gateway running on localhost:45818 with server stats and client configuration](https://mcpmux.com/screenshots/dashboard.png)
+![Dashboard showing gateway running on localhost:45818 with server stats and client configuration](https://beacongateway.dev/screenshots/dashboard.png)
 
 ## Starting and Stopping
 
-Control the gateway from the **Dashboard** in McpMux:
+Control the gateway from the **Dashboard** in Beacon Gateway:
 
 - **Start Gateway** — begins listening on `localhost:45818` and connects to enabled servers
 - **Stop Gateway** — disconnects all servers and stops accepting requests
 
-The gateway also starts automatically when McpMux launches, and you can change the port it binds to — both from **Settings**.
+The gateway also starts automatically when Beacon Gateway launches, and you can change the port it binds to — both from **Settings**.
 
-![Settings — software updates, startup behavior, and the gateway port](https://mcpmux.com/screenshots/settings.png)
+![Settings — software updates, startup behavior, and the gateway port](https://beacongateway.dev/screenshots/settings.png)
 
 ## Gateway Status
 

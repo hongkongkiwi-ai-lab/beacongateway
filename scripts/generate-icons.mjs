@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Generate Tauri app icons from the McpMux branding SVG.
+ * Generate Tauri app icons from the Beacon Gateway branding SVG.
  * Requires: sharp (installed as workspace devDependency)
  *
  * Generates:
@@ -18,7 +18,7 @@ import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
 
 const ICONS_DIR = join(import.meta.dirname, '..', 'apps', 'desktop', 'src-tauri', 'icons');
-const SVG_FULL = join(import.meta.dirname, '..', '..', 'mcpmux.space', 'branding', 'icons', 'appicon-512.svg');
+const SVG_FULL = join(import.meta.dirname, '..', '..', 'beacongw.space', 'branding', 'icons', 'appicon-512.svg');
 const SVG_SMALL = join(ICONS_DIR, 'appicon-small.svg');
 
 const svgFullBuffer = readFileSync(SVG_FULL);
@@ -122,7 +122,7 @@ async function generateIco() {
 }
 
 async function main() {
-  console.log('Generating McpMux icons from branding SVG...');
+  console.log('Generating Beacon Gateway icons from branding SVG...');
   console.log(`  Full: ${SVG_FULL}`);
   console.log(`  Small (≤${SMALL_THRESHOLD}px): ${SVG_SMALL}`);
   console.log(`  Output: ${ICONS_DIR}\n`);

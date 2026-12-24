@@ -1,8 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 
 /**
- * Built-in MCP servers that McpMux ships (e.g. "Tool Optimization", the
- * `mcpmux_*` tools). Enablement + per-tool toggles are scoped **per Space**.
+ * Built-in MCP servers that Beacon Gateway ships (e.g. "Tool Optimization", the
+ * `beacongw_*` tools). Enablement + per-tool toggles are scoped **per Space**.
  */
 export interface BuiltinTool {
   name: string;

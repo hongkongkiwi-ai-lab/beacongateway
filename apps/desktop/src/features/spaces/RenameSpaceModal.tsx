@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Loader2, Pencil, X } from 'lucide-react';
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@mcpmux/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@beacongw/ui';
 import type { Space } from '@/lib/api/spaces';
 
 interface RenameSpaceModalProps {

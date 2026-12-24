@@ -57,7 +57,7 @@ def request(path, method, params, token=None, session=None):
 
 
 def cli(*args):
-    return json.loads(subprocess.check_output([bin_dir / "mcpmux-cli", "--data-dir", data,
+    return json.loads(subprocess.check_output([bin_dir / "beacongw", "--data-dir", data,
                                                "--output", "json", *args]))
 
 
@@ -148,7 +148,7 @@ if __name__ == "__main__":
         starts = Path(data) / "starts"
         os.environ["START_LOG"] = str(starts)
         config.write_text("lazy_start=true\n" + config.read_text())
-        command = [bin_dir / "mcpmuxd", "--config", config, "--data-dir", data,
+        command = [bin_dir / "beacongw-server", "--config", config, "--data-dir", data,
                                  "--key-provider", "file", "--port", str(port)]
         with socket.socket() as admin:
             admin.bind(("127.0.0.1", 0))
@@ -156,7 +156,7 @@ if __name__ == "__main__":
         origin = f"http://127.0.0.1:{admin_port}"
         admin_key = Path(data) / "admin"
         admin_key.write_text("smoke" * 10)
-        os.environ.update(MCPMUX_ADMIN_PORT=str(admin_port), MCPMUX_ADMIN_TOKEN_FILE=str(admin_key))
+        os.environ.update(BEACONGW_ADMIN_PORT=str(admin_port), BEACONGW_ADMIN_TOKEN_FILE=str(admin_key))
         def manage(method, **params):
             req = Request(origin + "/api/" + method, json.dumps(params).encode(),
                           {"Origin": origin, "Authorization": "Bearer " + admin_key.read_text(),

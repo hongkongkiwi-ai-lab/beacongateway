@@ -17,7 +17,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import { resolveKnownClientKey } from '@/lib/clientIcons';
 import { describeRedirectTarget, openRedirectUrl } from '@/lib/oauthRedirect';
 import cursorIcon from '@/assets/client-icons/cursor.svg';
@@ -85,7 +85,7 @@ function getErrorMessage(error: ConsentError): string {
     case 'ALREADY_PROCESSED':
       return 'This authorization request has already been processed.';
     case 'GATEWAY_UNAVAILABLE':
-      return 'The gateway service is not running. Please check that MCPMux is fully started.';
+      return 'The gateway service is not running. Please check that Beacon Gateway is fully started.';
     default:
       return error.message;
   }

@@ -1,9 +1,9 @@
 ---
-title: Getting Started with McpMux
-description: Download McpMux, install an MCP server, connect Cursor/Claude/VS Code, approve the connection, route each folder to the right tools, and let the AI optimize its own toolset. Full step-by-step setup.
+title: Getting Started with Beacon Gateway
+description: Download Beacon Gateway, install an MCP server, connect Cursor/Claude/VS Code, approve the connection, route each folder to the right tools, and let the AI optimize its own toolset. Full step-by-step setup.
 ---
 
-Get McpMux running, connect your first AI client, and dial in exactly the tools it sees — in a few minutes.
+Get Beacon Gateway running, connect your first AI client, and dial in exactly the tools it sees — in a few minutes.
 
 ## Prerequisites
 
@@ -12,21 +12,21 @@ Get McpMux running, connect your first AI client, and dial in exactly the tools 
 
 ## Step 1: Download and install
 
-Download McpMux for your platform from the [download page](/download/).
+Download Beacon Gateway for your platform from the [download page](/download/).
 
 - **Windows**: run the installer (`.msi` or `.exe`)
-- **macOS**: open the `.dmg` and drag McpMux to Applications
+- **macOS**: open the `.dmg` and drag Beacon Gateway to Applications
 - **Linux**: install via `.deb`, `.rpm`, or `.AppImage`
 
-> **Linux: window crashes or stays blank on startup?** Some GPUs (often ones newer than the installed Mesa) can't start the graphics driver WebKitGTK needs. McpMux checks this once per driver update and, if the GPU fails, switches to Mesa's software renderer automatically — look for a `[Graphics]` line in the log. To force that mode, launch with `MCPMUX_SAFE_GRAPHICS=1`; to skip the check, `MCPMUX_SAFE_GRAPHICS=0`. If the log says no EGL driver works at all, install Mesa (`mesa` on Arch, `libegl-mesa0` on Debian/Ubuntu).
+> **Linux: window crashes or stays blank on startup?** Some GPUs (often ones newer than the installed Mesa) can't start the graphics driver WebKitGTK needs. Beacon Gateway checks this once per driver update and, if the GPU fails, switches to Mesa's software renderer automatically — look for a `[Graphics]` line in the log. To force that mode, launch with `BEACONGW_SAFE_GRAPHICS=1`; to skip the check, `BEACONGW_SAFE_GRAPHICS=0`. If the log says no EGL driver works at all, install Mesa (`mesa` on Arch, `libegl-mesa0` on Debian/Ubuntu).
 
-McpMux runs in the system tray — look for its icon after launch. A default **Space** (an isolated environment for servers + credentials) is created for you; you can add more later for work/personal/per-client separation. See [Spaces](/docs/spaces/).
+Beacon Gateway runs in the system tray — look for its icon after launch. A default **Space** (an isolated environment for servers + credentials) is created for you; you can add more later for work/personal/per-client separation. See [Spaces](/docs/spaces/).
 
 ## Step 2: Install a server from the registry
 
-Open **Discover** in McpMux (or browse the [registry](/) on this site) and click **Install** on any of 100+ servers — GitHub, Filesystem, Postgres, Slack, Brave Search, and more. It's added to your active Space.
+Open **Discover** in Beacon Gateway (or browse the [registry](/) on this site) and click **Install** on any of 100+ servers — GitHub, Filesystem, Postgres, Slack, Brave Search, and more. It's added to your active Space.
 
-![Discover — browse, search, and install MCP servers from the registry](https://mcpmux.com/screenshots/discover.png)
+![Discover — browse, search, and install MCP servers from the registry](https://beacongateway.dev/screenshots/discover.png)
 
 ## Step 3: Configure credentials
 
@@ -41,7 +41,7 @@ See [Server Management](/docs/servers/) for all options.
 
 On the **Home** dashboard, start the gateway. It listens on `localhost:45818` and connects your enabled servers (🟡 connecting → 🟢 connected → 🔴 error).
 
-![Home — gateway running on localhost:45818 with server stats and one-click client connect](https://mcpmux.com/screenshots/dashboard.png)
+![Home — gateway running on localhost:45818 with server stats and one-click client connect](https://beacongateway.dev/screenshots/dashboard.png)
 
 ## Step 5: Connect your AI client
 
@@ -50,7 +50,7 @@ On the **Home** dashboard, start the gateway. It listens on `localhost:45818` an
 ```json
 {
   "mcpServers": {
-    "mcpmux": {
+    "beacongw": {
       "url": "http://localhost:45818/mcp"
     }
   }
@@ -62,20 +62,20 @@ On the **Home** dashboard, start the gateway. It listens on `localhost:45818` an
 
 ## Step 6: Approve the connection
 
-The first time a client connects, McpMux pops a **one-click approval** — *"Allow VS Code to connect?"*. Approve it and the app is registered: it authenticates over OAuth 2.1 + PKCE and gets an access key stored in your OS keychain.
+The first time a client connects, Beacon Gateway pops a **one-click approval** — *"Allow VS Code to connect?"*. Approve it and the app is registered: it authenticates over OAuth 2.1 + PKCE and gets an access key stored in your OS keychain.
 
-![Approve a new app connecting to the gateway](https://mcpmux.com/screenshots/clients.png)
+![Approve a new app connecting to the gateway](https://beacongateway.dev/screenshots/clients.png)
 
 You can rename, inspect, or revoke any connected app later from the **Apps** page. See [Clients](/docs/clients/).
 
 ## Step 7: Route the folder to the right tools
 
-This is the key idea: **McpMux decides which tools a session gets from the folder the client has open** (its workspace root) — not from the app itself. Two IDEs in the same folder see the same tools.
+This is the key idea: **Beacon Gateway decides which tools a session gets from the folder the client has open** (its workspace root) — not from the app itself. Two IDEs in the same folder see the same tools.
 
 - **By default**, a session uses the active Space's FeatureSet.
 - **Map a folder** to a specific Space + FeatureSet in the **Workspaces** tab: open your backend repo and the AI sees your database and deploy tools; open a docs folder and it sees only search and filesystem. Matching is per-folder and exact, so nothing leaks across projects.
 
-![Workspaces — map a project folder to the Space and FeatureSet it should get](https://mcpmux.com/screenshots/workspaces.png)
+![Workspaces — map a project folder to the Space and FeatureSet it should get](https://beacongateway.dev/screenshots/workspaces.png)
 
 See [Workspaces](/docs/workspaces/) for routing and [FeatureSets](/docs/feature-sets/) for building the tool bundles a folder resolves to.
 
@@ -87,7 +87,7 @@ Don't want to map folders by hand? In your AI client, start a request with **`@m
 
 The assistant discovers what's available, composes a focused FeatureSet of just the tools it needs, and pins it to the folder — so every future session there resolves to exactly those tools. Read operations run silently; anything that changes your setup pops a **one-click approval** that names the exact Space.
 
-![Tool Optimization — the built-in @mux tools the AI drives, reads silent and writes gated](https://mcpmux.com/screenshots/tool-optimization.png)
+![Tool Optimization — the built-in @mux tools the AI drives, reads silent and writes gated](https://beacongateway.dev/screenshots/tool-optimization.png)
 
 See [Tool Optimization](/docs/tool-optimization/).
 
@@ -102,4 +102,4 @@ One gateway for every client, credentials encrypted in your keychain, the **fold
 - [FeatureSets](/docs/feature-sets/) — curate exactly which tools, prompts, and resources are exposed
 - [Tool Optimization](/docs/tool-optimization/) — let the AI keep its toolset lean
 - [Clients](/docs/clients/) — manage and revoke connected apps
-- [Security](/docs/security/) — how McpMux protects your credentials
+- [Security](/docs/security/) — how Beacon Gateway protects your credentials

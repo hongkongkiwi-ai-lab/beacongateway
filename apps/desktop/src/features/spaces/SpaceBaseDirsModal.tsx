@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { FolderPlus, FolderOpen, Loader2, Trash2, X } from 'lucide-react';
-import { Button, useToast, ToastContainer } from '@mcpmux/ui';
+import { Button, useToast, ToastContainer } from '@beacongw/ui';
 import {
   addSpaceBaseDir,
   listSpaceBaseDirs,

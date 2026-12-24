@@ -1,9 +1,9 @@
 //! Crypto integration tests
 //!
 //! These tests verify the encryption/decryption functionality.
-//! Note: Unit tests already exist in mcpmux_storage::crypto::tests
+//! Note: Unit tests already exist in beacongw_storage::crypto::tests
 
-use mcpmux_storage::{generate_master_key, FieldEncryptor, KEY_SIZE};
+use beacongw_storage::{generate_master_key, FieldEncryptor, KEY_SIZE};
 use pretty_assertions::assert_eq;
 
 #[test]

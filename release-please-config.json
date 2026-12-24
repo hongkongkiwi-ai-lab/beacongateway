@@ -3,7 +3,7 @@
   "packages": {
     ".": {
       "release-type": "simple",
-      "component": "mcpmux",
+      "component": "beacongw",
       "changelog-path": "CHANGELOG.md",
       "bump-minor-pre-major": true,
       "bump-patch-for-minor-pre-major": false,
@@ -29,47 +29,47 @@
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux-cli')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-cli')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux-control')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-control')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux-core')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-core')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux-gateway')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-gateway')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux-mcp')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-mcp')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux-runtime')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-runtime')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmux-storage')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-storage')].version"
         },
         {
           "type": "toml",
           "path": "Cargo.lock",
-          "jsonpath": "$.package[?(@.name.value=='mcpmuxd')].version"
+          "jsonpath": "$.package[?(@.name.value=='beacongw-server')].version"
         }
       ],
       "changelog-sections": [

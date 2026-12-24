@@ -9,7 +9,7 @@ import {
   FolderTree,
   Pencil,
 } from 'lucide-react';
-import { Card, CardContent, Button, useToast, ToastContainer, useConfirm } from '@mcpmux/ui';
+import { Card, CardContent, Button, useToast, ToastContainer, useConfirm } from '@beacongw/ui';
 import { useAppStore, useSpaces, useIsLoading } from '@/stores';
 import { deleteSpace, renameSpace, type Space } from '@/lib/api/spaces';
 import { CreateSpaceModal } from './CreateSpaceModal';

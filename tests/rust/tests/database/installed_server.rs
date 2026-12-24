@@ -1,7 +1,7 @@
 //! InstalledServerRepository integration tests
 
-use mcpmux_core::repository::{InstalledServerRepository, SpaceRepository};
-use mcpmux_storage::{
+use beacongw_core::repository::{InstalledServerRepository, SpaceRepository};
+use beacongw_storage::{
     generate_master_key, FieldEncryptor, SqliteInstalledServerRepository, SqliteSpaceRepository,
 };
 use pretty_assertions::assert_eq;
@@ -720,7 +720,7 @@ async fn test_installed_server_special_characters_persist() {
 }
 
 /// The raw row for a server, as stored.
-async fn raw_settings(db: &Arc<Mutex<mcpmux_storage::Database>>, id: &uuid::Uuid) -> String {
+async fn raw_settings(db: &Arc<Mutex<beacongw_storage::Database>>, id: &uuid::Uuid) -> String {
     let db = db.lock().await;
     db.connection()
         .query_row(
@@ -946,7 +946,7 @@ async fn the_encryption_pass_leaves_unreadable_values_alone() {
 /// another Space is moved to Space B by the next sync of that file.
 #[tokio::test]
 async fn sync_moves_servers_installed_into_the_wrong_space() {
-    use mcpmux_core::application::UserSpaceSyncService;
+    use beacongw_core::application::UserSpaceSyncService;
 
     let test_db = TestDatabase::new();
     let db = Arc::new(Mutex::new(test_db.db));
@@ -1003,12 +1003,12 @@ async fn sync_moves_servers_installed_into_the_wrong_space() {
 
 #[tokio::test]
 async fn private_library_install_propagates_updates_and_supports_detach() {
-    use mcpmux_core::application::ServerAppService;
-    use mcpmux_core::domain::{
+    use beacongw_core::application::ServerAppService;
+    use beacongw_core::domain::{
         HostingType, InstallationSource, ServerDefinition, ServerSource, TransportConfig,
         TransportMetadata,
     };
-    use mcpmux_core::event_bus::create_shared_event_bus;
+    use beacongw_core::event_bus::create_shared_event_bus;
 
     let test_db = TestDatabase::new();
     let db = Arc::new(Mutex::new(test_db.db));
@@ -1159,7 +1159,7 @@ async fn private_library_install_propagates_updates_and_supports_detach() {
             "space-b-only-secret".to_string(),
         );
     }
-    let extracted = mcpmux_core::move_definition_literals_to_inputs(&mut def_with_literal);
+    let extracted = beacongw_core::move_definition_literals_to_inputs(&mut def_with_literal);
     assert_eq!(
         extracted.get("EXTRA_SECRET").map(String::as_str),
         Some("space-b-only-secret")

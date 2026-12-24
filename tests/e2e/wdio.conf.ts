@@ -31,37 +31,37 @@ let shouldExit = false;
 let tauriDriverCrashed = false;
 
 // Mock server ports
-// Use 8787 for bundle API because that's the app's default MCPMUX_REGISTRY_URL
+// Use 8787 for bundle API because that's the app's default BEACONGW_REGISTRY_URL
 const MOCK_BUNDLE_API_PORT = 8787;
 const STUB_MCP_HTTP_PORT = 3457;
 const STUB_MCP_OAUTH_PORT = 3458;
 
-// Keep E2E data outside the user's McpMux profile. The desktop app accepts this
+// Keep E2E data outside the user's Beacon Gateway profile. The desktop app accepts this
 // directory only in builds with the `e2e` cargo feature, and only when
-// MCPMUX_E2E_TEST is also set.
-const APP_DATA_DIR = path.join(os.tmpdir(), 'mcpmux-e2e');
+// BEACONGW_E2E_TEST is also set.
+const APP_DATA_DIR = path.join(os.tmpdir(), 'beacongw-e2e');
 const BUNDLE_CACHE_PATH = path.join(APP_DATA_DIR, 'cache', 'registry-bundle.json');
 
 // Path to built app
 const APP_PATH =
   process.platform === 'win32'
-    ? path.resolve('./target/release/mcpmux.exe')
-    : path.resolve('./target/release/mcpmux');
+    ? path.resolve('./target/release/beacongw.exe')
+    : path.resolve('./target/release/beacongw');
 
 // Check if app is built
 function checkAppBuilt(): void {
   if (!fs.existsSync(APP_PATH)) {
     console.error(`\n[ERROR] App not built. Expected at: ${APP_PATH}`);
-    console.error('Run "pnpm --filter @mcpmux/desktop exec tauri build --features e2e" first.\n');
+    console.error('Run "pnpm --filter @beacongw/desktop exec tauri build --features e2e" first.\n');
     process.exit(1);
   }
 
-  // A binary built without the `e2e` feature ignores MCPMUX_E2E_DATA_DIR and would
-  // run every spec against the developer's real McpMux profile.
-  if (!fs.readFileSync(APP_PATH).includes('MCPMUX_E2E_DATA_DIR')) {
+  // A binary built without the `e2e` feature ignores BEACONGW_E2E_DATA_DIR and would
+  // run every spec against the developer's real Beacon Gateway profile.
+  if (!fs.readFileSync(APP_PATH).includes('BEACONGW_E2E_DATA_DIR')) {
     console.error(`\n[ERROR] App at ${APP_PATH} was built without the e2e feature.`);
     console.error(
-      'Rebuild it with "pnpm --filter @mcpmux/desktop exec tauri build --features e2e" so E2E stays out of your real profile.\n'
+      'Rebuild it with "pnpm --filter @beacongw/desktop exec tauri build --features e2e" so E2E stays out of your real profile.\n'
     );
     process.exit(1);
   }
@@ -81,9 +81,9 @@ function checkTauriDriver(): boolean {
 // Clear the app's SQLite database and related files for a clean start
 function clearAppData(): void {
   const filesToDelete = [
-    path.join(APP_DATA_DIR, 'mcpmux.db'),
-    path.join(APP_DATA_DIR, 'mcpmux.db-shm'),
-    path.join(APP_DATA_DIR, 'mcpmux.db-wal'),
+    path.join(APP_DATA_DIR, 'beacongw.db'),
+    path.join(APP_DATA_DIR, 'beacongw.db-shm'),
+    path.join(APP_DATA_DIR, 'beacongw.db-wal'),
     path.join(APP_DATA_DIR, 'cache'),
     path.join(APP_DATA_DIR, 'spaces'),
   ];
@@ -277,18 +277,18 @@ function killPortProcesses(): void {
   }
 }
 
-// Kill any running mcpmux processes to prevent single-instance conflicts
+// Kill any running beacongw processes to prevent single-instance conflicts
 function killMcpmuxProcesses(): void {
   try {
     if (process.platform === 'win32') {
       // On Windows, use taskkill (matches exact process name)
-      spawnSync('taskkill', ['/F', '/IM', 'mcpmux.exe'], { stdio: 'ignore' });
+      spawnSync('taskkill', ['/F', '/IM', 'beacongw.exe'], { stdio: 'ignore' });
     } else {
-      // On Linux, kill only the exact mcpmux binary (not anything with "mcpmux" in its cmdline).
+      // On Linux, kill only the exact beacongw binary (not anything with "beacongw" in its cmdline).
       // pkill without -f matches the process name only, which is safer than -f (full cmdline).
-      spawnSync('pkill', ['-9', 'mcpmux'], { stdio: 'ignore' });
+      spawnSync('pkill', ['-9', 'beacongw'], { stdio: 'ignore' });
     }
-    console.log('[e2e] Killed any existing mcpmux processes');
+    console.log('[e2e] Killed any existing beacongw processes');
   } catch (error) {
     // Ignore errors - process may not exist
   }
@@ -494,7 +494,7 @@ export const config: Options.Testrunner = {
     // Verify app is built
     checkAppBuilt();
 
-    // Kill any leftover mcpmux and tauri-driver processes and clear all app data BEFORE
+    // Kill any leftover beacongw and tauri-driver processes and clear all app data BEFORE
     // tauri-driver starts the app. This avoids EBUSY errors from trying
     // to delete the SQLite DB while the app still holds a lock on it.
     killMcpmuxProcesses();
@@ -527,11 +527,11 @@ export const config: Options.Testrunner = {
     // Kill any leftover tauri-driver processes (may remain if previous spec crashed).
     // This is safe to do here because no tauri-driver should be running between specs.
     killTauriDriverProcesses();
-    // Kill any leftover mcpmux app processes and clear single-instance lock
+    // Kill any leftover beacongw app processes and clear single-instance lock
     killMcpmuxProcesses();
     clearSingleInstanceLock();
 
-    // Free the gateway port (45818) in case mcpmux didn't release it
+    // Free the gateway port (45818) in case beacongw didn't release it
     killGatewayPortProcess();
 
     // Wait for OS to fully reclaim process resources (ports, file locks, etc.)
@@ -546,16 +546,16 @@ export const config: Options.Testrunner = {
     );
 
     // Pass environment variables to tauri-driver (which passes to the app)
-    // MCPMUX_E2E_TEST=1 enables test-only endpoints (in `--features e2e` builds):
+    // BEACONGW_E2E_TEST=1 enables test-only endpoints (in `--features e2e` builds):
     //   - POST /oauth/consent/approve (HTTP consent for programmatic OAuth flow)
     //   - approve_oauth_client Tauri IPC command
     tauriDriver = spawn(tauriDriverPath, [], {
       stdio: [null, process.stdout, process.stderr],
       env: {
         ...process.env,
-        MCPMUX_REGISTRY_URL: `http://localhost:${MOCK_BUNDLE_API_PORT}`,
-        MCPMUX_E2E_TEST: '1',
-        MCPMUX_E2E_DATA_DIR: APP_DATA_DIR,
+        BEACONGW_REGISTRY_URL: `http://localhost:${MOCK_BUNDLE_API_PORT}`,
+        BEACONGW_E2E_TEST: '1',
+        BEACONGW_E2E_DATA_DIR: APP_DATA_DIR,
       },
     });
 
@@ -595,7 +595,7 @@ export const config: Options.Testrunner = {
 
     closeTauriDriver();
 
-    // Brief pause to let tauri-driver/mcpmux handle SIGTERM gracefully
+    // Brief pause to let tauri-driver/beacongw handle SIGTERM gracefully
     await new Promise((resolve) => setTimeout(resolve, 1000));
   },
 

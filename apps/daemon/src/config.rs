@@ -1,8 +1,8 @@
 //! Optional declarative servers. Keep the CLI's own space file independent.
 use crate::control::ControlState;
 use anyhow::{ensure, Context, Result};
-use mcpmux_gateway::server::{GatewayPolicy, LivePolicy};
-use mcpmux_runtime::Runtime;
+use beacongw_gateway::server::{GatewayPolicy, LivePolicy};
+use beacongw_runtime::Runtime;
 use serde::Deserialize;
 use std::sync::Arc;
 use std::{collections::BTreeMap, path::Path};
@@ -149,7 +149,7 @@ impl Config {
                 );
                 if let Some(definition) = row.get_definition() {
                     let old_url = match definition.transport {
-                        mcpmux_core::TransportConfig::Http { url, .. } => Some(url),
+                        beacongw_core::TransportConfig::Http { url, .. } => Some(url),
                         _ => None,
                     };
                     ensure!(
@@ -160,12 +160,12 @@ impl Config {
             }
         }
         let mut doc = serde_json::json!({"mcpServers": self.servers});
-        let inputs = mcpmux_core::move_literal_values_to_inputs(&mut doc);
+        let inputs = beacongw_core::move_literal_values_to_inputs(&mut doc);
         let content = serde_json::to_vec(&doc)?;
         let tmp = path.with_extension("tmp");
         std::fs::write(&tmp, content)?;
         std::fs::rename(tmp, &path)?;
-        mcpmux_core::application::UserSpaceSyncService::new(repo.clone())
+        beacongw_core::application::UserSpaceSyncService::new(repo.clone())
             .sync_from_file(&space.to_string(), &path)
             .await?;
         for item in inputs {

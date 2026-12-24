@@ -1,23 +1,23 @@
 [package]
-name = "mcpmuxd"
+name = "beacongw-server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "McpMux headless daemon (mcpmuxd)"
+description = "Beacon Gateway headless daemon (beacongw-server)"
 
 [[bin]]
-name = "mcpmuxd"
+name = "beacongw-server"
 path = "src/main.rs"
 
 [dependencies]
 axum.workspace = true
 subtle = "2"
-mcpmux-control.workspace = true
-mcpmux-core.workspace = true
-mcpmux-gateway.workspace = true
-mcpmux-runtime.workspace = true
-mcpmux-storage.workspace = true
+beacongw-control.workspace = true
+beacongw-core.workspace = true
+beacongw-gateway.workspace = true
+beacongw-runtime.workspace = true
+beacongw-storage.workspace = true
 
 tokio = { workspace = true, features = ["full", "signal", "macros", "rt-multi-thread"] }
 async-trait.workspace = true

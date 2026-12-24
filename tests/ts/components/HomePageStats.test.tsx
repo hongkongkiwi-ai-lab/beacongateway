@@ -1,6 +1,6 @@
 /**
  * Dashboard stat tiles must reflect changes made anywhere — including a
- * FeatureSet composed by an MCP client via `mcpmux_manage_feature_set`, which
+ * FeatureSet composed by an MCP client via `beacongw_manage_feature_set`, which
  * arrives as a `feature-set-changed` domain event. Guards the fix for
  * "created a FeatureSet via the tool but the count didn't update live".
  */

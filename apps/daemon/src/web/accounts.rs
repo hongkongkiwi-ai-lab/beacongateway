@@ -1,6 +1,6 @@
 //! Named accounts are ordinary installations with independent routing and credentials.
 use super::*;
-use mcpmux_core::TransportConfig;
+use beacongw_core::TransportConfig;
 use std::collections::HashMap;
 
 pub(super) fn account_id(base: &str, label: &str) -> Result<String> {
@@ -14,7 +14,7 @@ pub(super) fn account_id(base: &str, label: &str) -> Result<String> {
         !suffix.is_empty() && label.len() <= 64,
         "Use a name up to 64 bytes with letters or numbers"
     );
-    let base = mcpmux_core::UserServerEntry::normalize_server_id(base);
+    let base = beacongw_core::UserServerEntry::normalize_server_id(base);
     ensure!(
         !base.is_empty() && base.is_ascii(),
         "Choose an ASCII server ID first"
@@ -63,7 +63,7 @@ pub(super) async fn run(admin: &Admin, p: Value, preview: bool) -> Result<Value>
     let mut needs_args = false;
     let mut needs_url = false;
     let mut registration = false;
-    let mut params = mcpmux_control::ServersCreateParams {
+    let mut params = beacongw_control::ServersCreateParams {
         server_id: String::new(),
         space_id: Some(space.into()),
         name: None,

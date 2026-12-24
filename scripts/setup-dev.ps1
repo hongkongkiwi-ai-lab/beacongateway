@@ -1,4 +1,4 @@
-# McpMux Development Environment Setup
+# Beacon Gateway Development Environment Setup
 # Run once after cloning the repo
 
 param(
@@ -8,7 +8,7 @@ param(
     [switch]$SkipTauriDriver
 )
 
-Write-Host "=== McpMux Dev Setup ===" -ForegroundColor Cyan
+Write-Host "=== Beacon Gateway Dev Setup ===" -ForegroundColor Cyan
 
 # Check prerequisites
 Write-Host "`nChecking prerequisites..." -ForegroundColor Yellow

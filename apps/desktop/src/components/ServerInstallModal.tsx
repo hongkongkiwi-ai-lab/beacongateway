@@ -20,7 +20,7 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import { listSpaces, type Space } from '@/lib/api/spaces';
 import {
   getServerDefinition,

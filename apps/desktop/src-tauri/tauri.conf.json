@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "McpMux",
-  "mainBinaryName": "mcpmux",
+  "productName": "Beacon Gateway",
+  "mainBinaryName": "beacongw",
   "version": "0.7.0",
-  "identifier": "com.mcpmux.desktop",
+  "identifier": "com.beacongw.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev:web",
     "devUrl": "http://localhost:1420",
@@ -18,13 +18,13 @@
       "mobile": [],
       "desktop": {
         "schemes": [
-          "mcpmux"
+          "beacongw"
         ]
       }
     },
     "updater": {
       "endpoints": [
-        "https://github.com/hongkongkiwi-ai-lab/mcpmux/releases/latest/download/latest.json"
+        "https://github.com/hongkongkiwi-ai-lab/beacongateway/releases/latest/download/latest.json"
       ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdCQUZGMEVCMEZBOTk5RTcKUldUbm1ha1A2L0N2ZTlOZjN5T3pGOHBHRUlibytMY2tPeWJkQ01heDJzdTJqK3B3a2lBdDZ1T1oK",
       "windows": {
@@ -35,7 +35,7 @@
   "app": {
     "windows": [
       {
-        "title": "McpMux",
+        "title": "Beacon Gateway",
         "width": 1200,
         "height": 800,
         "minWidth": 800,
@@ -95,9 +95,9 @@
     ],
     "category": "DeveloperTool",
     "shortDescription": "Unified MCP Gateway & Manager",
-    "longDescription": "McpMux is a desktop application for managing Model Context Protocol (MCP) servers with spaces, credentials, and cloud sync.",
-    "publisher": "McpMux",
-    "copyright": "Copyright © 2024-2026 McpMux",
+    "longDescription": "Beacon Gateway is a desktop application for managing Model Context Protocol (MCP) servers with spaces, credentials, and cloud sync.",
+    "publisher": "Beacon Gateway",
+    "copyright": "Copyright © 2024-2026 Beacon Gateway",
     "macOS": {
       "entitlements": null,
       "exceptionDomain": null,
@@ -133,7 +133,7 @@
           "libsecret-1-0",
           "gnome-keyring"
         ],
-        "desktopTemplate": "linux/mcpmux.desktop"
+        "desktopTemplate": "linux/beacongw.desktop"
       },
       "rpm": {
         "depends": [

@@ -16,12 +16,12 @@
 
 use std::sync::Arc;
 
-use mcpmux_core::{
+use beacongw_core::{
     normalize_workspace_root, DomainEvent, FeatureSet, FeatureSetRepository, SpaceRepository,
     WorkspaceBinding, WorkspaceBindingRepository,
 };
-use mcpmux_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
-use mcpmux_storage::{
+use beacongw_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
+use beacongw_storage::{
     Database, InboundClientRepository, SqliteFeatureSetRepository, SqliteSpaceBaseDirRepository,
     SqliteSpaceRepository, SqliteWorkspaceBindingRepository,
 };
@@ -147,7 +147,7 @@ async fn binding_to_non_default_space_reroutes_session() {
     // A second Space, with its own Custom FS. The binding below will route
     // the reported root here even though the default Space is still the
     // "default".
-    let other = mcpmux_core::Space::new("Other");
+    let other = beacongw_core::Space::new("Other");
     let other_id = other.id;
     space_repo.create(&other).await.unwrap();
     let other_fs = FeatureSet::new_custom("Other Custom", other_id.to_string());

@@ -1,10 +1,10 @@
 use super::*;
-use mcpmux_core::service::CredentialProfileService;
+use beacongw_core::service::CredentialProfileService;
 use uuid::Uuid;
 
 async fn reconnect(
     state: &ControlState,
-    server: mcpmux_core::InstalledServer,
+    server: beacongw_core::InstalledServer,
     revoke: bool,
 ) -> Result<()> {
     let space = Uuid::parse_str(&server.space_id)?;
@@ -43,7 +43,7 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
             return accounts::run(admin, p, action == "account-template").await
         }
         "import" => {
-            let params = mcpmux_control::ConfigImportParams {
+            let params = beacongw_control::ConfigImportParams {
                 file: "Browser input".into(),
                 space_id: Some(space()?.to_owned()),
                 dry_run: p["dry_run"] != false,
@@ -75,7 +75,7 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                     );
                     portals.remove(&key);
                 } else {
-                    let portal: mcpmux_gateway::mcp::portal::Portal =
+                    let portal: beacongw_gateway::mcp::portal::Portal =
                         serde_json::from_value(p["portal"].clone())?;
                     portal.validate()?;
                     portals.insert(key, portal);
@@ -183,13 +183,13 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                 )
                 .map_err(|_| anyhow::anyhow!("Invalid consent"))?;
             ensure!(
-                mcpmux_gateway::oauth::is_valid_registered_redirect_uri(&pending.redirect_uri),
+                beacongw_gateway::oauth::is_valid_registered_redirect_uri(&pending.redirect_uri),
                 "Invalid redirect"
             );
             let mut url = valid_origin(&pending.redirect_uri)?;
             if p["approve"] == true {
                 clients.approve_client(&pending.client_id).await?;
-                gateway.emit_domain_event(mcpmux_core::DomainEvent::ClientRegistered {
+                gateway.emit_domain_event(beacongw_core::DomainEvent::ClientRegistered {
                     client_id: pending.client_id.clone(),
                     client_name: pending
                         .client_name
@@ -241,7 +241,7 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         "builtins" => {
             let r = &repos.space_builtin_config;
             let mut rows = vec![];
-            for d in mcpmux_core::builtin_servers() {
+            for d in beacongw_core::builtin_servers() {
                 let enabled = r
                     .server_enabled_override(space()?, d.id)
                     .await?
@@ -263,7 +263,7 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
             }
             state
                 .gateway_events
-                .emit(mcpmux_core::DomainEvent::BuiltinServerConfigChanged {
+                .emit(beacongw_core::DomainEvent::BuiltinServerConfigChanged {
                     space_id: space()?.parse()?,
                 });
         }

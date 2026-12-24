@@ -1,6 +1,6 @@
 //! Migration tests
 
-use mcpmux_storage::Database;
+use beacongw_storage::Database;
 use tests::db::TestDatabase;
 
 #[test]
@@ -24,7 +24,7 @@ fn test_migrations_are_idempotent() {
 #[test]
 fn test_database_creates_file() {
     let temp_dir = tempfile::tempdir().expect("Failed to create temp dir");
-    let db_path = temp_dir.path().join("mcpmux.db");
+    let db_path = temp_dir.path().join("beacongw.db");
 
     // Initially no database file
     assert!(!db_path.exists());
@@ -75,7 +75,7 @@ fn test_017_purges_orphaned_feature_set_members() {
 
     // Re-apply migration 017 (idempotent) to exercise the purge on the seeded orphans.
     conn.execute_batch(include_str!(
-        "../../../../crates/mcpmux-storage/src/migrations/017_purge_orphaned_feature_set_members.sql"
+        "../../../../crates/beacongw-storage/src/migrations/017_purge_orphaned_feature_set_members.sql"
     ))
     .expect("migration 017 failed");
 
@@ -126,7 +126,7 @@ fn test_018_rewrites_stale_starter_description_only() {
 
     // Re-apply migration 018 (idempotent) to exercise the rewrite.
     conn.execute_batch(include_str!(
-        "../../../../crates/mcpmux-storage/src/migrations/018_starter_is_default_fallback_copy.sql"
+        "../../../../crates/beacongw-storage/src/migrations/018_starter_is_default_fallback_copy.sql"
     ))
     .expect("migration 018 failed");
 
@@ -224,7 +224,7 @@ fn test_pending_migrations_apply_to_an_existing_older_database() {
     // inbound_client_api_keys" in the field: a DB created before 020/021/022
     // existed, reopened by a newer build. The pending migrations MUST apply.
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("mcpmux.db");
+    let path = dir.path().join("beacongw.db");
 
     // 1. Fully migrate, then roll the schema back to a pre-020 state.
     {
@@ -280,7 +280,7 @@ fn test_pending_migrations_apply_to_an_existing_older_database() {
 #[test]
 fn test_024_and_025_keep_existing_outbound_oauth_registrations() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("mcpmux.db");
+    let path = dir.path().join("beacongw.db");
 
     {
         let db = Database::open(&path).expect("open");
@@ -389,7 +389,7 @@ fn test_023_fresh_install_gets_onboarding_defaults() {
 #[test]
 fn test_023_upgrade_keeps_an_existing_installs_starter_and_auth() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("mcpmux.db");
+    let path = dir.path().join("beacongw.db");
     let db = reapply_023(
         &path,
         "INSERT INTO installed_servers (id, space_id, server_id, created_at, updated_at)
@@ -404,7 +404,7 @@ fn test_023_upgrade_keeps_an_existing_installs_starter_and_auth() {
 #[test]
 fn test_023_upgrade_preserves_an_explicit_auth_choice() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("mcpmux.db");
+    let path = dir.path().join("beacongw.db");
     let db = reapply_023(
         &path,
         "INSERT INTO installed_servers (id, space_id, server_id, created_at, updated_at)
@@ -421,7 +421,7 @@ fn test_023_upgrade_preserves_an_explicit_auth_choice() {
 #[test]
 fn test_023_upgrade_of_an_unused_install_gets_onboarding_defaults() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("mcpmux.db");
+    let path = dir.path().join("beacongw.db");
     let db = reapply_023(&path, "");
     assert!(starter_auto_include(&db));
     assert_eq!(auth_disabled_setting(&db), None);

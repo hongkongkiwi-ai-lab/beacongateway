@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Guidance for coding agents working inside the `mcp-mux` repo — the McpMux desktop app and local gateway. Complements [`README.md`](README.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md); when anything here conflicts with an explicit user instruction in the current session, the user wins.
+Guidance for coding agents working inside the `mcp-mux` repo — the Beacon Gateway desktop app and local gateway. Complements [`README.md`](README.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md); when anything here conflicts with an explicit user instruction in the current session, the user wins.
 
 ## Project Overview
 
-McpMux is a Tauri 2 desktop app (Rust + React 19) with a local Axum HTTP gateway on `localhost:45818`. It lets users configure MCP servers once and connect every AI client (Cursor, Claude Desktop, VS Code, Windsurf) through a single endpoint, with credentials encrypted in the OS keychain instead of plain-text JSON files.
+Beacon Gateway is a Tauri 2 desktop app (Rust + React 19) with a local Axum HTTP gateway on `localhost:45818`. It lets users configure MCP servers once and connect every AI client (Cursor, Claude Desktop, VS Code, Windsurf) through a single endpoint, with credentials encrypted in the OS keychain instead of plain-text JSON files.
 
 A more detailed map of the workspace lives in [`CLAUDE.md`](CLAUDE.md) at the repo root — read it for the crate layout, frontend architecture, and cross-project context. This file captures the minimum an agent needs to make safe, useful changes here.
 
@@ -14,11 +14,11 @@ A more detailed map of the workspace lives in [`CLAUDE.md`](CLAUDE.md) at the re
 mcp-mux/
 ├── apps/desktop/          # Tauri shell — React frontend (src/) + Rust Tauri commands (src-tauri/)
 ├── crates/
-│   ├── mcpmux-core/       # Domain entities, repository traits, service layer, EventBus
-│   ├── mcpmux-gateway/    # Axum gateway — routing, OAuth refresh, FeatureSet filtering
-│   ├── mcpmux-storage/    # SQLite + AES-256-GCM field encryption + OS keychain
-│   └── mcpmux-mcp/        # MCP protocol client wrapper (rmcp SDK)
-├── packages/ui/           # Shared UI components (`@mcpmux/ui`)
+│   ├── beacongw-core/       # Domain entities, repository traits, service layer, EventBus
+│   ├── beacongw-gateway/    # Axum gateway — routing, OAuth refresh, FeatureSet filtering
+│   ├── beacongw-storage/    # SQLite + AES-256-GCM field encryption + OS keychain
+│   └── beacongw-mcp/        # MCP protocol client wrapper (rmcp SDK)
+├── packages/ui/           # Shared UI components (`@beacongw/ui`)
 ├── schemas/               # JSON Schemas surfaced in the Monaco editor
 └── tests/                 # Rust integration, TS unit (vitest), desktop E2E (WDIO), web E2E (playwright)
 ```
@@ -53,7 +53,7 @@ Run everything from `mcp-mux/`:
 | `pnpm test:rust:doc` | `cargo test --workspace --doc`. |
 | `pnpm test:ts` | Vitest run (`tests/ts/vitest.config.ts`). |
 | `pnpm test:ts:watch` | Vitest watch. |
-| `pnpm test:e2e` | Desktop E2E via WebDriver IO — requires `MCPMUX_REGISTRY_URL`. |
+| `pnpm test:e2e` | Desktop E2E via WebDriver IO — requires `BEACONGW_REGISTRY_URL`. |
 | `pnpm test:e2e:file -- tests/e2e/specs/foo.ts` | One WDIO spec file. |
 | `pnpm test:e2e:grep -- "test name"` | WDIO tests matching a name. |
 | `pnpm test:e2e:web` | Playwright on the web UI. |
@@ -65,7 +65,7 @@ Prefer narrow commands over `pnpm test` while iterating — the full suite is sl
 
 - **Rust:** 100-char max width, 4-space indent. Clippy runs with `avoid-breaking-exported-api = false`; all warnings are denied in CI.
 - **TypeScript / JSX:** Prettier — single quotes, 2-space indent, 100-char width, trailing commas (es5), Tailwind CSS plugin for class ordering.
-- **Path aliases:** `@/` → `apps/desktop/src/`; `@mcpmux/ui` → `packages/ui`.
+- **Path aliases:** `@/` → `apps/desktop/src/`; `@beacongw/ui` → `packages/ui`.
 - **No emojis in code or commits** unless the user explicitly asks for them.
 - **Comments:** only when the *why* is non-obvious. Identifiers should explain the *what*.
 
@@ -80,7 +80,7 @@ Prefer narrow commands over `pnpm test` while iterating — the full suite is sl
 
 ### Child-process flags
 
-Anything that spawns a child process (stdio MCP servers, installers, etc.) **must** go through `mcpmux_gateway::pool::transport::configure_child_process_platform()`. That helper applies:
+Anything that spawns a child process (stdio MCP servers, installers, etc.) **must** go through `beacongw_gateway::pool::transport::configure_child_process_platform()`. That helper applies:
 
 - **Windows:** `CREATE_NO_WINDOW` (`0x08000000`) — release builds use `windows_subsystem = "windows"`, so without this the OS briefly flashes a console window when a child starts.
 - **Unix:** `process_group(0)` — stops SIGINT/SIGTSTP from the parent terminal from tearing down the child.
@@ -95,7 +95,7 @@ Anything that spawns a child process (stdio MCP servers, installers, etc.) **mus
 
 ### Secret handling
 
-- Never log tokens, API keys, headers with auth material, or raw OAuth responses. Use the existing sanitised-log helpers in `mcpmux-gateway`.
+- Never log tokens, API keys, headers with auth material, or raw OAuth responses. Use the existing sanitised-log helpers in `beacongw-gateway`.
 - Credentials encrypt at rest via AES-256-GCM in SQLite plus DPAPI (Windows) / OS keychain (macOS, Linux). Don't add new code paths that persist secrets any other way.
 - Secrets should be wiped from memory after use via `zeroize`.
 - The gateway binds to `127.0.0.1`. Don't bind to `0.0.0.0` or expose it on the network.
@@ -111,9 +111,9 @@ Anything that spawns a child process (stdio MCP servers, installers, etc.) **mus
 
 ## Rust Architecture Cues
 
-- Cross-layer communication goes through the `EventBus` in `mcpmux-core`. Prefer emitting a domain event over reaching across module boundaries directly.
+- Cross-layer communication goes through the `EventBus` in `beacongw-core`. Prefer emitting a domain event over reaching across module boundaries directly.
 - Storage is behind repository traits — don't call SQLx or SQLite APIs directly from gateway or app code; add or use a repo method.
-- Services are wired up via the `ApplicationServices` builders in `mcpmux-core`. New services should follow the same DI pattern.
+- Services are wired up via the `ApplicationServices` builders in `beacongw-core`. New services should follow the same DI pattern.
 
 ## MCP Specification
 
@@ -121,7 +121,7 @@ The full MCP spec is vendored at `../modelcontextprotocol/docs/specification/`. 
 
 ## Server Definitions
 
-Server catalog entries live in the separate [`mcp-servers`](https://github.com/mcpmux/mcp-servers) repo — **not here**. If a task involves adding, editing, or fixing a server definition, switch to that repo and follow its `AGENTS.md`.
+Server catalog entries live in the separate [`mcp-servers`](https://github.com/beacongw/mcp-servers) repo — **not here**. If a task involves adding, editing, or fixing a server definition, switch to that repo and follow its `AGENTS.md`.
 
 ## Things Not To Do
 

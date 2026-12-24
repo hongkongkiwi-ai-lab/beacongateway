@@ -10,7 +10,7 @@ export interface MetaToolGrantEntry {
   space_id: string | null;
 }
 
-/** Audit row emitted on every `mcpmux_*` invocation. */
+/** Audit row emitted on every `beacongw_*` invocation. */
 export interface MetaToolAuditEvent {
   client_id: string;
   session_id: string | null;
@@ -46,7 +46,7 @@ export async function getMetaToolsRequireApproval(): Promise<boolean> {
 /**
  * Set the global "require approval for tool-management writes" switch.
  *
- * `required = false` makes every `mcpmux_*` write auto-approve without a
+ * `required = false` makes every `beacongw_*` write auto-approve without a
  * dialog — an explicit "trust this machine" choice. Persisted (survives
  * restart) and applied to the running gateway immediately.
  */
@@ -54,7 +54,7 @@ export async function setMetaToolsRequireApproval(required: boolean): Promise<bo
   return invoke('set_meta_tools_require_approval', { required });
 }
 
-// The mcpmux_* enablement switch is now per-Space — see
+// The beacongw_* enablement switch is now per-Space — see
 // `@/lib/api/builtinServers` (listBuiltinServers / setBuiltinServerEnabled /
 // setBuiltinToolEnabled). The old global get/set_meta_tools_enabled were removed.
 

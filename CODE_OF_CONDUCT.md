@@ -42,7 +42,7 @@ an individual is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of unacceptable behavior may be reported to the project team at
-**hello@mcpmux.com**. All complaints will be reviewed and investigated promptly
+**hello@beacongateway.dev**. All complaints will be reviewed and investigated promptly
 and fairly.
 
 ## Attribution

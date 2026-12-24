@@ -142,7 +142,7 @@ def bridge_check(signed_in, route="demo"):
     key = root / "bridge.key"
     key.touch(mode=0o600)
     key.write_text(client["api_key"])
-    cmd = [Path(os.getenv("BIN_DIR", "target/release")) / "mcpmux-cli", "bridge",
+    cmd = [Path(os.getenv("BIN_DIR", "target/release")) / "beacongw", "bridge",
            route, "--key-file", key, "--port", str(gateway_port)]
     child = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
     timer = threading.Timer(20, child.kill)
@@ -173,7 +173,7 @@ def bridge_check(signed_in, route="demo"):
                 for e in api("stats")["events"]
             ))
         else:
-            assert tool["name"] == "mcpmux_sign_in", tool
+            assert tool["name"] == "beacongw_sign_in", tool
             reply = rpc(3, "tools/call", {"name":tool["name"],"arguments":{}})
             assert reply["error"]["code"] == -32042, reply
             assert reply["error"]["data"]["elicitations"][0]["url"] == hooks[0]["url"]
@@ -346,15 +346,15 @@ with (
     config.write_text("[servers]\n")
     env = dict(
         os.environ,
-        MCPMUX_ADMIN_TOKEN_FILE=str(root / "token"),
-        MCPMUX_ADMIN_PORT=str(p),
-        MCPMUX_WEB_CALLBACK="1",
-        MCPMUX_AUTH_WEBHOOK=base + "/hook",
+        BEACONGW_ADMIN_TOKEN_FILE=str(root / "token"),
+        BEACONGW_ADMIN_PORT=str(p),
+        BEACONGW_WEB_CALLBACK="1",
+        BEACONGW_AUTH_WEBHOOK=base + "/hook",
     )
     gateway_port = port()
     proc = subprocess.Popen(
         [
-            Path(os.getenv("BIN_DIR", "target/release")) / "mcpmuxd",
+            Path(os.getenv("BIN_DIR", "target/release")) / "beacongw-server",
             "--data-dir",
             tmp,
             "--config",

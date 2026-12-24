@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use mcpmux_core::{DomainEvent, InstalledServer, ServerDiscoveryService, ServerLogManager};
-use mcpmux_gateway::server::{DependenciesBuilder, GatewayState, ServiceContainer};
+use beacongw_core::{DomainEvent, InstalledServer, ServerDiscoveryService, ServerLogManager};
+use beacongw_gateway::server::{DependenciesBuilder, GatewayState, ServiceContainer};
 use tests::db::TestDatabase;
 use tests::mocks::*;
 use tokio::sync::broadcast;
@@ -25,16 +25,16 @@ async fn a_server_without_a_stored_definition_is_not_started() {
         .with_credential_repo(Arc::new(MockCredentialRepository::new()))
         .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
         .with_feature_repo(Arc::new(MockServerFeatureRepository::new())
-            as Arc<dyn mcpmux_core::ServerFeatureRepository>)
+            as Arc<dyn beacongw_core::ServerFeatureRepository>)
         .with_feature_set_repo(
-            Arc::new(MockFeatureSetRepository::new()) as Arc<dyn mcpmux_core::FeatureSetRepository>
+            Arc::new(MockFeatureSetRepository::new()) as Arc<dyn beacongw_core::FeatureSetRepository>
         )
         .with_server_discovery(Arc::new(ServerDiscoveryService::new(
             std::path::PathBuf::from("test-data"),
             std::path::PathBuf::from("test-spaces"),
         )))
         .with_log_manager(Arc::new(ServerLogManager::new(
-            mcpmux_core::LogConfig::default(),
+            beacongw_core::LogConfig::default(),
         )))
         .with_database(database)
         .build()

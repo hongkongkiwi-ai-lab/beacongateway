@@ -4,9 +4,9 @@
  * Creates a pre-approved inbound client authenticated by a long-lived API key —
  * no browser/OAuth consent. This is the secure way to connect a headless,
  * remote, or CI client (or any client reaching the gateway over the network,
- * where the `mcpmux://` consent deep link can't complete).
+ * where the `beacongw://` consent deep link can't complete).
  *
- * The generated key is shown ONCE. McpMux stores only its SHA-256 hash and can
+ * The generated key is shown ONCE. Beacon Gateway stores only its SHA-256 hash and can
  * never display it again — if lost, revoke it and issue a new one.
  */
 
@@ -23,7 +23,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@mcpmux/ui';
+import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@beacongw/ui';
 import { registerApiKeyClient, type RegisteredApiKeyClient } from '@/lib/api/gateway';
 import { listSpaces, type Space } from '@/lib/api/spaces';
 
@@ -155,7 +155,7 @@ export function RegisterApiKeyClientModal({
               <div className="flex items-start gap-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5 dark:border-amber-700/60 dark:bg-amber-900/20">
                 <AlertTriangle className="mt-0.5 h-5 w-5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
                 <p className="text-sm text-amber-800 dark:text-amber-200">
-                  Store this key in your client now. McpMux keeps only a hash and{' '}
+                  Store this key in your client now. Beacon Gateway keeps only a hash and{' '}
                   <strong>cannot show it again</strong>. If you lose it, revoke the key and create a
                   new one.
                 </p>

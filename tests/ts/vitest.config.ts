@@ -31,7 +31,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, '../../apps/desktop/src'),
-      '@mcpmux/ui': path.resolve(__dirname, '../../packages/ui/src'),
+      '@beacongw/ui': path.resolve(__dirname, '../../packages/ui/src'),
       // Tauri packages live in apps/desktop/node_modules — alias them so
       // vi.mock() calls in tests resolve to the same module IDs as the
       // source code imports from apps/desktop/src/.

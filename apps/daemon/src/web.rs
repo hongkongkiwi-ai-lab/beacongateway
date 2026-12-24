@@ -8,8 +8,8 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use mcpmux_control::RequestEnvelope;
-use mcpmux_gateway::{server::LivePolicy, ConnectionResult, OAuthCallback, ServerKey};
+use beacongw_control::RequestEnvelope;
+use beacongw_gateway::{server::LivePolicy, ConnectionResult, OAuthCallback, ServerKey};
 use serde_json::{json, Value};
 use std::{env, sync::Arc, time::Duration};
 use subtle::ConstantTimeEq;
@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 mod accounts;
 mod manage;
 mod routes;
-use mcpmux_gateway::services::{ApprovalBroker, ApprovalRequest};
+use beacongw_gateway::services::{ApprovalBroker, ApprovalRequest};
 type Pending = Arc<std::sync::Mutex<Vec<ApprovalRequest>>>;
 struct Admin {
     pending: Pending,
@@ -144,11 +144,11 @@ pub async fn start(
     });
     let mut origin = None;
     ensure!(
-        env::var("MCPMUX_WEB_CALLBACK").as_deref() != Ok("1")
-            || env::var_os("MCPMUX_ADMIN_TOKEN_FILE").is_some(),
-        "MCPMUX_WEB_CALLBACK requires MCPMUX_ADMIN_TOKEN_FILE"
+        env::var("BEACONGW_WEB_CALLBACK").as_deref() != Ok("1")
+            || env::var_os("BEACONGW_ADMIN_TOKEN_FILE").is_some(),
+        "BEACONGW_WEB_CALLBACK requires BEACONGW_ADMIN_TOKEN_FILE"
     );
-    if let Some(path) = env::var_os("MCPMUX_ADMIN_TOKEN_FILE") {
+    if let Some(path) = env::var_os("BEACONGW_ADMIN_TOKEN_FILE") {
         let raw =
             Zeroizing::new(std::fs::read_to_string(path).context("reading administrator token")?);
         let token = Zeroizing::new(raw.trim().to_owned());
@@ -156,12 +156,12 @@ pub async fn start(
             token.len() >= 32 && token.bytes().all(|b| b.is_ascii_graphic()),
             "use an administrator token of at least 32 printable characters"
         );
-        let host = env::var("MCPMUX_ADMIN_HOST").unwrap_or_else(|_| "127.0.0.1".into());
-        let port: u16 = env::var("MCPMUX_ADMIN_PORT")
+        let host = env::var("BEACONGW_ADMIN_HOST").unwrap_or_else(|_| "127.0.0.1".into());
+        let port: u16 = env::var("BEACONGW_ADMIN_PORT")
             .unwrap_or_else(|_| "45820".into())
             .parse()?;
         let listener = tokio::net::TcpListener::bind((host.as_str(), port)).await?;
-        let base = env::var("MCPMUX_ADMIN_ORIGIN").unwrap_or_else(|_| {
+        let base = env::var("BEACONGW_ADMIN_ORIGIN").unwrap_or_else(|_| {
             format!(
                 "http://{}:{}",
                 admin_default_host(&host),
@@ -170,9 +170,9 @@ pub async fn start(
         });
         ensure!(
             valid_admin_origin(&base)?.origin().ascii_serialization() == base,
-            "set MCPMUX_ADMIN_ORIGIN to a bare origin"
+            "set BEACONGW_ADMIN_ORIGIN to a bare origin"
         );
-        if env::var("MCPMUX_WEB_CALLBACK").as_deref() == Ok("1") {
+        if env::var("BEACONGW_WEB_CALLBACK").as_deref() == Ok("1") {
             let _ = control
                 .pool_service
                 .oauth_manager()
@@ -272,7 +272,7 @@ pub async fn start(
             }
         });
     }
-    if let Ok(raw) = env::var("MCPMUX_AUTH_WEBHOOK") {
+    if let Ok(raw) = env::var("BEACONGW_AUTH_WEBHOOK") {
         let url = valid_origin(&raw).map_err(|_| anyhow::anyhow!("invalid webhook URL"))?;
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -334,7 +334,7 @@ async fn callback(
     State(admin): State<Arc<Admin>>,
     query: Result<Query<OAuthCallback>, axum::extract::rejection::QueryRejection>,
 ) -> Response {
-    use mcpmux_gateway::ConnectionStatus;
+    use beacongw_gateway::ConnectionStatus;
     let request = query.ok().filter(|_| {
         admin
             .control
@@ -383,7 +383,7 @@ async fn callback(
         Ok(true) => result_page(StatusCode::OK, "Server connected",
             "Sign-in is complete. You can close this tab and return to your work."),
         Ok(false) => result_page(StatusCode::OK, "Connection failed",
-            "McpMux could not finish connecting. Return to the console to review the server and retry."),
+            "Beacon Gateway could not finish connecting. Return to the console to review the server and retry."),
         Err(_) => result_page(StatusCode::OK, "Still connecting",
             "You can close this tab. The original console will keep checking the connection."),
     }
@@ -502,7 +502,7 @@ async fn api(
     if default_space {
         let raw = params["server_id"].as_str().unwrap_or_default();
         let id = if method == "servers.create" {
-            mcpmux_core::UserServerEntry::normalize_server_id(raw)
+            beacongw_core::UserServerEntry::normalize_server_id(raw)
         } else {
             raw.to_owned()
         };

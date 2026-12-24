@@ -26,7 +26,7 @@ import {
   useToast,
   ToastContainer,
   useConfirm,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import {
   listCredentialProfiles,
   getCredentialProfile,

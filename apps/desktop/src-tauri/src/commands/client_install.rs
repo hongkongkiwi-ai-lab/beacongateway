@@ -1,11 +1,11 @@
 //! One-click IDE install commands.
 //!
-//! Opens deep link URIs for VS Code and Cursor to install the McpMux MCP server.
+//! Opens deep link URIs for VS Code and Cursor to install the Beacon Gateway MCP server.
 
-use mcpmux_core::{cursor_deep_link, vscode_deep_link};
+use beacongw_core::{cursor_deep_link, vscode_deep_link};
 use tracing::info;
 
-/// Add McpMux to VS Code via deep link.
+/// Add Beacon Gateway to VS Code via deep link.
 #[tauri::command]
 pub async fn add_to_vscode(gateway_url: String) -> Result<(), String> {
     let uri = vscode_deep_link(&gateway_url);
@@ -13,7 +13,7 @@ pub async fn add_to_vscode(gateway_url: String) -> Result<(), String> {
     open_deep_link(&uri)
 }
 
-/// Add McpMux to Cursor via deep link.
+/// Add Beacon Gateway to Cursor via deep link.
 #[tauri::command]
 pub async fn add_to_cursor(gateway_url: String) -> Result<(), String> {
     let uri = cursor_deep_link(&gateway_url);

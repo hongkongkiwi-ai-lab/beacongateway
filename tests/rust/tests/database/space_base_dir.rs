@@ -6,8 +6,8 @@
 
 use std::sync::Arc;
 
-use mcpmux_core::repository::{SpaceBaseDirRepository, SpaceRepository};
-use mcpmux_storage::{SqliteSpaceBaseDirRepository, SqliteSpaceRepository};
+use beacongw_core::repository::{SpaceBaseDirRepository, SpaceRepository};
+use beacongw_storage::{SqliteSpaceBaseDirRepository, SqliteSpaceRepository};
 use tests::{db::TestDatabase, fixtures};
 use tokio::sync::Mutex;
 

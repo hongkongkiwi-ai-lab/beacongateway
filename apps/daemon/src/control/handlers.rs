@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use mcpmux_control::{
+use beacongw_control::{
     codes, AuthUrlResponse, BaseDirsAddParams, BaseDirsListParams, BaseDirsRemoveParams,
     ClientsCreateParams, ClientsDeleteParams, ClientsListParams, ConfigExportParams,
     ConfigExportResponse, ConfigExportSpaceParams, ConfigExportSpaceResponse, ConfigImportParams,
@@ -24,20 +24,20 @@ use mcpmux_control::{
     SpacesGetParams, SpacesSetDefaultParams, WorkspaceConfigParams, WorkspaceConfigResponse,
     WorkspacesBindParams, WorkspacesListParams, WorkspacesUnbindParams,
 };
-use mcpmux_core::{
+use beacongw_core::{
     ConfigExporter, ConfigFormat, DomainEvent, EventSender, FeatureType, LogLevel, MemberMode,
     PermissionAppService, ResolvedServer, ResolvedTransport, ServerAppService, ServerDefinition,
     TransportConfig, WorkspaceBinding,
 };
-use mcpmux_gateway::pool::transport::resolution::{
+use beacongw_gateway::pool::transport::resolution::{
     combine_profile_inputs, resolve_linked_profile, resolve_transport_config,
 };
-use mcpmux_gateway::{
+use beacongw_gateway::{
     ConnectionContext, ConnectionResult, ConnectionStatus, FeatureService, GatewayState,
     PoolService, ServerKey, ServerManager,
 };
-use mcpmux_runtime::Runtime;
-use mcpmux_storage::{InboundClient, InboundClientRepository, RegistrationType};
+use beacongw_runtime::Runtime;
+use beacongw_storage::{InboundClient, InboundClientRepository, RegistrationType};
 use serde::de::DeserializeOwned;
 use serde_json::json;
 use tracing::warn;
@@ -95,7 +95,7 @@ pub struct ControlState {
     /// here so connected MCP sessions see `list_changed`; the event bridge
     /// then forwards each event once to `events.subscribe` listeners.
     pub gateway_events: EventSender,
-    pub startup: Arc<mcpmux_gateway::server::StartupOrchestrator>,
+    pub startup: Arc<beacongw_gateway::server::StartupOrchestrator>,
     pub pool_service: Arc<PoolService>,
     pub feature_service: Arc<FeatureService>,
     pub server_manager: Arc<ServerManager>,
@@ -177,7 +177,7 @@ async fn resolve_space(state: &ControlState, space_id: Option<&str>) -> Result<U
 /// to `--space` / the default Space.
 async fn feature_set_space(
     state: &ControlState,
-    feature_set: &mcpmux_core::FeatureSet,
+    feature_set: &beacongw_core::FeatureSet,
     requested: Option<&str>,
 ) -> Result<Uuid, ApiError> {
     let Some(own) = feature_set.space_id.as_deref() else {
@@ -206,7 +206,7 @@ async fn find_installed(
     state: &ControlState,
     space: Uuid,
     server_id: &str,
-) -> Result<mcpmux_core::InstalledServer, ApiError> {
+) -> Result<beacongw_core::InstalledServer, ApiError> {
     state
         .runtime
         .repositories
@@ -329,7 +329,7 @@ async fn health(state: &ControlState) -> Result<serde_json::Value, ApiError> {
 /// listener, registry reachability, and whether configured stdio server
 /// executables resolve on this host.
 async fn doctor(state: &ControlState) -> Result<serde_json::Value, ApiError> {
-    use mcpmux_control::{CheckStatus, DoctorCheck, DoctorReport};
+    use beacongw_control::{CheckStatus, DoctorCheck, DoctorReport};
 
     let mut checks: Vec<DoctorCheck> = Vec::new();
 
@@ -352,7 +352,7 @@ async fn doctor(state: &ControlState) -> Result<serde_json::Value, ApiError> {
                 "data directory missing: {}",
                 state.runtime.data_dir.display()
             ),
-            hint: Some("re-run mcpmuxd with a valid --data-dir".into()),
+            hint: Some("re-run beacongw-server with a valid --data-dir".into()),
         }
     });
 
@@ -435,7 +435,7 @@ async fn doctor(state: &ControlState) -> Result<serde_json::Value, ApiError> {
     let mut checked = 0usize;
     for server in &installed {
         if let Some(definition) = server.get_definition() {
-            if let mcpmux_core::TransportConfig::Stdio { command, .. } = &definition.transport {
+            if let beacongw_core::TransportConfig::Stdio { command, .. } = &definition.transport {
                 checked += 1;
                 if !command_resolves(command) {
                     missing.push(format!("{} ({command})", server.server_id));
@@ -480,8 +480,8 @@ fn check_private_paths(
     data_dir: &std::path::Path,
     logs_dir: &std::path::Path,
     db_path: &std::path::Path,
-) -> mcpmux_control::DoctorCheck {
-    use mcpmux_control::{CheckStatus, DoctorCheck};
+) -> beacongw_control::DoctorCheck {
+    use beacongw_control::{CheckStatus, DoctorCheck};
 
     #[cfg(unix)]
     {
@@ -572,8 +572,8 @@ fn check_private_paths(
 
 /// Inspect the key directory and any key files present. A `file` provider that
 /// has not created keys yet is `Skip`, not a failure.
-fn check_key_files(keys_dir: &std::path::Path) -> mcpmux_control::DoctorCheck {
-    use mcpmux_control::{CheckStatus, DoctorCheck};
+fn check_key_files(keys_dir: &std::path::Path) -> beacongw_control::DoctorCheck {
+    use beacongw_control::{CheckStatus, DoctorCheck};
 
     if !keys_dir.is_dir() {
         return DoctorCheck {
@@ -628,11 +628,11 @@ fn check_key_files(keys_dir: &std::path::Path) -> mcpmux_control::DoctorCheck {
 /// Report where the master key the daemon is using lives (OS keychain or
 /// key file), and a plaintext key file left behind next to a keychain key.
 fn check_master_key_source(
-    source: Option<mcpmux_runtime::master_key::KeySource>,
+    source: Option<beacongw_runtime::master_key::KeySource>,
     keys_dir: &std::path::Path,
-) -> mcpmux_control::DoctorCheck {
-    use mcpmux_control::{CheckStatus, DoctorCheck};
-    use mcpmux_runtime::master_key::KeySource;
+) -> beacongw_control::DoctorCheck {
+    use beacongw_control::{CheckStatus, DoctorCheck};
+    use beacongw_runtime::master_key::KeySource;
 
     let check = |status, message: String, hint: Option<&str>| DoctorCheck {
         id: "master_key".into(),
@@ -676,7 +676,7 @@ fn check_master_key_source(
 /// back to the process PATH)? Mirrors the gateway's stdio resolution enough to
 /// answer "will this server start?" without spawning it.
 fn command_resolves(command: &str) -> bool {
-    use mcpmux_gateway::pool::transport::shell_env;
+    use beacongw_gateway::pool::transport::shell_env;
 
     let shell_path = shell_env::get_shell_path();
     match shell_path {
@@ -778,12 +778,12 @@ async fn base_dirs_add(
     p: BaseDirsAddParams,
 ) -> Result<serde_json::Value, ApiError> {
     let space = resolve_space(state, Some(&p.space_id)).await?;
-    let normalized = match mcpmux_core::validate_workspace_root(&p.path) {
-        mcpmux_core::WorkspaceRootValidation::Ok { normalized } => normalized,
-        mcpmux_core::WorkspaceRootValidation::Empty => {
+    let normalized = match beacongw_core::validate_workspace_root(&p.path) {
+        beacongw_core::WorkspaceRootValidation::Ok { normalized } => normalized,
+        beacongw_core::WorkspaceRootValidation::Empty => {
             return Err(ApiError::invalid("path is empty"))
         }
-        mcpmux_core::WorkspaceRootValidation::Invalid { reason } => {
+        beacongw_core::WorkspaceRootValidation::Invalid { reason } => {
             return Err(ApiError::invalid(reason))
         }
     };
@@ -1077,7 +1077,7 @@ async fn servers_list(
                     && state
                         .pool_service
                         .get_instance(space, &server.server_id)
-                        .is_some_and(|i| i.state() == mcpmux_gateway::InstanceState::OAuthPending)
+                        .is_some_and(|i| i.state() == beacongw_gateway::InstanceState::OAuthPending)
                 {
                     state.server_manager.set_auth_required(&key, None).await;
                     state.server_manager.get_status(&key).await
@@ -1267,17 +1267,17 @@ async fn registry_catalog(
             };
             let auth = match &s.auth {
                 None => "none",
-                Some(mcpmux_core::domain::AuthConfig::None) => "none",
-                Some(mcpmux_core::domain::AuthConfig::ApiKey { .. }) => "api_key",
-                Some(mcpmux_core::domain::AuthConfig::OptionalApiKey { .. }) => "optional_api_key",
-                Some(mcpmux_core::domain::AuthConfig::Basic { .. }) => "basic",
-                Some(mcpmux_core::domain::AuthConfig::Oauth) => "oauth",
+                Some(beacongw_core::domain::AuthConfig::None) => "none",
+                Some(beacongw_core::domain::AuthConfig::ApiKey { .. }) => "api_key",
+                Some(beacongw_core::domain::AuthConfig::OptionalApiKey { .. }) => "optional_api_key",
+                Some(beacongw_core::domain::AuthConfig::Basic { .. }) => "basic",
+                Some(beacongw_core::domain::AuthConfig::Oauth) => "oauth",
             };
             let source = match &s.source {
-                mcpmux_core::ServerSource::UserSpace { .. } => "user_space",
-                mcpmux_core::ServerSource::PrivateLibrary => "private_library",
-                mcpmux_core::ServerSource::Bundled => "bundled",
-                mcpmux_core::ServerSource::Registry { .. } => "registry",
+                beacongw_core::ServerSource::UserSpace { .. } => "user_space",
+                beacongw_core::ServerSource::PrivateLibrary => "private_library",
+                beacongw_core::ServerSource::Bundled => "bundled",
+                beacongw_core::ServerSource::Registry { .. } => "registry",
             };
             json!({
                 "id": s.id,
@@ -1441,8 +1441,8 @@ async fn servers_add(
                 p.server_id
             ))
         })?;
-    if !mcpmux_core::transport_matches_shown(&definition, p.expected_transport.as_ref()) {
-        return Err(ApiError::conflict(mcpmux_core::DEFINITION_CHANGED));
+    if !beacongw_core::transport_matches_shown(&definition, p.expected_transport.as_ref()) {
+        return Err(ApiError::conflict(beacongw_core::DEFINITION_CHANGED));
     }
 
     let installed = state
@@ -1490,7 +1490,7 @@ fn is_windows_reserved_name(id: &str) -> bool {
 }
 
 fn validate_custom_server_params(p: &ServersCreateParams) -> Result<String, ApiError> {
-    let normalized_id = mcpmux_core::UserServerEntry::normalize_server_id(&p.server_id);
+    let normalized_id = beacongw_core::UserServerEntry::normalize_server_id(&p.server_id);
     let valid_bounds = normalized_id
         .chars()
         .next()
@@ -1622,7 +1622,7 @@ pub(crate) async fn servers_create(
     }
 
     let space_config =
-        mcpmux_core::get_space_config_path(&state.runtime.spaces_dir, &space.to_string())
+        beacongw_core::get_space_config_path(&state.runtime.spaces_dir, &space.to_string())
             .map_err(|e| ApiError::invalid(e.to_string()))?;
 
     let (mut doc, backup) = if space_config.is_file() {
@@ -1652,13 +1652,13 @@ pub(crate) async fn servers_create(
             })?;
         if servers
             .keys()
-            .any(|k| mcpmux_core::UserServerEntry::normalize_server_id(k) == normalized_id)
+            .any(|k| beacongw_core::UserServerEntry::normalize_server_id(k) == normalized_id)
         {
             return Err(ApiError::conflict(format!(
                 "server {normalized_id} already exists in space {space}"
             )));
         }
-        let bak = space_config.with_extension(format!("json.mcpmux-tmp-bak.{}", Uuid::new_v4()));
+        let bak = space_config.with_extension(format!("json.beacongw-tmp-bak.{}", Uuid::new_v4()));
         std::fs::copy(&space_config, &bak)
             .map_err(|e| ApiError::internal(format!("backup failed: {e}")))?;
         (parsed, Some(bak))
@@ -1705,7 +1705,7 @@ pub(crate) async fn servers_create(
     // before writing `<space_id>.json` so secrets never touch disk in clear.
     let mut single_doc =
         json!({ "mcpServers": { &normalized_id: serde_json::Value::Object(entry) } });
-    let moved = mcpmux_core::move_literal_values_to_inputs(&mut single_doc);
+    let moved = beacongw_core::move_literal_values_to_inputs(&mut single_doc);
     let sanitized_entry = single_doc["mcpServers"][&normalized_id].clone();
 
     let mut combined_inputs = HashMap::new();
@@ -1742,7 +1742,7 @@ pub(crate) async fn servers_create(
         )));
     }
 
-    let sync = mcpmux_core::application::UserSpaceSyncService::new(
+    let sync = beacongw_core::application::UserSpaceSyncService::new(
         state.runtime.repositories.installed_server.clone(),
     );
     if let Err(e) = sync.sync_from_file(&space.to_string(), &space_config).await {
@@ -1908,7 +1908,7 @@ fn merge_settings(
 pub(crate) async fn enable_and_connect_server(
     state: &ControlState,
     space: Uuid,
-    installed: &mcpmux_core::InstalledServer,
+    installed: &beacongw_core::InstalledServer,
 ) -> Result<ConnectionStatus, ApiError> {
     let definition = installed.get_definition().ok_or_else(|| {
         ApiError::invalid(format!(
@@ -2133,8 +2133,8 @@ async fn workspaces_bind(
     validate_feature_set_ids(state, &p.feature_set_ids).await?;
 
     let binding_type = match p.binding_type.as_deref() {
-        None | Some("path") => mcpmux_core::BindingType::Path,
-        Some("id") => mcpmux_core::BindingType::Id,
+        None | Some("path") => beacongw_core::BindingType::Path,
+        Some("id") => beacongw_core::BindingType::Id,
         Some(other) => {
             return Err(ApiError::invalid(format!(
                 "binding_type must be 'path' or 'id', got '{other}'"
@@ -2143,16 +2143,16 @@ async fn workspaces_bind(
     };
 
     let workspace_root = match binding_type {
-        mcpmux_core::BindingType::Path => match mcpmux_core::validate_workspace_root(&p.path) {
-            mcpmux_core::WorkspaceRootValidation::Ok { normalized } => normalized,
-            mcpmux_core::WorkspaceRootValidation::Empty => {
+        beacongw_core::BindingType::Path => match beacongw_core::validate_workspace_root(&p.path) {
+            beacongw_core::WorkspaceRootValidation::Ok { normalized } => normalized,
+            beacongw_core::WorkspaceRootValidation::Empty => {
                 return Err(ApiError::invalid("path is empty"))
             }
-            mcpmux_core::WorkspaceRootValidation::Invalid { reason } => {
+            beacongw_core::WorkspaceRootValidation::Invalid { reason } => {
                 return Err(ApiError::invalid(reason))
             }
         },
-        mcpmux_core::BindingType::Id => p.path.clone(),
+        beacongw_core::BindingType::Id => p.path.clone(),
     };
 
     let now = chrono::Utc::now();
@@ -2452,8 +2452,8 @@ const REDACTED: &str = "<redacted>";
 /// placeholders too, and env/header/argument overrides are replaced with
 /// [`REDACTED`], so the export holds no stored secret.
 fn resolved_server(
-    installed: &mcpmux_core::InstalledServer,
-    profile: Option<&mcpmux_core::CredentialProfile>,
+    installed: &beacongw_core::InstalledServer,
+    profile: Option<&beacongw_core::CredentialProfile>,
     include_secrets: bool,
 ) -> Option<ResolvedServer> {
     let definition = installed.get_definition()?;
@@ -2575,7 +2575,7 @@ fn as_input_placeholder(key: &str, value: &str) -> String {
     if value.is_empty() || value.contains("${input:") {
         return value.to_string();
     }
-    format!("${{input:{}}}", mcpmux_core::input_id_for_name(key))
+    format!("${{input:{}}}", beacongw_core::input_id_for_name(key))
 }
 
 /// Export every server installed in a Space as a portable `mcpServers`
@@ -2634,7 +2634,7 @@ async fn config_export_space(
     // Literal env and header values become `${input:…}` placeholders, named
     // exactly as an import names them (with the same collision suffixes);
     // the values themselves are dropped.
-    let _ = mcpmux_core::move_literal_values_to_inputs(&mut document);
+    let _ = beacongw_core::move_literal_values_to_inputs(&mut document);
     let content =
         serde_json::to_string_pretty(&document).map_err(|e| ApiError::internal(e.to_string()))?;
 
@@ -2720,7 +2720,7 @@ pub(crate) async fn config_import_raw(
 
     // Literal env and header values (API keys, tokens) go into the servers'
     // encrypted inputs; the Space file gets `${input:ID}` placeholders.
-    let moved = mcpmux_core::move_literal_values_to_inputs(&mut parsed);
+    let moved = beacongw_core::move_literal_values_to_inputs(&mut parsed);
     let content = if moved.is_empty() {
         raw
     } else {
@@ -2735,9 +2735,9 @@ pub(crate) async fn config_import_raw(
         .collect();
 
     let space_config =
-        mcpmux_core::get_space_config_path(&state.runtime.spaces_dir, &space.to_string())
+        beacongw_core::get_space_config_path(&state.runtime.spaces_dir, &space.to_string())
             .map_err(|e| ApiError::invalid(e.to_string()))?;
-    let sync = mcpmux_core::application::UserSpaceSyncService::new(
+    let sync = beacongw_core::application::UserSpaceSyncService::new(
         state.runtime.repositories.installed_server.clone(),
     );
 
@@ -2766,7 +2766,7 @@ pub(crate) async fn config_import_raw(
     // Back up the Space's live config file (if any), then replace it with the
     // imported document and sync through the same path the desktop uses.
     let backup = if space_config.is_file() {
-        let bak = space_config.with_extension("json.mcpmux-bak");
+        let bak = space_config.with_extension("json.beacongw-bak");
         std::fs::copy(&space_config, &bak)
             .map_err(|e| ApiError::internal(format!("backup failed: {e}")))?;
         Some(bak)
@@ -2808,7 +2808,7 @@ pub(crate) async fn config_import_raw(
 /// file and sync it, or, when there was none, remove the file and every
 /// server installed from it.
 async fn undo_import(
-    sync: &mcpmux_core::application::UserSpaceSyncService,
+    sync: &beacongw_core::application::UserSpaceSyncService,
     space_id: &str,
     space_config: &std::path::Path,
     backup: Option<&std::path::Path>,
@@ -2840,7 +2840,7 @@ async fn undo_import(
 async fn store_moved_inputs(
     state: &ControlState,
     space: Uuid,
-    moved: &[mcpmux_core::MovedInputValues],
+    moved: &[beacongw_core::MovedInputValues],
 ) -> Result<(), ApiError> {
     for m in moved {
         let installed = find_installed(state, space, &m.server_id).await?;
@@ -2903,25 +2903,25 @@ async fn workspace_config(
     state: &ControlState,
     p: WorkspaceConfigParams,
 ) -> Result<serde_json::Value, ApiError> {
-    let spec = mcpmux_core::find_client(&p.client).ok_or_else(|| {
-        let supported: Vec<&str> = mcpmux_core::CLIENTS.iter().map(|c| c.id).collect();
+    let spec = beacongw_core::find_client(&p.client).ok_or_else(|| {
+        let supported: Vec<&str> = beacongw_core::CLIENTS.iter().map(|c| c.id).collect();
         ApiError::invalid(format!(
             "unknown client '{}'; supported: {}",
             p.client,
             supported.join(", ")
         ))
     })?;
-    let normalized = match mcpmux_core::validate_workspace_root(&p.path) {
-        mcpmux_core::WorkspaceRootValidation::Ok { normalized } => normalized,
-        mcpmux_core::WorkspaceRootValidation::Empty => {
+    let normalized = match beacongw_core::validate_workspace_root(&p.path) {
+        beacongw_core::WorkspaceRootValidation::Ok { normalized } => normalized,
+        beacongw_core::WorkspaceRootValidation::Empty => {
             return Err(ApiError::invalid("path is empty"))
         }
-        mcpmux_core::WorkspaceRootValidation::Invalid { reason } => {
+        beacongw_core::WorkspaceRootValidation::Invalid { reason } => {
             return Err(ApiError::invalid(reason))
         }
     };
     let mcp_url = format!("{}/mcp", state.gateway_origin.trim_end_matches('/'));
-    let content = mcpmux_core::snippet(spec, &mcp_url, &normalized).map_err(ApiError::internal)?;
+    let content = beacongw_core::snippet(spec, &mcp_url, &normalized).map_err(ApiError::internal)?;
 
     Ok(serde_json::to_value(WorkspaceConfigResponse {
         path: normalized,
@@ -2944,7 +2944,7 @@ async fn port_get(state: &ControlState) -> Result<serde_json::Value, ApiError> {
     Ok(serde_json::to_value(PortResponse {
         persisted_port: persisted,
         active_port: state.port,
-        default_port: mcpmux_core::DEFAULT_GATEWAY_PORT,
+        default_port: beacongw_core::DEFAULT_GATEWAY_PORT,
     })
     .expect("PortResponse is serializable"))
 }
@@ -2962,7 +2962,7 @@ async fn port_set(state: &ControlState, p: PortSetParams) -> Result<serde_json::
     Ok(serde_json::to_value(PortResponse {
         persisted_port: Some(p.port),
         active_port: state.port,
-        default_port: mcpmux_core::DEFAULT_GATEWAY_PORT,
+        default_port: beacongw_core::DEFAULT_GATEWAY_PORT,
     })
     .expect("PortResponse is serializable"))
 }
@@ -2977,7 +2977,7 @@ async fn port_clear(state: &ControlState) -> Result<serde_json::Value, ApiError>
     Ok(serde_json::to_value(PortResponse {
         persisted_port: None,
         active_port: state.port,
-        default_port: mcpmux_core::DEFAULT_GATEWAY_PORT,
+        default_port: beacongw_core::DEFAULT_GATEWAY_PORT,
     })
     .expect("PortResponse is serializable"))
 }
@@ -2985,8 +2985,8 @@ async fn port_clear(state: &ControlState) -> Result<serde_json::Value, ApiError>
 #[cfg(test)]
 mod master_key_check_tests {
     use super::check_master_key_source;
-    use mcpmux_control::CheckStatus;
-    use mcpmux_runtime::master_key::KeySource;
+    use beacongw_control::CheckStatus;
+    use beacongw_runtime::master_key::KeySource;
 
     #[test]
     fn a_key_file_left_next_to_a_keychain_key_is_flagged() {
@@ -3012,9 +3012,9 @@ mod master_key_check_tests {
 #[cfg(test)]
 mod undo_import_tests {
     use super::undo_import;
-    use mcpmux_core::application::UserSpaceSyncService;
-    use mcpmux_core::InstalledServerRepository;
-    use mcpmux_storage::{
+    use beacongw_core::application::UserSpaceSyncService;
+    use beacongw_core::InstalledServerRepository;
+    use beacongw_storage::{
         generate_master_key, Database, FieldEncryptor, SqliteInstalledServerRepository,
     };
     use std::sync::Arc;
@@ -3066,7 +3066,7 @@ mod undo_import_tests {
         let previous = r#"{"mcpServers":{"kept":{"command":"echo"}}}"#;
         std::fs::write(&file, previous).unwrap();
         sync.sync_from_file(SPACE, &file).await.unwrap();
-        let backup = file.with_extension("json.mcpmux-bak");
+        let backup = file.with_extension("json.beacongw-bak");
         std::fs::copy(&file, &backup).unwrap();
         std::fs::write(&file, r#"{"mcpServers":{"new":{"command":"echo"}}}"#).unwrap();
         sync.sync_from_file(SPACE, &file).await.unwrap();
@@ -3081,17 +3081,17 @@ mod undo_import_tests {
 #[cfg(all(test, unix))]
 mod private_paths_tests {
     use super::check_private_paths;
-    use mcpmux_control::CheckStatus;
+    use beacongw_control::CheckStatus;
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
     fn the_chmod_hint_quotes_paths_with_spaces() {
         let root = tempfile::tempdir().unwrap();
-        let data = root.path().join("Application Support").join("mcpmux");
+        let data = root.path().join("Application Support").join("beacongw");
         std::fs::create_dir_all(&data).unwrap();
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-        let check = check_private_paths(&data, &data.join("logs"), &data.join("mcpmux.db"));
+        let check = check_private_paths(&data, &data.join("logs"), &data.join("beacongw.db"));
         assert_eq!(check.status, CheckStatus::Warn);
         let hint = check.hint.unwrap();
         assert_eq!(hint, format!("run: chmod 700 '{}'", data.display()));
@@ -3105,7 +3105,7 @@ mod private_paths_tests {
         std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o700)).unwrap();
         let missing_logs = root.path().join("elsewhere").join("logs");
 
-        let check = check_private_paths(&data, &missing_logs, &data.join("mcpmux.db"));
+        let check = check_private_paths(&data, &missing_logs, &data.join("beacongw.db"));
         assert_eq!(check.status, CheckStatus::Warn);
         assert!(check.message.contains("cannot check"), "{}", check.message);
     }
@@ -3114,7 +3114,7 @@ mod private_paths_tests {
 #[cfg(test)]
 mod custom_server_validation_tests {
     use super::validate_custom_server_params;
-    use mcpmux_control::ServersCreateParams;
+    use beacongw_control::ServersCreateParams;
     use std::collections::HashMap;
 
     #[test]

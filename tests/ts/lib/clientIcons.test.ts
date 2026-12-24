@@ -43,14 +43,14 @@ describe('resolveKnownClientKey', () => {
       expect(resolveKnownClientKey('opencode')).toBe('opencode');
     });
 
-    it('should resolve "opencode (mcpmux)" to opencode', () => {
-      expect(resolveKnownClientKey('opencode (mcpmux)')).toBe('opencode');
+    it('should resolve "opencode (beacongw)" to opencode', () => {
+      expect(resolveKnownClientKey('opencode (beacongw)')).toBe('opencode');
     });
   });
 
   describe('prefix matches with parenthesised suffix', () => {
-    it('should resolve "Claude Code (mcpmux)" to claude', () => {
-      expect(resolveKnownClientKey('Claude Code (mcpmux)')).toBe('claude');
+    it('should resolve "Claude Code (beacongw)" to claude', () => {
+      expect(resolveKnownClientKey('Claude Code (beacongw)')).toBe('claude');
     });
 
     it('should resolve "Claude Desktop (some-server)" to claude', () => {
@@ -105,7 +105,7 @@ describe('resolveKnownClientKey', () => {
     });
 
     it('should handle whitespace with suffix', () => {
-      expect(resolveKnownClientKey('  Claude Code (mcpmux)  ')).toBe('claude');
+      expect(resolveKnownClientKey('  Claude Code (beacongw)  ')).toBe('claude');
     });
   });
 });

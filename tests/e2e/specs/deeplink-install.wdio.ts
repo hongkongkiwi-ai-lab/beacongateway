@@ -1,6 +1,6 @@
 /**
  * E2E Tests: Deep Link Server Install
- * Tests the mcpmux://install?server=xxx flow triggered from the discovery UI.
+ * Tests the beacongw://install?server=xxx flow triggered from the discovery UI.
  * Uses data-testid only (ADR-003).
  */
 
@@ -25,7 +25,7 @@ async function installModalShown(): Promise<boolean> {
 }
 
 /**
- * Simulate a deep link install (as if mcpmux://install?server=xxx was
+ * Simulate a deep link install (as if beacongw://install?server=xxx was
  * received) and wait until the install modal has looked the server up.
  *
  * An event emitted before the app has registered its listener is lost, so

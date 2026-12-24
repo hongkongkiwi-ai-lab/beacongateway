@@ -1,9 +1,9 @@
 //! InboundClientRepository integration tests
 //!
 //! Tests for DCR registration, OAuth authorization codes, tokens, and client grants.
-//! These test the INBOUND flow: AI clients (Cursor, Claude) connecting TO McpMux.
+//! These test the INBOUND flow: AI clients (Cursor, Claude) connecting TO Beacon Gateway.
 
-use mcpmux_storage::{
+use beacongw_storage::{
     AuthorizationCode, InboundClient, InboundClientRepository, RegistrationType, TokenRecord,
     TokenType,
 };
@@ -603,7 +603,7 @@ async fn repo_with_client(id: &str) -> InboundClientRepository {
 
 #[tokio::test]
 async fn a_refresh_retry_after_the_grace_window_is_reuse() {
-    use mcpmux_storage::RefreshRotation;
+    use beacongw_storage::RefreshRotation;
     let repo = repo_with_client("c-grace").await;
     repo.create_refresh_family("f1", "c-grace", "t1")
         .await
@@ -642,7 +642,7 @@ async fn a_refresh_retry_after_the_grace_window_is_reuse() {
 
 #[tokio::test]
 async fn refresh_families_go_away_with_their_client() {
-    use mcpmux_storage::RefreshRotation;
+    use beacongw_storage::RefreshRotation;
     let repo = repo_with_client("c-gone").await;
     repo.create_refresh_family("f-gone", "c-gone", "t1")
         .await
@@ -664,7 +664,7 @@ async fn refresh_families_go_away_with_their_client() {
 
 #[tokio::test]
 async fn a_legacy_refresh_token_starts_a_family_once() {
-    use mcpmux_storage::RefreshRotation;
+    use beacongw_storage::RefreshRotation;
     let repo = repo_with_client("c-legacy").await;
     assert!(repo
         .spend_legacy_refresh_token("hash", "f-legacy", "c-legacy", "t1")

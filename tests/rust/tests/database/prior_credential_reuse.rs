@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
-use mcpmux_core::domain::Credential;
-use mcpmux_core::repository::{CredentialRepository, InstalledServerRepository, SpaceRepository};
-use mcpmux_core::service::{find_prior_credential, get_prior_credential_values};
-use mcpmux_storage::{
+use beacongw_core::domain::Credential;
+use beacongw_core::repository::{CredentialRepository, InstalledServerRepository, SpaceRepository};
+use beacongw_core::service::{find_prior_credential, get_prior_credential_values};
+use beacongw_storage::{
     generate_master_key, FieldEncryptor, SqliteCredentialRepository,
     SqliteInstalledServerRepository, SqliteSpaceRepository,
 };

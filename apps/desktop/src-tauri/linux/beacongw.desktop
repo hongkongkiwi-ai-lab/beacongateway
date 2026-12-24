@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Beacon Gateway
+Comment=Unified MCP Gateway & Manager
+Exec={{exec}} %U
+Icon={{icon}}
+Terminal=false
+Type=Application
+Categories=Development;Utility;
+MimeType=x-scheme-handler/beacongw;
+StartupWMClass=Beacon Gateway
+Keywords=mcp;model context protocol;ai;llm;

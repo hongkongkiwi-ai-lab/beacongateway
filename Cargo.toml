@@ -4,12 +4,12 @@ members = [
     "apps/cli",
     "apps/daemon",
     "apps/desktop/src-tauri",
-    "crates/mcpmux-control",
-    "crates/mcpmux-core",
-    "crates/mcpmux-gateway",
-    "crates/mcpmux-mcp",
-    "crates/mcpmux-runtime",
-    "crates/mcpmux-storage",
+    "crates/beacongw-control",
+    "crates/beacongw-core",
+    "crates/beacongw-gateway",
+    "crates/beacongw-mcp",
+    "crates/beacongw-runtime",
+    "crates/beacongw-storage",
     "tests/rust",
 ]
 
@@ -17,8 +17,8 @@ members = [
 version = "0.7.0"
 edition = "2021"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/mcpmux/mcpmux"
-authors = ["McpMux Team"]
+repository = "https://github.com/hongkongkiwi-ai-lab/beacongateway"
+authors = ["Beacon Gateway Team"]
 rust-version = "1.88"
 
 [workspace.dependencies]
@@ -66,7 +66,7 @@ process-wrap = { version = "11", features = ["tokio1"] }
 # Cross-platform file locking (flock on Unix, LockFileEx on Windows)
 fs2 = "0.4"
 
-# CLI parsing for `mcpmuxd` and `mcpmux`
+# CLI parsing for `beacongw-server` and `beacongw`
 clap = { version = "4", features = ["derive", "env"] }
 
 # MCP Protocol
@@ -87,12 +87,12 @@ axum = { version = "0.8", features = ["macros"] }
 http-body-util = "0.1"
 
 # Internal crates (path-only for workspace)
-mcpmux-control = { path = "crates/mcpmux-control" }
-mcpmux-core = { path = "crates/mcpmux-core" }
-mcpmux-gateway = { path = "crates/mcpmux-gateway" }
-mcpmux-mcp = { path = "crates/mcpmux-mcp" }
-mcpmux-runtime = { path = "crates/mcpmux-runtime" }
-mcpmux-storage = { path = "crates/mcpmux-storage" }
+beacongw-control = { path = "crates/beacongw-control" }
+beacongw-core = { path = "crates/beacongw-core" }
+beacongw-gateway = { path = "crates/beacongw-gateway" }
+beacongw-mcp = { path = "crates/beacongw-mcp" }
+beacongw-runtime = { path = "crates/beacongw-runtime" }
+beacongw-storage = { path = "crates/beacongw-storage" }
 
 [profile.release]
 lto = true

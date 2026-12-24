@@ -1,5 +1,5 @@
 /**
- * E2E Tests: self-management `mcpmux_*` meta tools.
+ * E2E Tests: self-management `beacongw_*` meta tools.
  *
  * Covers the user-visible approval flow end-to-end:
  *   * the master switch round-trips through the SettingsPage
@@ -99,7 +99,7 @@ describe('Meta tools - Approval dialog', () => {
       request_id: requestId,
       client_id: '00000000-0000-0000-0000-0000000000aa',
       payload: {
-        tool_name: 'mcpmux_manage_feature_set',
+        tool_name: 'beacongw_manage_feature_set',
         summary: "Update FeatureSet 'tiny' in Space 'My Space': +0 / -2",
         space_name: 'My Space',
         diff: {
@@ -135,7 +135,7 @@ describe('Meta tools - Approval dialog', () => {
       request_id: requestId,
       client_id: '00000000-0000-0000-0000-0000000000bb',
       payload: {
-        tool_name: 'mcpmux_bind_current_workspace',
+        tool_name: 'beacongw_bind_current_workspace',
         summary: "E2E deny: bind workspace in Space 'My Space'",
         space_name: 'My Space',
         diff: null,

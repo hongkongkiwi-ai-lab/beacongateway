@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { X, Download, Trash2, RefreshCw } from 'lucide-react';
-import { useToast, ToastContainer, useConfirm } from '@mcpmux/ui';
+import { useToast, ToastContainer, useConfirm } from '@beacongw/ui';
 import { getServerLogs, clearServerLogs, getServerLogFile, type ServerLogEntry } from '@/lib/api/logs';
 
 interface ServerLogViewerProps {

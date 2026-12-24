@@ -78,7 +78,7 @@ function initTheme() {
     btn.title = dark ? 'Switch to light theme' : 'Switch to dark theme';
   };
   try {
-    const saved = localStorage.getItem('mcpmux-theme');
+    const saved = localStorage.getItem('beacongw-theme');
     if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
   } catch {}
   renderIcon();
@@ -86,7 +86,7 @@ function initTheme() {
     const next = current() === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     try {
-      localStorage.setItem('mcpmux-theme', next);
+      localStorage.setItem('beacongw-theme', next);
     } catch {}
     renderIcon();
   };

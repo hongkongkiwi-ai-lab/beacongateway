@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { ChevronDown, FolderInput, Lock, Plus } from 'lucide-react';
-import { useToast, ToastContainer } from '@mcpmux/ui';
+import { useToast, ToastContainer } from '@beacongw/ui';
 import { useRegistryStore, type RegistrySourceFilter } from '../../stores/registryStore';
 import type { ServerDefinition, ServerViewModel } from '../../types/registry';
 import { ServerCard } from './ServerCard';

@@ -1,14 +1,14 @@
 //! Outbound OAuth client identification tests (issue #224)
 //!
 //! When a remote authorization server advertises
-//! `client_id_metadata_document_supported: true`, McpMux must identify itself with its
+//! `client_id_metadata_document_supported: true`, Beacon Gateway must identify itself with its
 //! Client ID Metadata Document URL instead of Dynamic Client Registration. Servers that
 //! don't advertise CIMD keep using DCR.
 
 use std::sync::Arc;
 
-use mcpmux_core::branding;
-use mcpmux_gateway::{OAuthInitResult, OutboundOAuthManager};
+use beacongw_core::branding;
+use beacongw_gateway::{OAuthInitResult, OutboundOAuthManager};
 use tests::mocks::{MockCredentialRepository, MockOutboundOAuthRepository};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};

@@ -14,13 +14,13 @@ use axum::{
     routing::{any, get},
     Router,
 };
-use mcpmux_core::{DomainEvent, ServerDiscoveryService, ServerLogManager};
-use mcpmux_gateway::mcp::mcp_oauth_middleware;
-use mcpmux_gateway::server::{
+use beacongw_core::{DomainEvent, ServerDiscoveryService, ServerLogManager};
+use beacongw_gateway::mcp::mcp_oauth_middleware;
+use beacongw_gateway::server::{
     oauth_metadata, resource_metadata, AppState, DependenciesBuilder, GatewayDependencies,
     GatewayState, ServiceContainer,
 };
-use mcpmux_storage::SqliteSpaceRepository;
+use beacongw_storage::SqliteSpaceRepository;
 use std::sync::Arc;
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
@@ -47,7 +47,7 @@ impl Harness {
         let database = Arc::new(tokio::sync::Mutex::new(test_db.db));
 
         let space_repo = Arc::new(SqliteSpaceRepository::new(database.clone()));
-        let space = mcpmux_core::domain::Space {
+        let space = beacongw_core::domain::Space {
             id: space_id,
             name: "Test Space".to_string(),
             icon: None,
@@ -57,10 +57,10 @@ impl Harness {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        mcpmux_core::SpaceRepository::create(&*space_repo, &space)
+        beacongw_core::SpaceRepository::create(&*space_repo, &space)
             .await
             .expect("create space");
-        mcpmux_core::SpaceRepository::set_default(&*space_repo, &space_id)
+        beacongw_core::SpaceRepository::set_default(&*space_repo, &space_id)
             .await
             .expect("set default");
 
@@ -69,21 +69,21 @@ impl Harness {
             .with_credential_repo(Arc::new(MockCredentialRepository::new()))
             .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
             .with_feature_repo(Arc::new(MockServerFeatureRepository::new())
-                as Arc<dyn mcpmux_core::ServerFeatureRepository>)
+                as Arc<dyn beacongw_core::ServerFeatureRepository>)
             .with_feature_set_repo(Arc::new(MockFeatureSetRepository::new())
-                as Arc<dyn mcpmux_core::FeatureSetRepository>)
+                as Arc<dyn beacongw_core::FeatureSetRepository>)
             .with_server_discovery(Arc::new(ServerDiscoveryService::new(
                 std::path::PathBuf::from("test-data"),
                 std::path::PathBuf::from("test-spaces"),
             )))
             .with_log_manager(Arc::new(ServerLogManager::new(
-                mcpmux_core::LogConfig::default(),
+                beacongw_core::LogConfig::default(),
             )))
             .with_database(database)
             .build()
             .expect("build dependencies");
         let deps = GatewayDependencies {
-            space_repo: space_repo as Arc<dyn mcpmux_core::SpaceRepository>,
+            space_repo: space_repo as Arc<dyn beacongw_core::SpaceRepository>,
             ..deps
         };
 
@@ -156,7 +156,7 @@ async fn network_bind_advertises_the_request_host() {
     let client = reqwest::Client::new();
     // The address a remote client reached us on (different from the loopback
     // socket we actually bound). The advertised metadata must reflect this.
-    let lan = "mcpmux.lan:8080";
+    let lan = "beacongw.lan:8080";
 
     let meta: serde_json::Value = client
         .get(format!("{}/.well-known/oauth-authorization-server", h.base))
@@ -195,7 +195,7 @@ async fn loopback_bind_ignores_a_non_loopback_host() {
     let h = Harness::start(false).await;
     let meta: serde_json::Value = reqwest::Client::new()
         .get(format!("{}/.well-known/oauth-authorization-server", h.base))
-        .header(reqwest::header::HOST, "mcpmux.lan:8080")
+        .header(reqwest::header::HOST, "beacongw.lan:8080")
         .send()
         .await
         .expect("request")

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{bail, Context, Result};
-use mcpmux_control::{
+use beacongw_control::{
     read_frame, write_frame, EventEnvelope, Method, RequestEnvelope, ResponseEnvelope,
     PROTOCOL_VERSION,
 };
@@ -77,8 +77,8 @@ impl ControlClient {
         let path = resolve_socket_path(data_dir, socket)?;
         let stream = UnixStream::connect(&path).await.with_context(|| {
             format!(
-                "cannot reach the McpMux daemon on {} — is mcpmuxd running? \
-                 (start it with: systemctl --user start mcpmux.service)",
+                "cannot reach the Beacon Gateway daemon on {} — is beacongw-server running? \
+                 (start it with: systemctl --user start beacongw.service)",
                 path.display()
             )
         })?;
@@ -110,7 +110,7 @@ impl ControlClient {
         })?;
         let client = open_pipe_with_retry(path_str).await.with_context(|| {
             format!(
-                "cannot reach the McpMux daemon on {} — is mcpmuxd running?",
+                "cannot reach the Beacon Gateway daemon on {} — is beacongw-server running?",
                 path.display()
             )
         })?;
@@ -118,17 +118,17 @@ impl ControlClient {
         // Refuse pipes owned or served by another local user: `\\.\pipe\` is a
         // machine-wide namespace, so a squatted pipe could otherwise steal
         // plaintext secrets or spoof daemon responses.
-        mcpmux_control::windows_pipe::verify_handle_owner(client.as_raw_handle())
+        beacongw_control::windows_pipe::verify_handle_owner(client.as_raw_handle())
             .with_context(|| format!("refusing to use control pipe {}", path.display()))?;
         let server_pid =
-            mcpmux_control::windows_pipe::get_named_pipe_server_pid(client.as_raw_handle())
+            beacongw_control::windows_pipe::get_named_pipe_server_pid(client.as_raw_handle())
                 .ok_or_else(|| {
                     anyhow::anyhow!(
                         "cannot identify the process behind {} — refusing to connect",
                         path.display()
                     )
                 })?;
-        mcpmux_control::windows_pipe::verify_process_owner(server_pid).with_context(|| {
+        beacongw_control::windows_pipe::verify_process_owner(server_pid).with_context(|| {
             format!(
                 "control pipe {} is served by another user — refusing to connect",
                 path.display()
@@ -178,8 +178,8 @@ impl ControlClient {
         }
 
         if !response.ok {
-            let error = response.error.unwrap_or(mcpmux_control::ErrorBody {
-                code: mcpmux_control::codes::INTERNAL.to_string(),
+            let error = response.error.unwrap_or(beacongw_control::ErrorBody {
+                code: beacongw_control::codes::INTERNAL.to_string(),
                 message: "unknown daemon error".to_string(),
             });
             bail!("{}: {}", error.code, error.message);
@@ -217,7 +217,7 @@ impl ControlClient {
         loop {
             let envelope: EventEnvelope = match read_frame(&mut self.reader).await {
                 Ok(envelope) => envelope,
-                Err(mcpmux_control::FrameError::Closed) => return Ok(()),
+                Err(beacongw_control::FrameError::Closed) => return Ok(()),
                 Err(e) => bail!("event stream error: {e}"),
             };
             on_event(&envelope);
@@ -238,8 +238,8 @@ pub fn resolve_socket_path(data_dir: Option<&Path>, socket: Option<&Path>) -> Re
     // Same resolution as the daemon's RuntimeBuilder, so the per-data-dir
     // socket path matches.
     let data_dir =
-        mcpmux_runtime::resolve_data_dir(data_dir).map_err(|e| anyhow::anyhow!(e.to_string()))?;
-    Ok(mcpmux_runtime::control_socket_path(&data_dir))
+        beacongw_runtime::resolve_data_dir(data_dir).map_err(|e| anyhow::anyhow!(e.to_string()))?;
+    Ok(beacongw_runtime::control_socket_path(&data_dir))
 }
 
 #[cfg(any(windows, test))]
@@ -273,7 +273,7 @@ mod peer_tests {
 
     #[test]
     fn a_socket_served_by_another_user_is_refused() {
-        let path = Path::new("/run/user/1000/mcpmux/control.sock");
+        let path = Path::new("/run/user/1000/beacongw/control.sock");
         assert!(check_peer_uid(path, 1000, 1000).is_ok());
         let err = check_peer_uid(path, 0, 1000).unwrap_err();
         assert!(err.to_string().contains("another user"), "{err}");
@@ -288,16 +288,16 @@ mod windows_pipe_path_tests {
     #[test]
     fn normalizes_short_prefixed_and_mixed_case_pipe_names() {
         assert_eq!(
-            normalize_windows_pipe_path(Path::new("mcpmux-1234")).unwrap(),
-            PathBuf::from(r"\\.\pipe\mcpmux-1234")
+            normalize_windows_pipe_path(Path::new("beacongw-1234")).unwrap(),
+            PathBuf::from(r"\\.\pipe\beacongw-1234")
         );
         assert_eq!(
-            normalize_windows_pipe_path(Path::new(r"\\.\PIPE\mcpmux-1234")).unwrap(),
-            PathBuf::from(r"\\.\pipe\mcpmux-1234")
+            normalize_windows_pipe_path(Path::new(r"\\.\PIPE\beacongw-1234")).unwrap(),
+            PathBuf::from(r"\\.\pipe\beacongw-1234")
         );
         assert_eq!(
-            normalize_windows_pipe_path(Path::new("//./pipe/mcpmux-1234")).unwrap(),
-            PathBuf::from(r"\\.\pipe\mcpmux-1234")
+            normalize_windows_pipe_path(Path::new("//./pipe/beacongw-1234")).unwrap(),
+            PathBuf::from(r"\\.\pipe\beacongw-1234")
         );
         assert!(normalize_windows_pipe_path(Path::new("")).is_err());
         assert!(normalize_windows_pipe_path(Path::new(r"\\.\pipe\")).is_err());

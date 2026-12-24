@@ -1,15 +1,15 @@
 //! OutboundOAuthRepository and CredentialRepository integration tests
 //!
-//! Tests for OUTBOUND flow: McpMux connecting TO backend MCP servers.
+//! Tests for OUTBOUND flow: Beacon Gateway connecting TO backend MCP servers.
 //! Handles OAuth client registrations (DCR with servers) and token storage.
 
 use chrono::{Duration, Utc};
-use mcpmux_core::domain::{Credential, CredentialType, OutboundOAuthRegistration};
-use mcpmux_core::repository::{
+use beacongw_core::domain::{Credential, CredentialType, OutboundOAuthRegistration};
+use beacongw_core::repository::{
     CredentialRepository, InstalledServerRepository, OutboundOAuthRepository, SpaceRepository,
 };
-use mcpmux_core::{create_shared_event_bus, ServerAppService};
-use mcpmux_storage::{
+use beacongw_core::{create_shared_event_bus, ServerAppService};
+use beacongw_storage::{
     generate_master_key, FieldEncryptor, SqliteCredentialRepository,
     SqliteInstalledServerRepository, SqliteOutboundOAuthRepository, SqliteSpaceRepository,
 };

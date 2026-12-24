@@ -143,7 +143,7 @@ const OAUTH_CLIENTS = [
 ];
 
 function mkRegistry(id, name, desc, alias, icon, categories, auth, transportType, publisher, caps, hostingType, badges) {
-  const source = { type: 'Registry', url: 'https://registry.mcpmux.com', name: 'Official Registry' };
+  const source = { type: 'Registry', url: 'https://registry.beacongateway.dev', name: 'Official Registry' };
   const transport = transportType === 'stdio'
     ? { type: 'stdio', command: 'npx', args: ['-y', `@modelcontextprotocol/server-${alias}`], env: {}, metadata: { inputs: [] } }
     : { type: 'http', url: `https://mcp.${alias}.com/sse`, headers: {}, metadata: { inputs: [] } };
@@ -253,10 +253,10 @@ function buildMockHandler() {
         case 'connect_all_enabled_servers': return { connected: 6, reused: 0, failed: 0, oauth_required: 0, errors: [] };
         case 'get_pool_stats': return { total_instances: 6, connected_instances: 6, total_space_server_mappings: 6 };
         case 'get_server_logs': return [];
-        case 'get_server_log_file': return '/home/user/.local/share/com.mcpmux.desktop/logs';
+        case 'get_server_log_file': return '/home/user/.local/share/com.beacongw.desktop/logs';
         case 'export_config': return '{}';
         case 'init_preset_clients': return null;
-        case 'get_logs_path': return '/home/user/.local/share/com.mcpmux.desktop/logs';
+        case 'get_logs_path': return '/home/user/.local/share/com.beacongw.desktop/logs';
         case 'get_startup_settings': return { autoLaunch: true, startMinimized: false, closeToTray: true };
         case 'update_startup_settings': return null;
         case 'open_logs_folder': return null;

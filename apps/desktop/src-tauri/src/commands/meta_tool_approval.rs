@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use mcpmux_gateway::services::ApprovalDecision;
+use beacongw_gateway::services::ApprovalDecision;
 use serde::Serialize;
 use tauri::State;
 use tokio::sync::RwLock;
@@ -147,7 +147,7 @@ pub async fn get_meta_tools_require_approval(
 
 /// Set the global "require approval for tool-management writes" switch.
 ///
-/// `required = false` makes every `mcpmux_*` write auto-approve without a
+/// `required = false` makes every `beacongw_*` write auto-approve without a
 /// dialog — the user's explicit "trust this machine" choice. Persisted to app
 /// settings AND applied to the live broker (if the gateway is running) so it
 /// takes effect immediately and survives restart.

@@ -1,6 +1,6 @@
 //! Gateway-level integration tests for list_changed notifications
 //!
-//! Tests the full notification pipeline through the McpMux gateway:
+//! Tests the full notification pipeline through the Beacon Gateway gateway:
 //! - MCPNotifier receives DomainEvents and sends list_changed to clients
 //! - Content-based deduping prevents spurious notifications
 //! - Throttling coalesces rapid notifications
@@ -10,13 +10,13 @@
 //! bypassing OAuth via a test middleware that injects client/space headers.
 
 use axum::{body::Body, http::Request, middleware, middleware::Next, response::Response, Router};
-use mcpmux_core::{DomainEvent, ServerDiscoveryService, ServerFeatureRepository, ServerLogManager};
-use mcpmux_gateway::{
+use beacongw_core::{DomainEvent, ServerDiscoveryService, ServerFeatureRepository, ServerLogManager};
+use beacongw_gateway::{
     consumers::MCPNotifier,
-    mcp::{mcp_oauth_middleware, reject_server_discover, McpMuxGatewayHandler},
+    mcp::{mcp_oauth_middleware, reject_server_discover, BeaconGwGatewayHandler},
     server::{DependenciesBuilder, GatewayState, ServiceContainer},
 };
-use mcpmux_storage::{InboundClient, InboundClientRepository, RegistrationType};
+use beacongw_storage::{InboundClient, InboundClientRepository, RegistrationType};
 use rmcp::{
     model::*,
     service::NotificationContext,
@@ -56,9 +56,9 @@ async fn test_oauth_middleware(
     // Inject the test client_id and space_id headers
     request
         .headers_mut()
-        .insert("x-mcpmux-client-id", ctx.client_id.parse().unwrap());
+        .insert("x-beacongw-client-id", ctx.client_id.parse().unwrap());
     request.headers_mut().insert(
-        "x-mcpmux-space-id",
+        "x-beacongw-space-id",
         ctx.space_id.to_string().parse().unwrap(),
     );
 
@@ -84,7 +84,7 @@ struct TestGateway {
     services: Arc<ServiceContainer>,
     feature_repo: Arc<MockServerFeatureRepository>,
     feature_set_repo: Arc<MockFeatureSetRepository>,
-    space_repo: Arc<dyn mcpmux_core::SpaceRepository>,
+    space_repo: Arc<dyn beacongw_core::SpaceRepository>,
 }
 
 impl TestGateway {
@@ -100,7 +100,7 @@ impl TestGateway {
     /// editors "stuck at initialize" when auth was disabled but discovery still
     /// advertised OAuth).
     async fn start_authless(space_id: Uuid) -> Self {
-        Self::build("mcpmux-anonymous", space_id, true).await
+        Self::build("beacongw-anonymous", space_id, true).await
     }
 
     async fn build(client_id: &str, space_id: Uuid, authless: bool) -> Self {
@@ -115,8 +115,8 @@ impl TestGateway {
         let feature_set_repo = Arc::new(MockFeatureSetRepository::new());
 
         // Create a default space in the space repo via database
-        let space_repo = Arc::new(mcpmux_storage::SqliteSpaceRepository::new(database.clone()));
-        let space = mcpmux_core::domain::Space {
+        let space_repo = Arc::new(beacongw_storage::SqliteSpaceRepository::new(database.clone()));
+        let space = beacongw_core::domain::Space {
             id: space_id,
             name: "Test Space".to_string(),
             icon: Some("test".to_string()),
@@ -126,10 +126,10 @@ impl TestGateway {
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
         };
-        mcpmux_core::SpaceRepository::create(&*space_repo, &space)
+        beacongw_core::SpaceRepository::create(&*space_repo, &space)
             .await
             .expect("create space");
-        mcpmux_core::SpaceRepository::set_default(&*space_repo, &space_id)
+        beacongw_core::SpaceRepository::set_default(&*space_repo, &space_id)
             .await
             .expect("set default");
 
@@ -172,25 +172,25 @@ impl TestGateway {
                 .with_credential_repo(Arc::new(MockCredentialRepository::new()))
                 .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
                 .with_feature_repo(
-                    feature_repo.clone() as Arc<dyn mcpmux_core::ServerFeatureRepository>
+                    feature_repo.clone() as Arc<dyn beacongw_core::ServerFeatureRepository>
                 )
                 .with_feature_set_repo(
-                    feature_set_repo.clone() as Arc<dyn mcpmux_core::FeatureSetRepository>
+                    feature_set_repo.clone() as Arc<dyn beacongw_core::FeatureSetRepository>
                 )
                 .with_server_discovery(Arc::new(ServerDiscoveryService::new(
                     std::path::PathBuf::from("test-data"),
                     std::path::PathBuf::from("test-spaces"),
                 )))
                 .with_log_manager(Arc::new(ServerLogManager::new(
-                    mcpmux_core::LogConfig::default(),
+                    beacongw_core::LogConfig::default(),
                 )))
                 .with_database(database)
                 .build()
                 .expect("build dependencies");
 
         // Override space_repo and inbound_client_repo in deps
-        let deps = mcpmux_gateway::server::GatewayDependencies {
-            space_repo: space_repo.clone() as Arc<dyn mcpmux_core::SpaceRepository>,
+        let deps = beacongw_gateway::server::GatewayDependencies {
+            space_repo: space_repo.clone() as Arc<dyn beacongw_core::SpaceRepository>,
             inbound_client_repo,
             ..deps
         };
@@ -221,7 +221,7 @@ impl TestGateway {
         notifier.clone().start(event_rx);
 
         // Create handler
-        let handler = McpMuxGatewayHandler::new(services.clone(), notifier.clone());
+        let handler = BeaconGwGatewayHandler::new(services.clone(), notifier.clone());
 
         // Build MCP service
         let mut http_cfg = StreamableHttpServerConfig::default();
@@ -474,7 +474,7 @@ async fn authless_anonymous_client_completes_real_initialize() {
 async fn authless_client_is_confined_to_the_default_space() {
     let space_id = Uuid::new_v4();
     let gw = TestGateway::start_authless(space_id).await;
-    let other = mcpmux_core::Space::new("Other Space");
+    let other = beacongw_core::Space::new("Other Space");
     gw.space_repo.create(&other).await.unwrap();
 
     let client = connect_client(&gw.url, GatewayTestClient::new()).await;
@@ -488,7 +488,7 @@ async fn authless_client_is_confined_to_the_default_space() {
 
     let spaces = text(
         client
-            .call_tool(CallToolRequestParams::new("mcpmux_list_spaces"))
+            .call_tool(CallToolRequestParams::new("beacongw_list_spaces"))
             .await
             .unwrap(),
     );
@@ -503,7 +503,7 @@ async fn authless_client_is_confined_to_the_default_space() {
     let args = serde_json::json!({ "space_id": other.id.to_string() });
     let result = client
         .call_tool(
-            CallToolRequestParams::new("mcpmux_list_all_tools")
+            CallToolRequestParams::new("beacongw_list_all_tools")
                 .with_arguments(args.as_object().unwrap().clone()),
         )
         .await
@@ -527,7 +527,7 @@ async fn only_real_sessions_are_pinned() {
             .post(&gw.url)
             .header("content-type", "application/json")
             .header("accept", "application/json, text/event-stream")
-            .header("x-mcpmux-workspace", "/work/repo")
+            .header("x-beacongw-workspace", "/work/repo")
             .json(&body);
         if let Some(session) = session {
             req = req.header("mcp-session-id", session);
@@ -724,7 +724,7 @@ async fn test_gateway_forwards_server_disconnect_to_client() {
     gw.emit(DomainEvent::ServerStatusChanged {
         server_id: "srv".to_string(),
         space_id,
-        status: mcpmux_core::ConnectionStatus::Disconnected,
+        status: beacongw_core::ConnectionStatus::Disconnected,
         flow_id: 1,
         has_connected_before: true,
         message: None,
@@ -959,7 +959,7 @@ async fn test_gateway_server_features_refreshed_triggers_notification() {
     gw.emit(DomainEvent::ServerFeaturesRefreshed {
         server_id: "srv".to_string(),
         space_id,
-        features: mcpmux_core::DiscoveredCapabilities::default(),
+        features: beacongw_core::DiscoveredCapabilities::default(),
         added: vec!["tool:new_tool".to_string()],
         removed: vec![],
     });
@@ -992,7 +992,7 @@ async fn test_client_can_list_tools_after_notification() {
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
 
     // Initially no BACKEND tools (empty feature repo). The gateway always
-    // appends its built-in `mcpmux_*` meta tools regardless of FS resolution,
+    // appends its built-in `beacongw_*` meta tools regardless of FS resolution,
     // so we assert on the non-meta subset here.
     let tools = client
         .list_tools(Default::default())
@@ -1001,7 +1001,7 @@ async fn test_client_can_list_tools_after_notification() {
     let backend_tools: Vec<_> = tools
         .tools
         .iter()
-        .filter(|t| !t.name.starts_with("mcpmux_"))
+        .filter(|t| !t.name.starts_with("beacongw_"))
         .collect();
     assert_eq!(
         backend_tools.len(),
@@ -1017,7 +1017,7 @@ async fn test_client_can_list_tools_after_notification() {
     let backend_tools2: Vec<_> = tools2
         .tools
         .iter()
-        .filter(|t| !t.name.starts_with("mcpmux_"))
+        .filter(|t| !t.name.starts_with("beacongw_"))
         .collect();
     assert_eq!(backend_tools2.len(), 0, "Still no backend tools");
 

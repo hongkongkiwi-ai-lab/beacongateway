@@ -13,8 +13,8 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tokio::sync::mpsc;
 use tracing::{debug, error, info, warn};
 
-use mcpmux_core::application::{SyncResult, UserSpaceSyncService};
-use mcpmux_core::{InstalledServerRepository, SpaceRepository};
+use beacongw_core::application::{SyncResult, UserSpaceSyncService};
+use beacongw_core::{InstalledServerRepository, SpaceRepository};
 
 /// File watcher for user space configuration files
 ///

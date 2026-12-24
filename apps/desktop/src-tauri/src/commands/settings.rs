@@ -1,6 +1,6 @@
 //! Settings commands for auto-start and system tray behavior
 
-use mcpmux_core::AppSettingsRepository;
+use beacongw_core::AppSettingsRepository;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::State;
@@ -237,7 +237,7 @@ pub(crate) async fn workspace_mapping_prompt_enabled(
         .unwrap_or(true)
 }
 
-/// Whether McpMux pops the "map this folder?" sheet when a connected client
+/// Whether Beacon Gateway pops the "map this folder?" sheet when a connected client
 /// opens a folder that has no explicit binding (it's on the default Starter
 /// set). Default **true**. Users who find the prompt noisy can turn it off
 /// here or via the link in the sheet itself.
@@ -407,7 +407,7 @@ mod tests {
     }
 
     fn settings_repo() -> Arc<dyn AppSettingsRepository> {
-        use mcpmux_storage::{Database, SqliteAppSettingsRepository};
+        use beacongw_storage::{Database, SqliteAppSettingsRepository};
         let database = Database::open_in_memory().expect("create in-memory database");
         Arc::new(SqliteAppSettingsRepository::new(Arc::new(
             tokio::sync::Mutex::new(database),

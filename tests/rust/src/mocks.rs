@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::RwLock;
 use uuid::Uuid;
 
-use mcpmux_core::{
+use beacongw_core::{
     domain::{
         Client, Credential, CredentialType, FeatureSet, FeatureSetMember, FeatureSetType,
         InstalledServer, MemberMode, MemberType, OutboundOAuthRegistration, ServerFeature, Space,

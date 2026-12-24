@@ -1,4 +1,4 @@
-//! Linux user-service installation for mcpmuxd.
+//! Linux user-service installation for beacongw-server.
 
 use std::{
     env, fs,
@@ -10,11 +10,11 @@ use anyhow::{bail, Context};
 
 use crate::args::Args;
 
-const UNIT_NAME: &str = "mcpmux.service";
+const UNIT_NAME: &str = "beacongw.service";
 
 pub fn install(args: &Args) -> anyhow::Result<()> {
     if !cfg!(target_os = "linux") {
-        bail!("mcpmuxd service install is currently supported only on Linux");
+        bail!("beacongw-server service install is currently supported only on Linux");
     }
     if args.auth_disabled {
         bail!(
@@ -24,7 +24,7 @@ pub fn install(args: &Args) -> anyhow::Result<()> {
     }
 
     let executable =
-        env::current_exe().context("could not determine the mcpmuxd executable path")?;
+        env::current_exe().context("could not determine the beacongw-server executable path")?;
     let unit_path = user_unit_dir()?.join(UNIT_NAME);
     let unit = render_unit(&ServiceConfig::from_args(args, executable)?);
 
@@ -66,7 +66,7 @@ impl ServiceConfig {
             data_dir: args
                 .data_dir
                 .clone()
-                .unwrap_or_else(mcpmux_runtime::default_data_dir),
+                .unwrap_or_else(beacongw_runtime::default_data_dir),
             port: args.port,
             config_path: args
                 .config
@@ -123,7 +123,7 @@ fn render_unit(config: &ServiceConfig) -> String {
         ]);
     }
     format!(
-        "[Unit]\nDescription=McpMux local MCP gateway\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart={}\nRestart=on-failure\nRestartSec=5s\n\n[Install]\nWantedBy=default.target\n",
+        "[Unit]\nDescription=Beacon Gateway local MCP gateway\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart={}\nRestart=on-failure\nRestartSec=5s\n\n[Install]\nWantedBy=default.target\n",
         command.join(" ")
     )
 }
@@ -177,19 +177,19 @@ mod tests {
     #[test]
     fn renders_a_restartable_user_service() {
         let unit = render_unit(&ServiceConfig {
-            executable: PathBuf::from("/opt/mcpmux/bin/mcpmuxd"),
-            data_dir: PathBuf::from("/var/lib/mcpmux data"),
+            executable: PathBuf::from("/opt/beacongw/bin/beacongw-server"),
+            data_dir: PathBuf::from("/var/lib/beacongw data"),
             port: Some(45819),
             config_path: None,
             registry_url: Some("https://registry.example.test".to_string()),
             key_provider: "file",
-            log_dir: Some(PathBuf::from("/var/log/mcpmux")),
-            log_filter: "info,mcpmux_gateway=debug".to_string(),
+            log_dir: Some(PathBuf::from("/var/log/beacongw")),
+            log_filter: "info,beacongw_gateway=debug".to_string(),
             public_base_url: Some("https://mcp.example.test".to_string()),
         });
 
-        assert!(unit.contains("ExecStart=\"/opt/mcpmux/bin/mcpmuxd\""));
-        assert!(unit.contains("--data-dir \"/var/lib/mcpmux\\x20data\""));
+        assert!(unit.contains("ExecStart=\"/opt/beacongw/bin/beacongw-server\""));
+        assert!(unit.contains("--data-dir \"/var/lib/beacongw\\x20data\""));
         assert!(unit.contains("--key-provider file"));
         assert!(unit.contains("--port 45819"));
         assert!(unit.contains("--registry-url \"https://registry.example.test\""));

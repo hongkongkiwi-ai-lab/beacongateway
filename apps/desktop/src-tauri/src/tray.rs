@@ -1,4 +1,4 @@
-//! System tray implementation for McpMux
+//! System tray implementation for Beacon Gateway
 //!
 //! Provides a system tray icon with quick access to:
 //! - Space switching
@@ -45,8 +45,8 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let (width, height) = img.dimensions();
     let icon = Image::new_owned(img.into_raw(), width, height);
 
-    let _tray = TrayIconBuilder::with_id("mcpmux-tray")
-        .tooltip("McpMux - MCP Server Manager")
+    let _tray = TrayIconBuilder::with_id("beacongw-tray")
+        .tooltip("Beacon Gateway - MCP Server Manager")
         .icon(icon)
         .menu(&menu)
         .show_menu_on_left_click(false)
@@ -85,7 +85,7 @@ fn build_tray_menu<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let menu = MenuBuilder::new(app)
         .item(&space_submenu)
         .separator()
-        .text("open", "Open McpMux")
+        .text("open", "Open Beacon Gateway")
         .separator()
         .text("quit", "Quit")
         .build()?;
@@ -139,7 +139,7 @@ pub async fn update_tray_spaces<R: Runtime>(
     let spaces = state.space_service.list().await.unwrap_or_default();
     let default_space = state.space_service.get_default().await.ok().flatten();
 
-    if let Some(tray) = app.tray_by_id("mcpmux-tray") {
+    if let Some(tray) = app.tray_by_id("beacongw-tray") {
         let mut space_menu = SubmenuBuilder::new(app, "Switch Space");
 
         for space in spaces {
@@ -161,7 +161,7 @@ pub async fn update_tray_spaces<R: Runtime>(
         let menu = MenuBuilder::new(app)
             .item(&space_submenu)
             .separator()
-            .text("open", "Open McpMux")
+            .text("open", "Open Beacon Gateway")
             .separator()
             .text("quit", "Quit")
             .build()?;
@@ -175,12 +175,12 @@ pub async fn update_tray_spaces<R: Runtime>(
 /// Update tray icon based on status
 #[allow(dead_code)]
 pub fn update_tray_status<R: Runtime>(app: &AppHandle<R>, status: TrayStatus) -> tauri::Result<()> {
-    if let Some(tray) = app.tray_by_id("mcpmux-tray") {
+    if let Some(tray) = app.tray_by_id("beacongw-tray") {
         let tooltip = match status {
-            TrayStatus::Healthy => "McpMux - All systems healthy",
-            TrayStatus::Warning => "McpMux - Some warnings",
-            TrayStatus::Error => "McpMux - Errors present",
-            TrayStatus::Offline => "McpMux - Offline",
+            TrayStatus::Healthy => "Beacon Gateway - All systems healthy",
+            TrayStatus::Warning => "Beacon Gateway - Some warnings",
+            TrayStatus::Error => "Beacon Gateway - Errors present",
+            TrayStatus::Offline => "Beacon Gateway - Offline",
         };
         tray.set_tooltip(Some(tooltip))?;
     }

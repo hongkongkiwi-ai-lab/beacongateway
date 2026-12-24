@@ -1,9 +1,9 @@
-//! Shared test utilities and fixtures for McpMux integration tests.
+//! Shared test utilities and fixtures for Beacon Gateway integration tests.
 
-pub use mcpmux_core::domain::{
+pub use beacongw_core::domain::{
     Client, Credential, FeatureSet, FeatureSetType, InstalledServer, Space,
 };
-pub use mcpmux_core::{
+pub use beacongw_core::{
     ConnectionStatus, DiscoveredCapabilities, DomainEvent, FeatureType, ServerFeature,
 };
 
@@ -17,7 +17,7 @@ pub use services::ServerManagerTestHarness;
 
 /// Event testing utilities
 pub mod events {
-    use mcpmux_core::DomainEvent;
+    use beacongw_core::DomainEvent;
     use std::time::Duration;
     use tokio::sync::broadcast;
 
@@ -83,7 +83,7 @@ pub mod events {
     pub fn assert_status_changed(
         events: &[DomainEvent],
         expected_server_id: &str,
-        expected_status: mcpmux_core::ConnectionStatus,
+        expected_status: beacongw_core::ConnectionStatus,
     ) -> bool {
         events.iter().any(|e| {
             if let DomainEvent::ServerStatusChanged {
@@ -100,7 +100,7 @@ pub mod events {
 
 /// Server feature fixtures for testing
 pub mod features {
-    use mcpmux_core::ServerFeature;
+    use beacongw_core::ServerFeature;
 
     /// Create a test tool feature
     pub fn test_tool(space_id: &str, server_id: &str, name: &str) -> ServerFeature {
@@ -175,12 +175,12 @@ pub mod fixtures {
 
 /// Database test helpers
 pub mod db {
-    use mcpmux_storage::Database;
+    use beacongw_storage::Database;
     use std::path::{Path, PathBuf};
     use tempfile::TempDir;
 
     /// Database file name
-    const DB_FILE: &str = "mcpmux.db";
+    const DB_FILE: &str = "beacongw.db";
 
     /// Create a temporary database for testing
     pub struct TestDatabase {

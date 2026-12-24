@@ -9,7 +9,7 @@ import {
   ShieldOff,
   AlertCircle,
 } from 'lucide-react';
-import { Button } from '@mcpmux/ui';
+import { Button } from '@beacongw/ui';
 import cursorIcon from '@/assets/client-icons/cursor.svg';
 import claudeIcon from '@/assets/client-icons/claude.svg';
 import vscodeIcon from '@/assets/client-icons/vscode.png';
@@ -47,7 +47,7 @@ import {
 const DEFAULT_SELECTED = ['cursor', 'claude-code', 'vscode'];
 
 /** Where the last client selection is remembered across folders/sessions. */
-const SELECTION_STORAGE_KEY = 'mcpmux:workspace-install-clients';
+const SELECTION_STORAGE_KEY = 'beacongw:workspace-install-clients';
 
 /** Read the remembered client selection, or null when none/invalid. */
 function loadSavedSelection(): Set<string> | null {
@@ -189,7 +189,7 @@ export function WorkspaceInstallPanel({
   return (
     <div className="space-y-4" data-testid="workspace-install-panel">
       <p className="text-sm text-[rgb(var(--muted))]">
-        Add McpMux to this folder&apos;s MCP config for the apps you use. Each gets an{' '}
+        Add Beacon Gateway to this folder&apos;s MCP config for the apps you use. Each gets an{' '}
         <code className="text-xs">X-Mcpmux-Workspace</code> header set to this path, so it routes
         here automatically — even apps that don&apos;t report the folder.
       </p>

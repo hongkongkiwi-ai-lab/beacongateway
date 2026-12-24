@@ -1,11 +1,11 @@
 ---
 title: Server Definitions — Registry Schema
-description: Learn how to create MCP server definitions for the McpMux registry. Complete JSON schema reference with field descriptions, transport types, input metadata, authentication, and examples.
+description: Learn how to create MCP server definitions for the Beacon Gateway registry. Complete JSON schema reference with field descriptions, transport types, input metadata, authentication, and examples.
 ---
 
-A **server definition** is a JSON file that describes an MCP server — how to run it, what credentials it needs, and what capabilities it provides. Server definitions power the [McpMux server registry](/) and enable one-click installation.
+A **server definition** is a JSON file that describes an MCP server — how to run it, what credentials it needs, and what capabilities it provides. Server definitions power the [Beacon Gateway server registry](/) and enable one-click installation.
 
-![McpMux web registry — browse and install MCP servers with one click](https://mcpmux.com/screenshots/discover-web.png)
+![Beacon Gateway web registry — browse and install MCP servers with one click](https://beacongateway.dev/screenshots/discover-web.png)
 
 ## Required Fields
 
@@ -33,7 +33,7 @@ com.cloudflare-docs       # Official Cloudflare documentation server
 
 ### name
 
-Human-readable display name shown in the registry and McpMux UI.
+Human-readable display name shown in the registry and Beacon Gateway UI.
 
 ```json
 "name": "GitHub"
@@ -47,7 +47,7 @@ Defines how to run or connect to the server. Must be one of two types:
 
 ### stdio — Local Command Execution
 
-Runs a process on the user's machine. McpMux communicates over stdin/stdout.
+Runs a process on the user's machine. Beacon Gateway communicates over stdin/stdout.
 
 ```json
 {
@@ -181,7 +181,7 @@ The `obtain` object tells users how to get the required credential:
 }
 ```
 
-McpMux renders this as a clickable button that opens the URL, with the instructions displayed as help text.
+Beacon Gateway renders this as a clickable button that opens the URL, with the instructions displayed as help text.
 
 ### Select Options
 
@@ -410,7 +410,7 @@ pnpm check-conflicts
 
 ### Contributing to the Registry
 
-1. Fork the [mcp-servers repository](https://github.com/mcpmux/mcp-servers)
+1. Fork the [mcp-servers repository](https://github.com/beacongw/mcp-servers)
 2. Create your definition file: `servers/{your-id}.json`
 3. Validate locally with `pnpm validate` and `pnpm test`
 4. Submit a pull request with DCO sign-off (`git commit -s`)

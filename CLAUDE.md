@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Codebase Search
 
-This repository is indexed for semantic code search via the `claude-context` MCP server. Prefer `mcp__claude-context__search_code` (with path `D:\mcpmux`) over Grep/Glob when looking for implementations, understanding how features work, or finding related code across the codebase. Use Grep/Glob for exact string matches or filename patterns. If search returns an indexing error, re-index with `mcp__claude-context__index_codebase` first.
+This repository is indexed for semantic code search via the `claude-context` MCP server. Prefer `mcp__claude-context__search_code` (with path `D:\beacongw`) over Grep/Glob when looking for implementations, understanding how features work, or finding related code across the codebase. Use Grep/Glob for exact string matches or filename patterns. If search returns an indexing error, re-index with `mcp__claude-context__index_codebase` first.
 
-## What is McpMux
+## What is Beacon Gateway
 
-McpMux is a desktop app + local gateway that lets users configure MCP servers once and connect every AI client (Cursor, Claude Desktop, VS Code, Windsurf) through a single `localhost:45818` endpoint. Credentials are encrypted in the OS keychain instead of plain-text JSON files.
+Beacon Gateway is a desktop app + local gateway that lets users configure MCP servers once and connect every AI client (Cursor, Claude Desktop, VS Code, Windsurf) through a single `localhost:45818` endpoint. Credentials are encrypted in the OS keychain instead of plain-text JSON files.
 
 ## Repository Structure
 
@@ -17,11 +17,11 @@ This is a multi-project workspace with 6 independent projects (not a unified mon
 | Project | Tech | Purpose |
 |---------|------|---------|
 | `mcp-mux/` | Tauri 2 (Rust + React 19), pnpm workspace | Desktop app + local MCP gateway |
-| `mcpmux.bundler/` | Cloudflare Worker | GitHub webhook receiver that processes server definitions into D1/R2 |
-| `mcpmux.serverhub.api/` | Cloudflare Worker (Hono) | REST API for server registry discovery (KV -> D1 -> R2 fallback chain) |
-| `mcpmux.discover.ui/` | Next.js 16, shadcn/ui, Tailwind 4 | Web UI for browsing the server registry |
+| `beacongw.bundler/` | Cloudflare Worker | GitHub webhook receiver that processes server definitions into D1/R2 |
+| `beacongw.serverhub.api/` | Cloudflare Worker (Hono) | REST API for server registry discovery (KV -> D1 -> R2 fallback chain) |
+| `beacongw.discover.ui/` | Next.js 16, shadcn/ui, Tailwind 4 | Web UI for browsing the server registry |
 | `mcp-servers/` | JSON + AJV validation | Community MCP server definitions repository |
-| `mcpmux.space/` | Docs | Documentation and design space |
+| `beacongw.space/` | Docs | Documentation and design space |
 
 ## mcp-mux (Desktop App) - Main Project
 
@@ -46,7 +46,7 @@ pnpm test:rust:int      # cargo nextest run -p tests
 pnpm test:rust:doc      # cargo test --workspace --doc
 pnpm test:ts            # vitest run -c tests/ts/vitest.config.ts
 pnpm test:ts:watch      # vitest watch mode
-pnpm test:e2e           # WebDriver IO desktop E2E (needs MCPMUX_REGISTRY_URL)
+pnpm test:e2e           # WebDriver IO desktop E2E (needs BEACONGW_REGISTRY_URL)
 pnpm test:e2e:file      # Single E2E spec: pnpm test:e2e:file -- tests/e2e/specs/foo.ts
 pnpm test:e2e:grep      # E2E by name: pnpm test:e2e:grep -- "test name"
 pnpm test:e2e:web       # Playwright web UI E2E
@@ -68,11 +68,11 @@ pnpm typecheck          # TypeScript type checking (recursive)
 
 The Cargo workspace has 4 library crates + 1 app crate + 1 test crate:
 
-- **mcpmux-core** (`crates/mcpmux-core/`) - Domain layer: entities (Space, InstalledServer, FeatureSet, Client), repository traits, domain services, application services with event emission, and the central EventBus
-- **mcpmux-gateway** (`crates/mcpmux-gateway/`) - Axum HTTP gateway: routes MCP calls to correct servers, manages OAuth 2.1+PKCE token refresh, filters tools/resources/prompts based on FeatureSets, per-client access key auth, server connection pooling
-- **mcpmux-storage** (`crates/mcpmux-storage/`) - SQLite persistence with AES-256-GCM field-level encryption via ring, typed credential rows (per-token encryption), DPAPI key storage on Windows (`keychain_dpapi.rs`), OS keychain on macOS/Linux via keyring crate, zeroize for secure memory clearing
-- **mcpmux-mcp** (`crates/mcpmux-mcp/`) - MCP protocol client management using rmcp SDK
-- **apps/desktop/src-tauri** - Tauri 2 app shell, Tauri commands, system tray, deep-link handler (`mcpmux://`)
+- **beacongw-core** (`crates/beacongw-core/`) - Domain layer: entities (Space, InstalledServer, FeatureSet, Client), repository traits, domain services, application services with event emission, and the central EventBus
+- **beacongw-gateway** (`crates/beacongw-gateway/`) - Axum HTTP gateway: routes MCP calls to correct servers, manages OAuth 2.1+PKCE token refresh, filters tools/resources/prompts based on FeatureSets, per-client access key auth, server connection pooling
+- **beacongw-storage** (`crates/beacongw-storage/`) - SQLite persistence with AES-256-GCM field-level encryption via ring, typed credential rows (per-token encryption), DPAPI key storage on Windows (`keychain_dpapi.rs`), OS keychain on macOS/Linux via keyring crate, zeroize for secure memory clearing
+- **beacongw-mcp** (`crates/beacongw-mcp/`) - MCP protocol client management using rmcp SDK
+- **apps/desktop/src-tauri** - Tauri 2 app shell, Tauri commands, system tray, deep-link handler (`beacongw://`)
 - **tests/rust** - Integration test crate
 
 Key patterns: event-driven architecture (EventBus), repository pattern (trait-based storage abstraction), service layer pattern with DI via ApplicationServices builders.
@@ -83,12 +83,12 @@ Key patterns: event-driven architecture (EventBus), repository pattern (trait-ba
 - **State**: Zustand store (`stores/appStore.ts`)
 - **Hooks**: `useServerManager` (server CRUD), `useSpaces` (workspace switching), `useDomainEvents` (Rust event listeners), `useDataSync` (data synchronization)
 - **UI**: React 19 + Tailwind CSS + Lucide icons + Monaco Editor (config editing)
-- **Path aliases**: `@/` -> `src/`, `@mcpmux/ui` -> shared UI package
+- **Path aliases**: `@/` -> `src/`, `@beacongw/ui` -> shared UI package
 
 ### Data Flow
 
 ```
-AI Clients -> McpMux Gateway (localhost:45818/mcp) -> MCP Servers (stdio/HTTP)
+AI Clients -> Beacon Gateway Gateway (localhost:45818/mcp) -> MCP Servers (stdio/HTTP)
                      |
               Authenticates (access keys)
               Routes (per-space server config)
@@ -125,31 +125,31 @@ The JSON schema at `schemas/server-definition.schema.json` defines the structure
 
 Each worker is an independent project with its own `package.json`:
 
-**mcpmux.serverhub.api/** - Hono-based registry API:
+**beacongw.serverhub.api/** - Hono-based registry API:
 ```bash
-cd mcpmux.serverhub.api && pnpm dev    # wrangler dev
-cd mcpmux.serverhub.api && pnpm test   # vitest (cloudflare pool)
+cd beacongw.serverhub.api && pnpm dev    # wrangler dev
+cd beacongw.serverhub.api && pnpm test   # vitest (cloudflare pool)
 ```
 
-**mcpmux.bundler/** - Webhook-triggered bundle processor:
+**beacongw.bundler/** - Webhook-triggered bundle processor:
 ```bash
-cd mcpmux.bundler && pnpm dev          # wrangler dev
-cd mcpmux.bundler && pnpm test         # vitest run
+cd beacongw.bundler && pnpm dev          # wrangler dev
+cd beacongw.bundler && pnpm test         # vitest run
 ```
 
-## mcpmux.discover.ui (Discovery Web UI)
+## beacongw.discover.ui (Discovery Web UI)
 
 ```bash
-cd mcpmux.discover.ui && pnpm dev      # next dev
-cd mcpmux.discover.ui && pnpm test     # vitest
-cd mcpmux.discover.ui && pnpm test:e2e # playwright
+cd beacongw.discover.ui && pnpm dev      # next dev
+cd beacongw.discover.ui && pnpm test     # vitest
+cd beacongw.discover.ui && pnpm test:e2e # playwright
 ```
 
 ## Important Patterns
 
 ### Child Process Platform Flags
 
-When spawning child processes (e.g., stdio MCP servers), **always** use `configure_child_process_platform()` from `mcpmux_gateway::pool::transport`. This applies:
+When spawning child processes (e.g., stdio MCP servers), **always** use `configure_child_process_platform()` from `beacongw_gateway::pool::transport`. This applies:
 - **Windows**: `CREATE_NO_WINDOW` (`0x08000000`) — prevents visible console windows in release builds (where `windows_subsystem = "windows"` means the app is a GUI subsystem process)
 - **Unix**: `process_group(0)` — isolates child from parent terminal signals (SIGINT, SIGTSTP)
 

@@ -16,20 +16,20 @@ use std::sync::Arc;
 use tests::fixtures;
 use tokio::sync::Mutex;
 
-use mcpmux_core::application::ServerAppService;
-use mcpmux_core::repository::{
+use beacongw_core::application::ServerAppService;
+use beacongw_core::repository::{
     CredentialProfileRepository, InstalledServerRepository, SpaceRepository,
 };
-use mcpmux_core::service::CredentialProfileService;
-use mcpmux_core::{
+use beacongw_core::service::CredentialProfileService;
+use beacongw_core::{
     create_shared_event_bus, CredentialProfile, InputDefinition, InstalledServer, TransportConfig,
     TransportMetadata,
 };
-use mcpmux_gateway::pool::transport::resolution::{
+use beacongw_gateway::pool::transport::resolution::{
     missing_required_inputs, resolve_transport_config,
 };
-use mcpmux_gateway::pool::transport::ResolvedTransport;
-use mcpmux_storage::{
+use beacongw_gateway::pool::transport::ResolvedTransport;
+use beacongw_storage::{
     generate_master_key, Database, FieldEncryptor, SqliteCredentialProfileRepository,
     SqliteInstalledServerRepository, SqliteSpaceRepository,
 };
@@ -45,7 +45,7 @@ struct TestContext {
 
 async fn setup() -> TestContext {
     let dir = tempfile::tempdir().unwrap();
-    let db_path = dir.path().join("mcpmux.db");
+    let db_path = dir.path().join("beacongw.db");
     let db = Arc::new(Mutex::new(Database::open(&db_path).unwrap()));
     let master_key = generate_master_key().unwrap();
     let enc = Arc::new(FieldEncryptor::new(&master_key).unwrap());
@@ -77,7 +77,7 @@ fn file_contains(path: &Path, needle: &[u8]) -> bool {
 }
 
 fn nowhere_in_db_files(dir: &Path, needle: &str) {
-    for name in ["mcpmux.db", "mcpmux.db-wal"] {
+    for name in ["beacongw.db", "beacongw.db-wal"] {
         assert!(
             !file_contains(&dir.join(name), needle.as_bytes()),
             "old ciphertext still present in {name}"
@@ -266,7 +266,7 @@ async fn test_wal_erasure_on_profile_rotation_and_deletion() {
         )
         .unwrap();
     assert!(file_contains(
-        &ctx.dir.path().join("mcpmux.db"),
+        &ctx.dir.path().join("beacongw.db"),
         old_ciphertext.as_bytes()
     ));
 
@@ -543,7 +543,7 @@ async fn test_server_app_service_validates_profile_link_and_strips_duplicate_sec
             "github",
             HashMap::from([
                 ("GITHUB_TOKEN".to_string(), "stale-local-copy".to_string()),
-                ("GITHUB_ORG".to_string(), "mcpmux".to_string()),
+                ("GITHUB_ORG".to_string(), "beacongw".to_string()),
             ]),
             None,
             None,
@@ -556,7 +556,7 @@ async fn test_server_app_service_validates_profile_link_and_strips_duplicate_sec
     assert!(!linked.input_values.contains_key("GITHUB_TOKEN"));
     assert_eq!(
         linked.input_values.get("GITHUB_ORG").map(String::as_str),
-        Some("mcpmux")
+        Some("beacongw")
     );
 
     // Passing `None` for `credential_profile_id` preserves the existing link
@@ -564,7 +564,7 @@ async fn test_server_app_service_validates_profile_link_and_strips_duplicate_sec
         .update_config(
             space.id,
             "github",
-            HashMap::from([("GITHUB_ORG".to_string(), "mcpmux-2".to_string())]),
+            HashMap::from([("GITHUB_ORG".to_string(), "beacongw-2".to_string())]),
             None,
             None,
             None,
@@ -579,7 +579,7 @@ async fn test_server_app_service_validates_profile_link_and_strips_duplicate_sec
         .update_config(
             space.id,
             "github",
-            HashMap::from([("GITHUB_ORG".to_string(), "mcpmux-2".to_string())]),
+            HashMap::from([("GITHUB_ORG".to_string(), "beacongw-2".to_string())]),
             None,
             None,
             None,

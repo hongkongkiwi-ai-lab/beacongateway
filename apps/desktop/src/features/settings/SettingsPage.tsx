@@ -11,7 +11,7 @@ import {
   useToast,
   ToastContainer,
   useConfirm,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import {
   Sun,
   Moon,
@@ -146,7 +146,7 @@ export function SettingsPage() {
   const [networkAccess, setNetworkAccess] = useState(false);
   const [savingNetworkAccess, setSavingNetworkAccess] = useState(false);
 
-  // Meta-tools master switch — gates the entire `mcpmux_*` namespace.
+  // Meta-tools master switch — gates the entire `beacongw_*` namespace.
 
   // Gateway port — persisted user override, the default the app ships
   // with, and the port the currently-running gateway is bound to. When
@@ -598,7 +598,7 @@ export function SettingsPage() {
               Startup & System Tray
             </CardTitle>
             <CardDescription>
-              Control how McpMux starts and behaves with the system tray.
+              Control how Beacon Gateway starts and behaves with the system tray.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -615,7 +615,7 @@ export function SettingsPage() {
                   <div>
                     <label className="text-sm font-medium">Launch at Startup</label>
                     <p className="mt-1 text-xs text-[rgb(var(--muted))]">
-                      Start McpMux automatically when you log in to your system
+                      Start Beacon Gateway automatically when you log in to your system
                     </p>
                   </div>
                 </div>
@@ -1043,7 +1043,7 @@ export function SettingsPage() {
                 Workspaces
               </CardTitle>
               <CardDescription>
-                How McpMux handles folders your connected apps open.
+                How Beacon Gateway handles folders your connected apps open.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -1106,7 +1106,7 @@ export function SettingsPage() {
                 Security
               </CardTitle>
               <CardDescription>
-                How McpMux authenticates apps connecting to the local gateway.
+                How Beacon Gateway authenticates apps connecting to the local gateway.
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -1170,7 +1170,7 @@ export function SettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle>Appearance</CardTitle>
-            <CardDescription>Customize the look and feel of McpMux.</CardDescription>
+            <CardDescription>Customize the look and feel of Beacon Gateway.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-4">
@@ -1218,7 +1218,7 @@ export function SettingsPage() {
               Analytics
             </CardTitle>
             <CardDescription>
-              Help improve McpMux by sharing anonymous usage data. No personal information is
+              Help improve Beacon Gateway by sharing anonymous usage data. No personal information is
               collected.
             </CardDescription>
           </CardHeader>
@@ -1244,7 +1244,7 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        {/* Contribute & feedback — the single global "help make mcpmux
+        {/* Contribute & feedback — the single global "help make beacongw
           better" card. Mirrors the items in <ContributeMenu> so power
           users have quick access without digging into GitHub. */}
         <Card data-testid="settings-contribute-section">
@@ -1254,7 +1254,7 @@ export function SettingsPage() {
               Contribute &amp; feedback
             </CardTitle>
             <CardDescription>
-              mcpmux is open source. Request a server, report a bug, suggest a feature, or jump
+              beacongw is open source. Request a server, report a bug, suggest a feature, or jump
               straight to the source.
             </CardDescription>
           </CardHeader>
@@ -1277,7 +1277,7 @@ export function SettingsPage() {
               <ContributeRow
                 icon={Lightbulb}
                 title="Suggest a feature"
-                subtitle="An idea for mcpmux itself"
+                subtitle="An idea for beacongw itself"
                 onClick={() => openExternal(CONTRIBUTE.featureRequest)}
                 testId="contribute-feature-request"
               />
@@ -1371,7 +1371,7 @@ export function SettingsPage() {
 
 /**
  * Flat row used inside the Contribute card. Local to the Settings page — if
- * we ever need this elsewhere, promote it into @mcpmux/ui.
+ * we ever need this elsewhere, promote it into @beacongw/ui.
  */
 function ContributeRow({
   icon: Icon,

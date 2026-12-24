@@ -1,4 +1,4 @@
-//! End-to-end tests for the `mcpmux_*` self-management meta tools.
+//! End-to-end tests for the `beacongw_*` self-management meta tools.
 //!
 //! Exercises the full path through the [`MetaToolRegistry`]:
 //!   * read tools return structured payloads
@@ -10,18 +10,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::FutureExt;
-use mcpmux_core::{
+use beacongw_core::{
     normalize_workspace_root, Client, DomainEvent, FeatureSet, FeatureSetRepository,
     InboundMcpClientRepository, ServerFeature, ServerFeatureRepository, SpaceRepository,
     WorkspaceBindingRepository,
 };
-use mcpmux_core::{SpaceBuiltinConfigRepository, TOOL_OPTIMIZATION_SERVER_ID};
-use mcpmux_gateway::pool::FeatureService;
-use mcpmux_gateway::services::{
+use beacongw_core::{SpaceBuiltinConfigRepository, TOOL_OPTIMIZATION_SERVER_ID};
+use beacongw_gateway::pool::FeatureService;
+use beacongw_gateway::services::{
     meta_tools, ApprovalBroker, ApprovalDecision, ApprovalPayload, ApprovalPublisher,
     FeatureSetResolverService, MetaToolRegistry, PrefixCacheService, SessionRootsRegistry,
 };
-use mcpmux_storage::{
+use beacongw_storage::{
     Database, InboundClientRepository, SqliteFeatureSetRepository,
     SqliteInboundMcpClientRepository, SqliteServerFeatureRepository, SqliteSpaceBaseDirRepository,
     SqliteSpaceBuiltinConfigRepository, SqliteSpaceRepository, SqliteWorkspaceBindingRepository,
@@ -248,7 +248,7 @@ impl Fixture {
     }
 
     /// Call the registry and normalize errors to `CallToolResult::error` the
-    /// same way [`McpMuxGatewayHandler::call_tool`] does, so tests can assert
+    /// same way [`BeaconGwGatewayHandler::call_tool`] does, so tests can assert
     /// the wire behaviour uniformly.
     async fn call_tool_as_handler_would(
         &self,
@@ -276,7 +276,7 @@ async fn list_all_tools_returns_unfiltered_across_servers() {
     let result = f
         .registry
         .call(
-            "mcpmux_list_all_tools",
+            "beacongw_list_all_tools",
             &f.client_id,
             Some(&f.session_id),
             json!({}),
@@ -296,7 +296,7 @@ async fn list_feature_sets_returns_space_contents() {
     let result = f
         .registry
         .call(
-            "mcpmux_list_feature_sets",
+            "beacongw_list_feature_sets",
             &f.client_id,
             Some(&f.session_id),
             json!({}),
@@ -317,7 +317,7 @@ async fn search_tools_matches_name_server_and_description() {
     let by_name = Fixture::result_json(
         &f.registry
             .call(
-                "mcpmux_search_tools",
+                "beacongw_search_tools",
                 &f.client_id,
                 Some(&f.session_id),
                 json!({ "query": "github" }),
@@ -336,7 +336,7 @@ async fn search_tools_matches_name_server_and_description() {
     let by_desc = Fixture::result_json(
         &f.registry
             .call(
-                "mcpmux_search_tools",
+                "beacongw_search_tools",
                 &f.client_id,
                 Some(&f.session_id),
                 json!({ "query": "deploy" }),
@@ -359,7 +359,7 @@ async fn search_tools_matches_name_server_and_description() {
     let none = Fixture::result_json(
         &f.registry
             .call(
-                "mcpmux_search_tools",
+                "beacongw_search_tools",
                 &f.client_id,
                 Some(&f.session_id),
                 json!({ "query": "zzzznotathing" }),
@@ -375,7 +375,7 @@ async fn search_tools_matches_name_server_and_description() {
 async fn search_tools_requires_query() {
     let f = Fixture::new().await;
     let res = f
-        .call_tool_as_handler_would("mcpmux_search_tools", json!({}))
+        .call_tool_as_handler_would("beacongw_search_tools", json!({}))
         .await;
     assert!(Fixture::is_error(&res));
     assert_eq!(
@@ -395,7 +395,7 @@ async fn search_tools_caps_results_at_limit_and_flags_truncation() {
     let body = Fixture::result_json(
         &f.registry
             .call(
-                "mcpmux_search_tools",
+                "beacongw_search_tools",
                 &f.client_id,
                 Some(&f.session_id),
                 json!({ "query": "e", "limit": 1 }),
@@ -430,7 +430,7 @@ async fn write_without_publisher_returns_approval_required() {
     f.session_roots.set(&f.session_id, [input]);
     let result = f
         .call_tool_as_handler_would(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             json!({ "feature_set_id": f.fs_android_id.to_string() }),
         )
         .await;
@@ -457,7 +457,7 @@ async fn write_rejected_on_deny_leaves_state_unchanged() {
     f.session_roots.set(&f.session_id, [input]);
     let result = f
         .call_tool_as_handler_would(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             json!({ "feature_set_id": f.fs_android_id.to_string() }),
         )
         .await;
@@ -480,7 +480,7 @@ async fn manage_feature_set_create_persists_members_on_approval() {
     let result = f
         .registry
         .call(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             &f.client_id,
             Some(&f.session_id),
             json!({
@@ -516,7 +516,7 @@ async fn manage_feature_set_update_and_delete() {
     let created = Fixture::result_json(
         &f.registry
             .call(
-                "mcpmux_manage_feature_set",
+                "beacongw_manage_feature_set",
                 &f.client_id,
                 Some(&f.session_id),
                 json!({ "action": "create", "name": "Set A", "add": ["github_create_issue"] }),
@@ -534,7 +534,7 @@ async fn manage_feature_set_update_and_delete() {
     // update: add the firebase tool, remove the github tool, rename
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             json!({
                 "action": "update",
                 "feature_set_id": fs_id,
@@ -558,7 +558,7 @@ async fn manage_feature_set_update_and_delete() {
     // delete
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             json!({ "action": "delete", "feature_set_id": fs_id }),
         )
         .await;
@@ -590,7 +590,7 @@ async fn manage_feature_set_rejects_builtin() {
 
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             json!({ "action": "delete", "feature_set_id": starter.id }),
         )
         .await;
@@ -608,7 +608,7 @@ async fn manage_feature_set_unknown_action_rejected() {
     let f = Fixture::new().await;
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             json!({ "action": "frobnicate" }),
         )
         .await;
@@ -631,7 +631,7 @@ async fn bind_current_workspace_fails_when_no_roots_reported() {
 
     let result = f
         .call_tool_as_handler_would(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             json!({ "feature_set_id": f.fs_android_id.to_string() }),
         )
         .await;
@@ -657,7 +657,7 @@ async fn bind_current_workspace_creates_binding_with_normalized_root() {
     let result = f
         .registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &f.client_id,
             Some(&f.session_id),
             json!({ "feature_set_id": f.fs_android_id.to_string() }),
@@ -699,7 +699,7 @@ async fn bind_current_workspace_emits_workspace_binding_changed() {
 
     f.registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &f.client_id,
             Some(&f.session_id),
             json!({ "feature_set_id": f.fs_android_id.to_string() }),
@@ -760,7 +760,7 @@ async fn builtin_descriptor_matches_registered_meta_tools() {
         })
         .collect();
 
-    let descriptor = mcpmux_core::builtin_server(TOOL_OPTIMIZATION_SERVER_ID)
+    let descriptor = beacongw_core::builtin_server(TOOL_OPTIMIZATION_SERVER_ID)
         .expect("Tool Optimization descriptor exists");
     let described: BTreeMap<String, bool> = descriptor
         .tools
@@ -774,8 +774,8 @@ async fn builtin_descriptor_matches_registered_meta_tools() {
          (name set or write flags differ)"
     );
     // Sanity: the new search tool is present and read-only.
-    assert_eq!(described.get("mcpmux_search_tools"), Some(&false));
-    assert_eq!(described.get("mcpmux_list_spaces"), Some(&false));
+    assert_eq!(described.get("beacongw_search_tools"), Some(&false));
+    assert_eq!(described.get("beacongw_list_spaces"), Some(&false));
 }
 
 // ---------------------------------------------------------------------------
@@ -785,13 +785,13 @@ async fn builtin_descriptor_matches_registered_meta_tools() {
 #[tokio::test(flavor = "multi_thread")]
 async fn list_spaces_returns_all_spaces_including_default() {
     let f = Fixture::new().await;
-    let other = mcpmux_core::Space::new("Second Space");
+    let other = beacongw_core::Space::new("Second Space");
     f.space_repo.create(&other).await.unwrap();
 
     let body = Fixture::result_json(
         &f.registry
             .call(
-                "mcpmux_list_spaces",
+                "beacongw_list_spaces",
                 &f.client_id,
                 Some(&f.session_id),
                 json!({}),
@@ -813,16 +813,16 @@ async fn list_spaces_returns_all_spaces_including_default() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tokenless_connections_only_see_and_target_the_default_space() {
-    use mcpmux_gateway::services::ANONYMOUS_CLIENT_ID;
+    use beacongw_gateway::services::ANONYMOUS_CLIENT_ID;
 
     let f = Fixture::new().await;
-    let other = mcpmux_core::Space::new("Second Space");
+    let other = beacongw_core::Space::new("Second Space");
     f.space_repo.create(&other).await.unwrap();
 
     let body = Fixture::result_json(
         &f.registry
             .call(
-                "mcpmux_list_spaces",
+                "beacongw_list_spaces",
                 ANONYMOUS_CLIENT_ID,
                 Some(&f.session_id),
                 json!({}),
@@ -841,7 +841,7 @@ async fn tokenless_connections_only_see_and_target_the_default_space() {
     let err = f
         .registry
         .call(
-            "mcpmux_list_all_tools",
+            "beacongw_list_all_tools",
             ANONYMOUS_CLIENT_ID,
             Some(&f.session_id),
             json!({ "space_id": other.id.to_string() }),
@@ -860,7 +860,7 @@ async fn explicit_unknown_space_id_is_rejected() {
     let f = Fixture::new().await;
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_list_all_tools",
+            "beacongw_list_all_tools",
             json!({ "space_id": Uuid::new_v4().to_string() }),
         )
         .await;
@@ -883,7 +883,7 @@ async fn manage_feature_set_create_targets_explicit_space() {
     f.attach_auto_publisher(ApprovalDecision::AllowOnce);
 
     // A second Space with its own tool to add.
-    let other = mcpmux_core::Space::new("Other Space");
+    let other = beacongw_core::Space::new("Other Space");
     f.space_repo.create(&other).await.unwrap();
     let mut tool = ServerFeature::tool(other.id, "linear", "create_ticket");
     tool.description = Some("Create a Linear ticket".into());
@@ -892,7 +892,7 @@ async fn manage_feature_set_create_targets_explicit_space() {
     let res = f
         .registry
         .call(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             &f.client_id,
             Some(&f.session_id),
             json!({
@@ -931,7 +931,7 @@ async fn bind_current_workspace_targets_explicit_space() {
     let f = Fixture::new().await;
     f.attach_auto_publisher(ApprovalDecision::AllowOnce);
 
-    let other = mcpmux_core::Space::new("Bind Target");
+    let other = beacongw_core::Space::new("Bind Target");
     f.space_repo.create(&other).await.unwrap();
 
     let input = if cfg!(windows) {
@@ -945,7 +945,7 @@ async fn bind_current_workspace_targets_explicit_space() {
     let res = f
         .registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &f.client_id,
             Some(&f.session_id),
             json!({ "space_id": other.id.to_string() }),
@@ -980,7 +980,7 @@ async fn invalid_feature_set_argument_rejected() {
     f.session_roots.set(&f.session_id, [input]);
     let result = f
         .call_tool_as_handler_would(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             json!({ "feature_set_id": "not-a-uuid" }),
         )
         .await;
@@ -1012,7 +1012,7 @@ async fn bind_current_workspace_rebinds_on_second_call() {
     // First bind → fs_android.
     f.registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &f.client_id,
             Some(&f.session_id),
             json!({ "feature_set_id": f.fs_android_id.to_string() }),
@@ -1022,7 +1022,7 @@ async fn bind_current_workspace_rebinds_on_second_call() {
     // Rebind same root → other FS.
     f.registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &f.client_id,
             Some(&f.session_id),
             json!({ "feature_set_id": other.id }),
@@ -1049,7 +1049,7 @@ async fn bind_current_workspace_to_empty_is_allowed() {
     f.session_roots.set(&f.session_id, [input]);
 
     let res = f
-        .call_tool_as_handler_would("mcpmux_bind_current_workspace", json!({}))
+        .call_tool_as_handler_would("beacongw_bind_current_workspace", json!({}))
         .await;
     assert!(!Fixture::is_error(&res), "empty bind allowed: {res:?}");
 
@@ -1071,22 +1071,22 @@ async fn registry_advertises_every_default_tool_with_annotations() {
     let tools = f.registry.list_as_tools();
     let names: Vec<_> = tools.iter().map(|t| t.name.to_string()).collect();
     for expected in [
-        "mcpmux_list_spaces",
-        "mcpmux_list_all_tools",
-        "mcpmux_search_tools",
-        "mcpmux_list_feature_sets",
-        "mcpmux_manage_feature_set",
-        "mcpmux_bind_current_workspace",
+        "beacongw_list_spaces",
+        "beacongw_list_all_tools",
+        "beacongw_search_tools",
+        "beacongw_list_feature_sets",
+        "beacongw_manage_feature_set",
+        "beacongw_bind_current_workspace",
     ] {
         assert!(names.iter().any(|n| n == expected), "missing {expected}");
     }
     // The old single-purpose create tool was consolidated into manage.
     assert!(
-        !names.iter().any(|n| n == "mcpmux_create_feature_set"),
+        !names.iter().any(|n| n == "beacongw_create_feature_set"),
         "create_feature_set should be gone (folded into manage): {names:?}"
     );
     // Both describe_* tools were removed — they must NOT be advertised.
-    for removed in ["mcpmux_describe_resolution", "mcpmux_describe_workspace"] {
+    for removed in ["beacongw_describe_resolution", "beacongw_describe_workspace"] {
         assert!(
             !names.iter().any(|n| n == removed),
             "{removed} should be removed; got {names:?}"
@@ -1095,7 +1095,7 @@ async fn registry_advertises_every_default_tool_with_annotations() {
     // Writes carry the destructive_hint annotation.
     let bind = tools
         .iter()
-        .find(|t| t.name == "mcpmux_bind_current_workspace")
+        .find(|t| t.name == "beacongw_bind_current_workspace")
         .unwrap();
     assert_eq!(
         bind.annotations.as_ref().and_then(|a| a.destructive_hint),
@@ -1110,7 +1110,7 @@ async fn registry_advertises_every_default_tool_with_annotations() {
 /// Build a bare registry (no fixture sugar) so tests can subscribe to the
 /// event bus before the first call or flip the master-switch setting.
 async fn bare_registry(
-    settings_repo: Option<Arc<dyn mcpmux_core::AppSettingsRepository>>,
+    settings_repo: Option<Arc<dyn beacongw_core::AppSettingsRepository>>,
 ) -> (
     Arc<MetaToolRegistry>,
     String,
@@ -1171,7 +1171,7 @@ async fn read_tool_emits_meta_tool_invoked_with_decision_read() {
     let (registry, client_id, _tx, mut rx) = bare_registry(None).await;
 
     registry
-        .call("mcpmux_list_all_tools", &client_id, Some("s"), json!({}))
+        .call("beacongw_list_all_tools", &client_id, Some("s"), json!({}))
         .await
         .unwrap();
 
@@ -1185,7 +1185,7 @@ async fn read_tool_emits_meta_tool_invoked_with_decision_read() {
             decision,
             ..
         } => {
-            assert_eq!(tool_name, "mcpmux_list_all_tools");
+            assert_eq!(tool_name, "beacongw_list_all_tools");
             assert_eq!(decision, "read");
         }
         other => panic!("unexpected event: {other:?}"),
@@ -1200,7 +1200,7 @@ async fn denied_write_emits_meta_tool_invoked_with_decision_deny() {
     // registry's central audit-logger records as `approval_required`.
     let _ = registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &client_id,
             Some("s"),
             json!({ "feature_set_id": Uuid::new_v4().to_string() }),
@@ -1216,7 +1216,7 @@ async fn denied_write_emits_meta_tool_invoked_with_decision_deny() {
             tool_name,
             ..
         } => {
-            assert_eq!(tool_name, "mcpmux_bind_current_workspace");
+            assert_eq!(tool_name, "beacongw_bind_current_workspace");
             // bind_current_workspace bails on "invalid_args" (missing reported
             // roots) before it reaches the approval broker — the audit
             // logger records the bail-out reason, not approval_required.
@@ -1308,7 +1308,7 @@ async fn per_space_config_controls_registry_visibility() {
         .set_tool_enabled(
             &sid,
             TOOL_OPTIMIZATION_SERVER_ID,
-            "mcpmux_list_all_tools",
+            "beacongw_list_all_tools",
             false,
         )
         .await
@@ -1320,21 +1320,21 @@ async fn per_space_config_controls_registry_visibility() {
         .map(|t| t.name.to_string())
         .collect();
     assert!(
-        !names.iter().any(|n| n == "mcpmux_list_all_tools"),
+        !names.iter().any(|n| n == "beacongw_list_all_tools"),
         "the disabled tool is hidden: {names:?}"
     );
     assert!(
-        names.iter().any(|n| n == "mcpmux_list_feature_sets"),
+        names.iter().any(|n| n == "beacongw_list_feature_sets"),
         "other tools remain: {names:?}"
     );
     assert!(
         !registry
-            .is_tool_enabled_for_space(&space_id, "mcpmux_list_all_tools")
+            .is_tool_enabled_for_space(&space_id, "beacongw_list_all_tools")
             .await
     );
     assert!(
         registry
-            .is_tool_enabled_for_space(&space_id, "mcpmux_list_feature_sets")
+            .is_tool_enabled_for_space(&space_id, "beacongw_list_feature_sets")
             .await
     );
 }
@@ -1356,7 +1356,7 @@ impl Fixture {
             &self
                 .registry
                 .call(
-                    "mcpmux_manage_feature_set",
+                    "beacongw_manage_feature_set",
                     &self.client_id,
                     Some(&self.session_id),
                     json!({ "action": "create", "name": name, "add": tools }),
@@ -1398,7 +1398,7 @@ async fn rename_keeps_members_changed_while_waiting_for_approval() {
         );
         async move {
             tokio::spawn(async move {
-                repo.add_feature_member(&fs_id, &firebase_id, mcpmux_core::MemberMode::Include)
+                repo.add_feature_member(&fs_id, &firebase_id, beacongw_core::MemberMode::Include)
                     .await
                     .unwrap();
                 b.respond(
@@ -1416,7 +1416,7 @@ async fn rename_keeps_members_changed_while_waiting_for_approval() {
 
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             json!({ "action": "update", "feature_set_id": fs_id, "name": "Renamed" }),
         )
         .await;
@@ -1456,7 +1456,7 @@ async fn feature_set_names_are_short_single_line_text() {
         let mut args = json!({ "action": "create", "name": "Ok", "add": ["github_create_issue"] });
         args[field] = json!(value);
         let res = f
-            .call_tool_as_handler_would("mcpmux_manage_feature_set", args)
+            .call_tool_as_handler_would("beacongw_manage_feature_set", args)
             .await;
         assert!(Fixture::is_error(&res), "{field} {value:?} must be refused");
     }
@@ -1468,7 +1468,7 @@ async fn feature_set_names_are_short_single_line_text() {
     // At the limit is fine.
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             json!({ "action": "create", "name": "n".repeat(64), "add": ["github_create_issue"] }),
         )
         .await;
@@ -1492,7 +1492,7 @@ async fn delete_and_bind_requests_show_which_tools_change() {
     // First bind: no previous binding to compare against.
     f.registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &f.client_id,
             Some(&f.session_id),
             json!({ "feature_set_id": fs_id }),
@@ -1507,7 +1507,7 @@ async fn delete_and_bind_requests_show_which_tools_change() {
     // Rebind to nothing: the tool goes away.
     f.registry
         .call(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             &f.client_id,
             Some(&f.session_id),
             json!({}),
@@ -1522,7 +1522,7 @@ async fn delete_and_bind_requests_show_which_tools_change() {
     // Deleting the set lists the tools it granted.
     f.registry
         .call(
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             &f.client_id,
             Some(&f.session_id),
             json!({ "action": "delete", "feature_set_id": fs_id }),
@@ -1542,7 +1542,7 @@ fn _unused(_: ApprovalPayload) {}
 async fn locked_client_cannot_target_another_space_through_meta_tools() {
     let f = Fixture::new().await;
     f.attach_auto_publisher(ApprovalDecision::AllowOnce);
-    let other = mcpmux_core::Space::new("Other Space");
+    let other = beacongw_core::Space::new("Other Space");
     f.space_repo.create(&other).await.unwrap();
     f.inbound_client_repo
         .set_locked_space(&f.client_id, Some(&f.space_id.to_string()))
@@ -1551,11 +1551,11 @@ async fn locked_client_cannot_target_another_space_through_meta_tools() {
 
     for (tool, args) in [
         (
-            "mcpmux_list_all_tools",
+            "beacongw_list_all_tools",
             json!({ "space_id": other.id.to_string() }),
         ),
         (
-            "mcpmux_manage_feature_set",
+            "beacongw_manage_feature_set",
             json!({ "action": "create", "space_id": other.id.to_string(), "name": "X" }),
         ),
     ] {
@@ -1580,11 +1580,11 @@ async fn locked_client_cannot_target_another_space_through_meta_tools() {
 /// folder whose binding lives in another Space into its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn confined_callers_cannot_move_a_workspace_out_of_another_space() {
-    use mcpmux_gateway::services::ANONYMOUS_CLIENT_ID;
+    use beacongw_gateway::services::ANONYMOUS_CLIENT_ID;
 
     let f = Fixture::new().await;
     f.attach_auto_publisher(ApprovalDecision::AllowOnce);
-    let work = mcpmux_core::Space::new("Work");
+    let work = beacongw_core::Space::new("Work");
     f.space_repo.create(&work).await.unwrap();
     let root = if cfg!(windows) {
         "D:\\Projects\\Work"
@@ -1596,7 +1596,7 @@ async fn confined_callers_cannot_move_a_workspace_out_of_another_space() {
     // An unconfined client maps the folder in Space "Work".
     let res = f
         .call_tool_as_handler_would(
-            "mcpmux_bind_current_workspace",
+            "beacongw_bind_current_workspace",
             json!({ "space_id": work.id.to_string() }),
         )
         .await;
@@ -1613,7 +1613,7 @@ async fn confined_callers_cannot_move_a_workspace_out_of_another_space() {
         let err = f
             .registry
             .call(
-                "mcpmux_bind_current_workspace",
+                "beacongw_bind_current_workspace",
                 &caller,
                 Some(&f.session_id),
                 json!({}),
@@ -1644,7 +1644,7 @@ async fn confined_callers_cannot_move_a_workspace_out_of_another_space() {
 async fn moving_a_workspace_between_spaces_always_asks() {
     let f = Fixture::new().await;
     let seen = f.attach_answering_publisher(ApprovalDecision::AlwaysForThisSessionAndClient);
-    let work = mcpmux_core::Space::new("Work");
+    let work = beacongw_core::Space::new("Work");
     f.space_repo.create(&work).await.unwrap();
     let root = if cfg!(windows) {
         "D:\\Projects\\Moved"
@@ -1656,7 +1656,7 @@ async fn moving_a_workspace_between_spaces_always_asks() {
     for target in [work.id, f.space_id, work.id] {
         let res = f
             .call_tool_as_handler_would(
-                "mcpmux_bind_current_workspace",
+                "beacongw_bind_current_workspace",
                 json!({ "space_id": target.to_string() }),
             )
             .await;
@@ -1690,7 +1690,7 @@ async fn bind_prompt_shows_the_reported_path_escaped_and_capped() {
     f.session_roots.set(&f.session_id, [root.as_str()]);
 
     let res = f
-        .call_tool_as_handler_would("mcpmux_bind_current_workspace", json!({}))
+        .call_tool_as_handler_would("beacongw_bind_current_workspace", json!({}))
         .await;
     assert!(!Fixture::is_error(&res), "{res:?}");
 

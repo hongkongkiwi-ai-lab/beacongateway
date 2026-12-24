@@ -1,13 +1,13 @@
 ---
 title: Clients — Connected AI Apps
-description: Connect Cursor, Claude Desktop, VS Code, Windsurf, and other AI clients to McpMux. Approve them with one click, and let workspace-driven routing decide each app's tools by the folder it has open.
+description: Connect Cursor, Claude Desktop, VS Code, Windsurf, and other AI clients to Beacon Gateway. Approve them with one click, and let workspace-driven routing decide each app's tools by the folder it has open.
 ---
 
-Clients are the AI applications that connect to McpMux's gateway to access MCP tools, resources, and prompts. McpMux registers each app with a one-click approval, then **routes its tools by the folder it has open** — not by the app itself.
+Clients are the AI applications that connect to Beacon Gateway's gateway to access MCP tools, resources, and prompts. Beacon Gateway registers each app with a one-click approval, then **routes its tools by the folder it has open** — not by the app itself.
 
 ## Supported clients
 
-McpMux works with any MCP-compatible client, including:
+Beacon Gateway works with any MCP-compatible client, including:
 
 | Client | Type | Connection |
 |--------|------|-----------|
@@ -25,9 +25,9 @@ All clients connect to the same endpoint: `http://localhost:45818/mcp`
 
 ## Connecting and approval
 
-When a new client connects to the gateway, McpMux prompts you to **approve it** with one click. Approving registers the app and completes an **OAuth 2.1 + PKCE** handshake; its access key is stored in your OS keychain. (VS Code and Cursor can be connected in one click from the Home dashboard; other clients paste the gateway URL — see [Getting Started](/docs/getting-started/).)
+When a new client connects to the gateway, Beacon Gateway prompts you to **approve it** with one click. Approving registers the app and completes an **OAuth 2.1 + PKCE** handshake; its access key is stored in your OS keychain. (VS Code and Cursor can be connected in one click from the Home dashboard; other clients paste the gateway URL — see [Getting Started](/docs/getting-started/).)
 
-![Approve a new app connecting to the gateway](https://mcpmux.com/screenshots/clients.png)
+![Approve a new app connecting to the gateway](https://beacongateway.dev/screenshots/clients.png)
 
 ## How routing works — workspace-driven
 
@@ -39,15 +39,15 @@ The tools an app sees are decided by the **folder it reports** (its MCP workspac
 
 To control an app's tools, map its folder in the **Mapping** tab (or let the AI do it with [Tool Optimization](/docs/tool-optimization/)) rather than configuring the app itself.
 
-![A connected app — its toolset is decided by the Workspace binding for the folder it reports](https://mcpmux.com/screenshots/client-detail.png)
+![A connected app — its toolset is decided by the Workspace binding for the folder it reports](https://beacongateway.dev/screenshots/client-detail.png)
 
 Open any app to see how it's currently routed and exactly which tools, prompts, and resources resolve for it.
 
-![Effective features resolved for a connected app](https://mcpmux.com/screenshots/client-permissions.png)
+![Effective features resolved for a connected app](https://beacongateway.dev/screenshots/client-permissions.png)
 
 ## Access keys
 
-Each client authenticates with McpMux using an **access key**. Access keys are:
+Each client authenticates with Beacon Gateway using an **access key**. Access keys are:
 
 - Issued automatically through the OAuth approval when a client registers
 - Stored encrypted in the OS keychain
@@ -56,7 +56,7 @@ Each client authenticates with McpMux using an **access key**. Access keys are:
 
 ## API-key clients
 
-Headless, remote, and CI clients can't complete a browser approval. Click **Register client** on the **Clients** page, give the client a name, and McpMux issues an API key (shown once; only its hash is stored). The client sends it as a `Bearer` token.
+Headless, remote, and CI clients can't complete a browser approval. Click **Register client** on the **Clients** page, give the client a name, and Beacon Gateway issues an API key (shown once; only its hash is stored). The client sends it as a `Bearer` token.
 
 - **One client, many keys** — issue a labelled key per machine or job from the client's panel; revoke a leaked one without touching the others.
 - **Routing by client** — every key signs in as the client, so they all get the client's mapping: **API keys → client → FeatureSets**. New clients start on their Space's Starter set; click **Configure mapping** to choose other FeatureSets.

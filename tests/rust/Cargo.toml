@@ -3,15 +3,15 @@ name = "tests"
 version = "0.0.2"
 edition = "2021"
 publish = false
-description = "Integration tests for McpMux"
+description = "Integration tests for Beacon Gateway"
 
 [dependencies]
 # Internal crates
-mcpmux-core = { path = "../../crates/mcpmux-core" }
-mcpmux-gateway = { path = "../../crates/mcpmux-gateway" }
-mcpmux-runtime = { path = "../../crates/mcpmux-runtime" }
-mcpmux-storage = { path = "../../crates/mcpmux-storage" }
-mcpmux-mcp = { path = "../../crates/mcpmux-mcp" }
+beacongw-core = { path = "../../crates/beacongw-core" }
+beacongw-gateway = { path = "../../crates/beacongw-gateway" }
+beacongw-runtime = { path = "../../crates/beacongw-runtime" }
+beacongw-storage = { path = "../../crates/beacongw-storage" }
+beacongw-mcp = { path = "../../crates/beacongw-mcp" }
 
 # Async runtime
 tokio = { version = "1.42", features = ["full", "test-util", "macros"] }
@@ -105,4 +105,4 @@ path = "tests/runtime/mod.rs"
 [dev-dependencies]
 # The e2e routes only for test builds: as a normal dependency the feature
 # would be unified into release builds of the daemon and the app.
-mcpmux-gateway = { path = "../../crates/mcpmux-gateway", features = ["e2e"] }
+beacongw-gateway = { path = "../../crates/beacongw-gateway", features = ["e2e"] }

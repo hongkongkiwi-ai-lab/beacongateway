@@ -1,10 +1,10 @@
-//! Control-socket / Named Pipe server for mcpmuxd.
+//! Control-socket / Named Pipe server for beacongw-server.
 //!
-//! On Unix, binds `$XDG_RUNTIME_DIR/mcpmux/<data-dir-id>/control.sock` (`0700` directory, `0600`
+//! On Unix, binds `$XDG_RUNTIME_DIR/beacongw/<data-dir-id>/control.sock` (`0700` directory, `0600`
 //! socket), authenticates the connecting peer by Unix UID, and serves the
-//! versioned JSON protocol in `mcpmux-control`.
+//! versioned JSON protocol in `beacongw-control`.
 //!
-//! On Windows, binds `\\.\pipe\mcpmux-<data-dir-id>` as a local Named Pipe with
+//! On Windows, binds `\\.\pipe\beacongw-<data-dir-id>` as a local Named Pipe with
 //! `PIPE_REJECT_REMOTE_CLIENTS` and an explicit protected owner-only DACL
 //! (`O:<user_sid>D:P(A;;GA;;;<user_sid>)`, `bInheritHandle = FALSE`), and
 //! verifies each peer's process owner SID. The transport is never exposed over
@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mcpmux_control::{
+use beacongw_control::{
     codes, read_frame, write_frame, EventEnvelope, Method, RequestEnvelope, ResponseEnvelope,
     PROTOCOL_VERSION,
 };
@@ -37,7 +37,7 @@ pub struct ControlServer {
 
 #[cfg(windows)]
 fn create_owner_only_pipe(pipe_name: &str, first: bool) -> std::io::Result<NamedPipeServer> {
-    let mut sa = mcpmux_control::windows_pipe::OwnerOnlySecurityAttributes::new()?;
+    let mut sa = beacongw_control::windows_pipe::OwnerOnlySecurityAttributes::new()?;
     let mut opts = ServerOptions::new();
     if first {
         opts.first_pipe_instance(true);
@@ -54,7 +54,7 @@ impl ControlServer {
     /// Unix socket file from an unclean shutdown (connect fails) is replaced.
     #[cfg(unix)]
     pub async fn spawn(state: Arc<ControlState>) -> anyhow::Result<Self> {
-        let dir = mcpmux_runtime::control_dir(&state.runtime.data_dir);
+        let dir = beacongw_runtime::control_dir(&state.runtime.data_dir);
         std::fs::create_dir_all(&dir)
             .map_err(|e| anyhow::anyhow!("cannot create {}: {e}", dir.display()))?;
         restrict_dir_permissions(&dir)?;
@@ -63,7 +63,7 @@ impl ControlServer {
         if socket_path.exists() {
             match UnixStream::connect(&socket_path).await {
                 Ok(_) => anyhow::bail!(
-                    "another McpMux daemon is already listening on {}",
+                    "another Beacon Gateway daemon is already listening on {}",
                     socket_path.display()
                 ),
                 Err(_) => {
@@ -87,7 +87,7 @@ impl ControlServer {
     pub async fn spawn(state: Arc<ControlState>) -> anyhow::Result<Self> {
         use std::os::windows::io::AsRawHandle;
 
-        let pipe_path = mcpmux_runtime::control_socket_path(&state.runtime.data_dir);
+        let pipe_path = beacongw_runtime::control_socket_path(&state.runtime.data_dir);
         let pipe_name = pipe_path.to_str().ok_or_else(|| {
             anyhow::anyhow!(
                 "control pipe path is not valid utf-8: {}",
@@ -101,7 +101,7 @@ impl ControlServer {
                 // Distinguish another live daemon run by this user from a pipe
                 // squatted by another local user.
                 if let Ok(probe) = ClientOptions::new().open(pipe_name) {
-                    if mcpmux_control::windows_pipe::verify_handle_owner(probe.as_raw_handle())
+                    if beacongw_control::windows_pipe::verify_handle_owner(probe.as_raw_handle())
                         .is_err()
                     {
                         anyhow::bail!(
@@ -110,7 +110,7 @@ impl ControlServer {
                         );
                     }
                     anyhow::bail!(
-                        "another McpMux daemon is already listening on {}",
+                        "another Beacon Gateway daemon is already listening on {}",
                         pipe_path.display()
                     );
                 }
@@ -141,7 +141,7 @@ impl ControlServer {
 
     #[cfg(not(any(unix, windows)))]
     pub async fn spawn(_state: Arc<ControlState>) -> anyhow::Result<Self> {
-        anyhow::bail!("the mcpmuxd control socket is currently supported only on Unix and Windows")
+        anyhow::bail!("the beacongw-server control socket is currently supported only on Unix and Windows")
     }
 
     /// Path of the bound socket or pipe (useful for tests and status output).
@@ -273,12 +273,12 @@ async fn handle_connection(
     use std::os::windows::io::AsRawHandle;
 
     let Some(client_pid) =
-        mcpmux_control::windows_pipe::get_named_pipe_client_pid(stream.as_raw_handle())
+        beacongw_control::windows_pipe::get_named_pipe_client_pid(stream.as_raw_handle())
     else {
         warn!("[control] rejecting named pipe connection with unknown client pid");
         return Ok(());
     };
-    if let Err(e) = mcpmux_control::windows_pipe::verify_process_owner(client_pid) {
+    if let Err(e) = beacongw_control::windows_pipe::verify_process_owner(client_pid) {
         warn!(
             client_pid,
             error = %e,
@@ -304,7 +304,7 @@ where
     loop {
         let request: RequestEnvelope = match read_frame(&mut reader).await {
             Ok(request) => request,
-            Err(mcpmux_control::FrameError::Closed) => return Ok(()),
+            Err(beacongw_control::FrameError::Closed) => return Ok(()),
             Err(e) => {
                 let response = ResponseEnvelope::error("", codes::BAD_FRAME, e.to_string());
                 let _ = write_frame(&mut write_half, &response).await;

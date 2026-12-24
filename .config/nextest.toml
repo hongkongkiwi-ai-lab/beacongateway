@@ -15,7 +15,7 @@ final-status-level = "slow"
 
 [profile.ci.junit]
 path = "junit.xml"
-report-name = "mcpmux-tests"
+report-name = "beacongw-tests"
 
 # Separate profiles for granular test reporting
 [profile.ci-unit]
@@ -26,7 +26,7 @@ final-status-level = "slow"
 
 [profile.ci-unit.junit]
 path = "junit-unit.xml"
-report-name = "mcpmux-unit-tests"
+report-name = "beacongw-unit-tests"
 
 [profile.ci-integration]
 fail-fast = false
@@ -36,4 +36,4 @@ final-status-level = "slow"
 
 [profile.ci-integration.junit]
 path = "junit-integration.xml"
-report-name = "mcpmux-integration-tests"
+report-name = "beacongw-integration-tests"

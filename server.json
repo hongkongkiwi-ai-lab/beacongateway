@@ -1,11 +1,11 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "com.mcpmux/mcp-mux",
-  "title": "McpMux",
-  "description": "McpMux — configure MCP servers once, connect every AI client through one local gateway.",
-  "websiteUrl": "https://mcpmux.com",
+  "name": "com.beacongw/mcp-mux",
+  "title": "Beacon Gateway",
+  "description": "Beacon Gateway — configure MCP servers once, connect every AI client through one local gateway.",
+  "websiteUrl": "https://beacongateway.dev",
   "repository": {
-    "url": "https://github.com/mcpmux/mcp-mux",
+    "url": "https://github.com/beacongw/mcp-mux",
     "source": "github"
   },
   "version": "0.1.1"

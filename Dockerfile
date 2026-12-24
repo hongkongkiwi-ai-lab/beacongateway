@@ -14,9 +14,9 @@ RUN mkdir -p apps/desktop/src-tauri/src \
     && [ -f apps/desktop/src-tauri/src/lib.rs ] || printf 'pub fn run() {}\n' > apps/desktop/src-tauri/src/lib.rs
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
-    cargo build --locked --release -p mcpmuxd -p mcpmux-cli \
+    cargo build --locked --release -p beacongw-server -p beacongw-cli \
     && mkdir -p /out \
-    && cp target/release/mcpmuxd target/release/mcpmux-cli /out/
+    && cp target/release/beacongw-server target/release/beacongw-cli /out/
 
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -29,8 +29,8 @@ RUN apt-get update \
         python3 \
         tini \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd --gid 10001 mcpmux \
-    && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/mcpmux --shell /bin/sh mcpmux \
+    && groupadd --gid 10001 beacongw \
+    && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/beacongw --shell /bin/sh beacongw \
     && mkdir -p /data \
     && chown 10001:10001 /data
 
@@ -41,16 +41,16 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=uv-bin /uv /uvx /usr/local/bin/
 
-COPY --from=build /out/mcpmuxd /out/mcpmux-cli /usr/local/bin/
-RUN ln -sf /usr/local/bin/mcpmux-cli /usr/local/bin/mcpmux
+COPY --from=build /out/beacongw-server /out/beacongw-cli /usr/local/bin/
+RUN ln -sf /usr/local/bin/beacongw-cli /usr/local/bin/beacongw
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
 
 USER 10001:10001
 WORKDIR /data
-ENV MCPMUX_DATA_DIR=/data \
+ENV BEACONGW_DATA_DIR=/data \
     RUST_LOG=info \
-    HOME=/home/mcpmux \
+    HOME=/home/beacongw \
     XDG_CACHE_HOME=/data/.cache \
     NPM_CONFIG_CACHE=/data/.cache/npm \
     UV_CACHE_DIR=/data/.cache/uv
@@ -59,7 +59,7 @@ EXPOSE 45818 45820
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fss "http://127.0.0.1:${MCPMUX_PORT:-45818}/health" >/dev/null || exit 1
+    CMD curl -fss "http://127.0.0.1:${BEACONGW_PORT:-45818}/health" >/dev/null || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
 CMD []

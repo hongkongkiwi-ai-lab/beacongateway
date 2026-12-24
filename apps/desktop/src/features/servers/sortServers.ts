@@ -2,7 +2,7 @@ import type { ServerViewModel } from '@/types/registry';
 
 export type ToolsSort = 'recent' | 'name' | 'active-first' | 'inactive-first';
 
-export const TOOLS_SORT_STORAGE_KEY = 'mcpmux-tools-sort';
+export const TOOLS_SORT_STORAGE_KEY = 'beacongw-tools-sort';
 
 const TOOLS_SORTS: readonly ToolsSort[] = ['recent', 'name', 'active-first', 'inactive-first'];
 

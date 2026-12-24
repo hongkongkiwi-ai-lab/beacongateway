@@ -1,20 +1,20 @@
 //! Per-workspace MCP client config installer.
 //!
-//! Registers the McpMux gateway endpoint in a *project-local* MCP client config
+//! Registers the Beacon Gateway gateway endpoint in a *project-local* MCP client config
 //! (e.g. `.cursor/mcp.json`, `.vscode/mcp.json`) inside a chosen workspace
 //! folder, injecting an `X-Mcpmux-Workspace` header whose value is that folder's
 //! path. The gateway pins that header and routes the connection to the folder's
 //! workspace binding deterministically — even for clients that don't report MCP
 //! `roots` reliably (notably Cursor). This is the "less manual work" path: pick
-//! a folder, pick clients, and McpMux writes (or extends) each client's config.
+//! a folder, pick clients, and Beacon Gateway writes (or extends) each client's config.
 //!
 //! Distinct from `config_export` (which exports the *upstream server list* to a
 //! client): here we register the single gateway entry with a per-workspace
 //! header.
 //!
 //! The client table and config rendering (JSON or TOML, merged into any
-//! existing file) live in `mcpmux-core` (`service/workspace_snippet.rs`), shared with the
-//! headless `mcpmux workspace config` command; this module does the file I/O.
+//! existing file) live in `beacongw-core` (`service/workspace_snippet.rs`), shared with the
+//! headless `beacongw workspace config` command; this module does the file I/O.
 //!
 //! Only clients with a true **project-local** config scope are supported — a
 //! global config can hold only one header value and so can't be per-workspace.
@@ -23,7 +23,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mcpmux_core::{find_client, render_config, ClientSpec, CLIENTS};
+use beacongw_core::{find_client, render_config, ClientSpec, CLIENTS};
 use serde::Serialize;
 use tracing::info;
 
@@ -121,7 +121,7 @@ fn write_replacing(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.{}-{nanos}.mcpmux-tmp", std::process::id()));
+    let tmp = dir.join(format!(".{name}.{}-{nanos}.beacongw-tmp", std::process::id()));
     let result = (|| {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -205,10 +205,10 @@ fn install_one(
     };
 
     // Back up an existing file before overwriting. The backup is written the
-    // same link-safe way: a planted `mcp.json.mcpmux-bak` symlink is refused.
+    // same link-safe way: a planted `mcp.json.beacongw-bak` symlink is refused.
     let mut backed_up = None;
     if let Some(original) = existing.as_deref() {
-        let bak = PathBuf::from(format!("{}.mcpmux-bak", path.display()));
+        let bak = PathBuf::from(format!("{}.beacongw-bak", path.display()));
         if let Err(e) = refuse_symlink(&bak) {
             return error_result(spec, &path, format!("cannot back up existing config: {e}"));
         }
@@ -265,7 +265,7 @@ pub struct WorkspaceConfigSnippet {
     pub label: String,
     /// Where this would be written, relative to the workspace folder.
     pub config_path: String,
-    /// Full file content (top-level key + the McpMux entry), ready to paste
+    /// Full file content (top-level key + the Beacon Gateway entry), ready to paste
     /// into a fresh file.
     pub content: String,
 }
@@ -291,7 +291,7 @@ pub fn generate_workspace_config_snippet(
     })
 }
 
-/// Install (create or extend) the McpMux gateway entry into the chosen clients'
+/// Install (create or extend) the Beacon Gateway gateway entry into the chosen clients'
 /// project-local configs inside `workspace_root`, injecting the
 /// `X-Mcpmux-Workspace` header set to `workspace_root`.
 ///
@@ -362,7 +362,7 @@ mod tests {
 
     #[test]
     fn install_creates_then_updates_with_backup() {
-        let tmp = std::env::temp_dir().join(format!("mcpmux-wsinstall-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("beacongw-wsinstall-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
 
@@ -377,8 +377,8 @@ mod tests {
         assert_eq!(r1.action, "created", "{:?}", r1.error);
         assert!(r1.backed_up.is_none());
         let written = std::fs::read_to_string(config_path(spec("cursor"), &tmp)).unwrap();
-        assert!(written.contains("mcpmux"));
-        assert!(written.contains(mcpmux_core::WORKSPACE_HEADER));
+        assert!(written.contains("beacongw"));
+        assert!(written.contains(beacongw_core::WORKSPACE_HEADER));
 
         // Second install → updated, with backup.
         let r2 = install_one(
@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn install_codex_extends_existing_toml() {
         let tmp =
-            std::env::temp_dir().join(format!("mcpmux-wsinstall-codex-{}", std::process::id()));
+            std::env::temp_dir().join(format!("beacongw-wsinstall-codex-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let path = config_path(spec("codex"), &tmp);
         assert!(path.ends_with(".codex/config.toml"));
@@ -409,7 +409,7 @@ mod tests {
         assert_eq!(r.action, "updated", "{:?}", r.error);
         let written = std::fs::read_to_string(&path).unwrap();
         assert!(written.starts_with(existing), "{written}");
-        assert!(written.contains("[mcp_servers.mcpmux]"));
+        assert!(written.contains("[mcp_servers.beacongw]"));
         assert!(written.contains("http_headers"));
         let backup = std::fs::read_to_string(r.backed_up.unwrap()).unwrap();
         assert_eq!(backup, existing);
@@ -419,7 +419,7 @@ mod tests {
 
     #[test]
     fn install_refuses_to_clobber_unparseable_config() {
-        let tmp = std::env::temp_dir().join(format!("mcpmux-wsinstall-bad-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!("beacongw-wsinstall-bad-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let path = config_path(spec("codex"), &tmp);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -436,7 +436,7 @@ mod tests {
     #[cfg(unix)]
     fn scratch(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
         let tmp =
-            std::env::temp_dir().join(format!("mcpmux-wsinstall-{tag}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("beacongw-wsinstall-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let ws = tmp.join("ws");
         let outside = tmp.join("outside");
@@ -461,7 +461,7 @@ mod tests {
             "{\"mcpServers\":{}}",
             "the file behind the link is untouched"
         );
-        assert!(!outside.join("mcp.json.mcpmux-bak").exists());
+        assert!(!outside.join("mcp.json.beacongw-bak").exists());
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
@@ -491,7 +491,7 @@ mod tests {
         std::fs::write(&config, "{\"mcpServers\":{}}").unwrap();
         let victim = outside.join("victim");
         std::fs::write(&victim, "original").unwrap();
-        std::os::unix::fs::symlink(&victim, ws.join(".mcp.json.mcpmux-bak")).unwrap();
+        std::os::unix::fs::symlink(&victim, ws.join(".mcp.json.beacongw-bak")).unwrap();
 
         let r = install_one(spec("claude-code"), &ws, "http://x/mcp", "/p", None);
         assert_eq!(r.action, "error");
@@ -515,14 +515,14 @@ mod tests {
 
         let r = install_one(spec("claude-code"), &ws, "http://x/mcp", "/p", Some("tok"));
         assert_eq!(r.action, "updated", "{:?}", r.error);
-        for file in [config.clone(), ws.join(".mcp.json.mcpmux-bak")] {
+        for file in [config.clone(), ws.join(".mcp.json.beacongw-bak")] {
             let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600, "{}", file.display());
         }
         let leftovers: Vec<_> = std::fs::read_dir(&ws)
             .unwrap()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".mcpmux-tmp"))
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".beacongw-tmp"))
             .collect();
         assert!(leftovers.is_empty());
         let _ = std::fs::remove_dir_all(&tmp);
@@ -553,7 +553,7 @@ mod tests {
     #[test]
     fn junctioned_config_directory_is_refused() {
         let tmp =
-            std::env::temp_dir().join(format!("mcpmux-wsinstall-junction-{}", std::process::id()));
+            std::env::temp_dir().join(format!("beacongw-wsinstall-junction-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let ws = tmp.join("ws");
         let outside = tmp.join("outside");

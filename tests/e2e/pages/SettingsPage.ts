@@ -23,7 +23,7 @@ export class SettingsPage extends BasePage {
     this.darkThemeButton = page.getByRole('button', { name: 'Dark', exact: true });
     this.systemThemeButton = page.getByRole('button', { name: 'System', exact: true });
     this.openLogsButton = page.getByRole('button', { name: /Open Logs/i });
-    this.logsPath = page.locator('.font-mono').filter({ hasText: /logs|mcpmux/i });
+    this.logsPath = page.locator('.font-mono').filter({ hasText: /logs|beacongw/i });
     this.autoLaunchSwitch = page.getByTestId('auto-launch-switch');
     this.startMinimizedSwitch = page.getByTestId('start-minimized-switch');
     this.closeToTraySwitch = page.getByTestId('close-to-tray-switch');

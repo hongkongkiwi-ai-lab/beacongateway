@@ -5,11 +5,11 @@
 
 import { byTestId, TIMEOUT, safeClick } from '../helpers/selectors';
 
-describe('McpMux Application', () => {
+describe('Beacon Gateway Application', () => {
   it('should launch and show main window', async () => {
     await browser.pause(2000);
     const title = await browser.getTitle();
-    expect(title).toBe('McpMux');
+    expect(title).toBe('Beacon Gateway');
   });
 
   it('should display sidebar navigation', async () => {

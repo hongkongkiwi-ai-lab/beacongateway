@@ -13,16 +13,16 @@ use tokio::sync::RwLock;
 use tracing::{info, warn};
 use uuid::Uuid;
 
-use mcpmux_core::domain::{DomainEvent, InstalledServer, PriorCredentialSummary};
-use mcpmux_core::service::{
+use beacongw_core::domain::{DomainEvent, InstalledServer, PriorCredentialSummary};
+use beacongw_core::service::{
     find_prior_credential as find_prior, get_prior_credential_values as get_prior,
     CredentialProfileService,
 };
-use mcpmux_core::{CredentialProfile, CredentialProfileSummary};
-use mcpmux_gateway::pool::transport::resolution::{
+use beacongw_core::{CredentialProfile, CredentialProfileSummary};
+use beacongw_gateway::pool::transport::resolution::{
     build_transport_config_with_profile, missing_required_inputs, resolve_linked_profile,
 };
-use mcpmux_gateway::{ConnectionContext, ConnectionResult, ServerKey};
+use beacongw_gateway::{ConnectionContext, ConnectionResult, ServerKey};
 
 use crate::commands::gateway::GatewayAppState;
 use crate::commands::server_manager::ServerManagerState;

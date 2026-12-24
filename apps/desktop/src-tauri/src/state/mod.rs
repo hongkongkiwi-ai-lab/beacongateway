@@ -1,6 +1,6 @@
 //! Application state shared between Tauri commands.
 //!
-//! Thin wrapper around [`mcpmux_runtime::Runtime`]. The runtime owns the
+//! Thin wrapper around [`beacongw_runtime::Runtime`]. The runtime owns the
 //! data directory lock, SQLite database, encryption, repositories,
 //! discovery, log manager, event bus, and gateway bootstrap; this struct
 //! re-exposes those fields under the names the existing commands expect
@@ -21,13 +21,13 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mcpmux_core::{
+use beacongw_core::{
     AppSettingsRepository, CredentialProfileRepository, CredentialRepository, FeatureSetRepository,
     InboundMcpClientRepository, InstalledServerRepository, ServerFeatureRepository,
     SpaceBaseDirRepository, SpaceBuiltinConfigRepository, WorkspaceBindingRepository,
 };
-use mcpmux_runtime::Runtime;
-use mcpmux_storage::{Database, SqliteServerFeatureRepository};
+use beacongw_runtime::Runtime;
+use beacongw_storage::{Database, SqliteServerFeatureRepository};
 
 /// Global application state accessible from commands.
 pub struct AppState {
@@ -53,7 +53,7 @@ pub struct AppState {
 impl AppState {
     /// Build the application state for the given data directory.
     ///
-    /// Delegates to [`mcpmux_runtime::RuntimeBuilder`] for everything
+    /// Delegates to [`beacongw_runtime::RuntimeBuilder`] for everything
     /// environment-neutral: lock acquisition, key provider, SQLite +
     /// migrations, repository graph, JWT secret, event bus.
     ///
@@ -62,13 +62,13 @@ impl AppState {
     /// `block_in_place` internally.
     pub fn new(data_dir: PathBuf) -> anyhow::Result<Self> {
         let runtime = tauri::async_runtime::block_on(async {
-            mcpmux_runtime::RuntimeBuilder::new()
+            beacongw_runtime::RuntimeBuilder::new()
                 .with_data_dir(data_dir)
                 // After an in-place update the OS relaunches the new build
                 // before the old process has exited and released the lock;
                 // wait it out the same way gateway auto-start waits for the
                 // port instead of failing setup.
-                .with_lock_wait(mcpmux_core::service::AUTOSTART_PORT_WAIT)
+                .with_lock_wait(beacongw_core::service::AUTOSTART_PORT_WAIT)
                 .build()
                 .await
         })?;
@@ -114,7 +114,7 @@ impl AppState {
     /// IPC, so this is the path-traversal guard for every space-config
     /// command.
     pub fn space_config_path(&self, space_id: &str) -> Result<PathBuf, String> {
-        mcpmux_core::get_space_config_path(&self.runtime.spaces_dir, space_id)
+        beacongw_core::get_space_config_path(&self.runtime.spaces_dir, space_id)
             .map_err(|e| format!("Invalid space id '{space_id}': {e}"))
     }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bug, Github, Heart, Lightbulb, Package, SendHorizontal } from 'lucide-react';
-import { Button } from '@mcpmux/ui';
+import { Button } from '@beacongw/ui';
 import { CONTRIBUTE, openExternal } from '@/lib/contribute';
 
 /**
@@ -61,7 +61,7 @@ export function RequestServerCTA({
 /**
  * A persistent "Contribute / Report" dropdown menu — the single global
  * affordance for: open GitHub repo, report a bug, request a feature, open
- * the server registry. Place wherever you want a friendly "help make mcpmux
+ * the server registry. Place wherever you want a friendly "help make beacongw
  * better" call-to-action.
  */
 export function ContributeMenu({
@@ -98,7 +98,7 @@ export function ContributeMenu({
     },
     {
       label: 'Suggest a feature',
-      caption: 'An idea for mcpmux itself',
+      caption: 'An idea for beacongw itself',
       icon: Lightbulb,
       href: CONTRIBUTE.featureRequest,
     },

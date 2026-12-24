@@ -1,7 +1,7 @@
 //! Outbound Dynamic Client Registration tests (issue #141)
 //!
-//! When an authorization server doesn't support CIMD, McpMux registers itself with
-//! RFC 7591 DCR. The request must carry McpMux's `client_uri` and `logo_uri` so the
+//! When an authorization server doesn't support CIMD, Beacon Gateway registers itself with
+//! RFC 7591 DCR. The request must carry Beacon Gateway's `client_uri` and `logo_uri` so the
 //! consent page can show who is asking, and a `client_secret` the server issues
 //! must be kept and sent on every later token request, including a refresh after
 //! the app restarts.
@@ -10,11 +10,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
-use mcpmux_core::{
+use beacongw_core::{
     branding, CredentialRepository, CredentialType, OutboundOAuthRegistration,
     OutboundOAuthRepository,
 };
-use mcpmux_gateway::{OAuthCompleteEvent, OAuthInitResult, OutboundOAuthManager};
+use beacongw_gateway::{OAuthCompleteEvent, OAuthInitResult, OutboundOAuthManager};
 use tests::mocks::{MockCredentialRepository, MockOutboundOAuthRepository};
 use uuid::Uuid;
 use wiremock::matchers::{body_partial_json, body_string_contains, header, method, path};
@@ -235,7 +235,7 @@ impl Flow {
     }
 
     /// Start a flow, then play the browser: send the authorization code to the
-    /// loopback redirect URI and wait for McpMux to finish the token exchange
+    /// loopback redirect URI and wait for Beacon Gateway to finish the token exchange
     async fn sign_in(&self) -> OAuthCompleteEvent {
         let mut events = self.manager.subscribe();
         let auth_url = self.start().await.expect("start_oauth_flow should succeed");
@@ -243,7 +243,7 @@ impl Flow {
     }
 
     /// Play the browser for a started flow: send the authorization code to the
-    /// loopback redirect URI and wait for McpMux to finish the token exchange
+    /// loopback redirect URI and wait for Beacon Gateway to finish the token exchange
     async fn complete(
         &self,
         auth_url: &url::Url,
@@ -331,7 +331,7 @@ fn query_param(url: &url::Url, key: &str) -> Option<String> {
 }
 
 #[tokio::test]
-async fn registration_request_carries_mcpmux_logo_and_homepage() {
+async fn registration_request_carries_beacongw_logo_and_homepage() {
     let mock_server = MockServer::start().await;
     mount_dcr_metadata(&mock_server).await;
 
@@ -587,7 +587,7 @@ async fn client_secret_is_kept_for_refresh_after_restart() {
 
 /// A server can advertise both `client_secret_basic` and `client_secret_post` but
 /// register the client as `client_secret_post` and enforce it. rmcp would pick
-/// Basic from the advertised list; McpMux must send the secret the way the client
+/// Basic from the advertised list; Beacon Gateway must send the secret the way the client
 /// was registered, for the code exchange and for the refresh after a restart.
 #[tokio::test]
 async fn client_secret_is_sent_with_the_registered_auth_method() {
@@ -882,7 +882,7 @@ async fn registration_with_an_expired_secret_is_not_reused() {
     );
 }
 
-/// A confidential client saved before McpMux stored client secrets fails the code
+/// A confidential client saved before Beacon Gateway stored client secrets fails the code
 /// exchange with `invalid_client` on every reuse. That registration and the tokens
 /// issued to it are dropped, so the next sign-in registers a new client instead of
 /// staying stuck. Such a row can't be told apart from a public client's, so this
@@ -991,8 +991,8 @@ async fn public_client_refreshes_without_a_secret() {
 /// its secret, instead of reusing the client without its secret and failing.
 #[tokio::test]
 async fn unreadable_registration_is_replaced_on_the_first_sign_in() {
-    use mcpmux_core::SpaceRepository;
-    use mcpmux_storage::{
+    use beacongw_core::SpaceRepository;
+    use beacongw_storage::{
         generate_master_key, FieldEncryptor, SqliteCredentialRepository,
         SqliteOutboundOAuthRepository, SqliteSpaceRepository,
     };
@@ -1100,8 +1100,8 @@ async fn assert_http_transport_reconnects(
     auth: ClientAuth,
     edit: impl FnOnce(&mut OutboundOAuthRegistration),
 ) {
-    use mcpmux_gateway::pool::transport::{HttpTransport, Transport};
-    use mcpmux_gateway::TransportConnectResult;
+    use beacongw_gateway::pool::transport::{HttpTransport, Transport};
+    use beacongw_gateway::TransportConnectResult;
 
     let (auth_methods, registered_method) = match auth {
         ClientAuth::Basic => (serde_json::json!(["client_secret_basic"]), None),
@@ -1154,7 +1154,7 @@ async fn assert_http_transport_reconnects(
     match transport.connect().await {
         TransportConnectResult::Connected(client) => drop(client),
         TransportConnectResult::OAuthRequired { .. } => {
-            panic!("refresh failed; McpMux asked to sign in again")
+            panic!("refresh failed; Beacon Gateway asked to sign in again")
         }
         TransportConnectResult::Failed(e) => panic!("connect failed: {e}"),
     }
@@ -1398,7 +1398,7 @@ async fn callback_from_another_issuer_is_rejected() {
     assert!(!flow.has_tokens().await);
 }
 
-/// rmcp 3 rejects authorization server metadata without an `issuer`. McpMux
+/// rmcp 3 rejects authorization server metadata without an `issuer`. Beacon Gateway
 /// accepts it as before: for the sign-in, and for the refresh after a restart,
 /// which discovers the metadata again.
 #[tokio::test]

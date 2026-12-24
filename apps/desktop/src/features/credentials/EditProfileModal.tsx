@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Loader2, X, Edit3 } from 'lucide-react';
-import { Button, Card, CardHeader, CardTitle, CardContent } from '@mcpmux/ui';
+import { Button, Card, CardHeader, CardTitle, CardContent } from '@beacongw/ui';
 import { renameCredentialProfile, type CredentialProfileSummary } from '@/lib/api/credentials';
 
 interface EditProfileModalProps {

@@ -1,5 +1,5 @@
 /**
- * Hooks - React hooks for the McpMux desktop application
+ * Hooks - React hooks for the Beacon Gateway desktop application
  */
 
 // Data synchronization

@@ -225,7 +225,7 @@ async function signInServer(p) {
     el('summary', 'Paste a callback URL instead'),
     el(
       'p',
-      'If the redirect cannot reach McpMux, copy the entire URL from the browser address bar after approving access.'
+      'If the redirect cannot reach Beacon Gateway, copy the entire URL from the browser address bar after approving access.'
     ),
     label,
     submit
@@ -287,7 +287,7 @@ async function signInServer(p) {
   dialog.addEventListener('close', stop);
   window.addEventListener('focus', check);
   const channel =
-    'BroadcastChannel' in window ? new BroadcastChannel('mcpmux-oauth') : null;
+    'BroadcastChannel' in window ? new BroadcastChannel('beacongw-oauth') : null;
   if (channel) channel.onmessage = check;
   check();
 }
@@ -346,7 +346,7 @@ async function addAccount(s, target) {
       }
       modal(
         'Connecting ' + d.name,
-        el('p', 'Approve access if a browser window opens. You can close this dialog while McpMux connects.'),
+        el('p', 'Approve access if a browser window opens. You can close this dialog while Beacon Gateway connects.'),
         el('progress')
       );
       const progress = detail.firstChild;

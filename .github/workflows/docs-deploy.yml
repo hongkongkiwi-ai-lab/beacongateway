@@ -13,12 +13,12 @@ jobs:
   trigger-deploy:
     runs-on: ubuntu-latest
     # Only run for pushes by repo collaborators, not automated merges from unknown sources
-    if: github.repository == 'mcpmux/mcp-mux'
+    if: github.repository == 'beacongw/mcp-mux'
     # The deploy hook lives in the main-only `docs` environment, so a
     # workflow pushed on any other branch can't read it.
     environment: docs
     steps:
-      - name: Trigger mcpmux.com rebuild
+      - name: Trigger beacongateway.dev rebuild
         run: |
           curl -s -X POST "$CF_PAGES_DEPLOY_HOOK"
         env:

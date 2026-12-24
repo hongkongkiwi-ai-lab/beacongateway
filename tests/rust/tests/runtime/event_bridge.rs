@@ -6,9 +6,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use mcpmux_core::DomainEvent;
-use mcpmux_gateway::GatewayConfig;
-use mcpmux_runtime::spawn_event_bridge;
+use beacongw_core::DomainEvent;
+use beacongw_gateway::GatewayConfig;
+use beacongw_runtime::spawn_event_bridge;
 
 use super::{next_test_port, Fixture};
 
@@ -36,7 +36,7 @@ async fn gateway_state_events_flow_through_runtime_event_bus() {
         .build_gateway_server(config)
         .await
         .expect("gateway build");
-    let gateway_state: Arc<tokio::sync::RwLock<mcpmux_gateway::GatewayState>> = server.state();
+    let gateway_state: Arc<tokio::sync::RwLock<beacongw_gateway::GatewayState>> = server.state();
 
     let _bridge = spawn_event_bridge(runtime.event_bus.clone(), gateway_state.clone()).await;
 

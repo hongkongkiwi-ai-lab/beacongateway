@@ -1,7 +1,7 @@
 /**
  * Built-in page (formerly "Built-in Servers").
  *
- * Capabilities McpMux itself provides to connected apps — distinct from the
+ * Capabilities Beacon Gateway itself provides to connected apps — distinct from the
  * servers the user installs under "Tools". Enabled/disabled **per Space**.
  *
  * Layout = three stages, responsive from narrow windows to ultrawide:
@@ -14,7 +14,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Switch, useToast, ToastContainer } from '@mcpmux/ui';
+import { Switch, useToast, ToastContainer } from '@beacongw/ui';
 import { Sparkles, Brain, Wrench, Eye, Pencil, Boxes, Loader2, ShieldCheck } from 'lucide-react';
 import { listen } from '@tauri-apps/api/event';
 import {
@@ -141,7 +141,7 @@ export function BuiltinServersPage() {
         <div className="mx-auto max-w-[1600px]">
           <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">Built-in</h1>
           <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[rgb(var(--muted))] lg:text-base">
-            Built-in tools and additional features McpMux gives your AI apps — no install needed.
+            Built-in tools and additional features Beacon Gateway gives your AI apps — no install needed.
             Self-management ships today; Memory is next. Toggle everything{' '}
             <span className="font-medium text-[rgb(var(--foreground))]">per Space</span>.
           </p>

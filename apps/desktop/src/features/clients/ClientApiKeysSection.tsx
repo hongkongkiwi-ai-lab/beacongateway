@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from 'react';
 import { AlertTriangle, Check, Copy, Loader2, Plus, Trash2 } from 'lucide-react';
-import { Button } from '@mcpmux/ui';
+import { Button } from '@beacongw/ui';
 import {
   createClientApiKey,
   listClientApiKeys,

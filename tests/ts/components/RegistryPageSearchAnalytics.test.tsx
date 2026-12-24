@@ -66,7 +66,7 @@ function makeServer(overrides: Partial<ServerViewModel> = {}): ServerViewModel {
     },
     categories: ['developer-tools'],
     publisher: null,
-    source: { type: 'Registry', url: 'https://registry.mcpmux.com', name: 'McpMux Registry' },
+    source: { type: 'Registry', url: 'https://registry.beacongateway.dev', name: 'Beacon Gateway Registry' },
     is_installed: false,
     enabled: false,
     oauth_connected: false,

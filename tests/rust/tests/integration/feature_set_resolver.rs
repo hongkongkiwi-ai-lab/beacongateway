@@ -20,12 +20,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use mcpmux_core::{
+use beacongw_core::{
     normalize_workspace_root, FeatureSet, FeatureSetRepository, Space, SpaceBaseDirRepository,
     SpaceRepository, WorkspaceBinding, WorkspaceBindingRepository,
 };
-use mcpmux_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
-use mcpmux_storage::{
+use beacongw_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
+use beacongw_storage::{
     Database, InboundClient, InboundClientRepository, RegistrationType, SqliteFeatureSetRepository,
     SqliteSpaceBaseDirRepository, SqliteSpaceRepository, SqliteWorkspaceBindingRepository,
 };
@@ -1054,7 +1054,7 @@ async fn locked_client_ignores_out_of_space_client_id_mapping() {
 
 #[tokio::test]
 async fn anonymous_connection_cannot_route_into_another_space() {
-    use mcpmux_gateway::services::ANONYMOUS_CLIENT_ID;
+    use beacongw_gateway::services::ANONYMOUS_CLIENT_ID;
 
     let f = Fixture::new().await;
     let other_base = if cfg!(windows) { "d:\\other" } else { "/other" };
@@ -1096,7 +1096,7 @@ async fn anonymous_connection_cannot_route_into_another_space() {
 
 #[tokio::test]
 async fn anonymous_connection_still_uses_default_space_bindings() {
-    use mcpmux_gateway::services::ANONYMOUS_CLIENT_ID;
+    use beacongw_gateway::services::ANONYMOUS_CLIENT_ID;
 
     let f = Fixture::new().await;
     f.binding_repo
@@ -1119,7 +1119,7 @@ async fn anonymous_connection_still_uses_default_space_bindings() {
 
 #[tokio::test]
 async fn confined_space_covers_locked_and_anonymous_callers() {
-    use mcpmux_gateway::services::ANONYMOUS_CLIENT_ID;
+    use beacongw_gateway::services::ANONYMOUS_CLIENT_ID;
 
     let f = Fixture::new().await;
     let other_base = if cfg!(windows) { "d:\\other" } else { "/other" };
@@ -1182,7 +1182,7 @@ async fn client_locked_to_an_invalid_space_is_denied() {
 /// Space there is nothing it may use, which is an error, not "any Space".
 #[tokio::test]
 async fn tokenless_caller_without_a_default_space_is_not_unconfined() {
-    use mcpmux_gateway::services::ANONYMOUS_CLIENT_ID;
+    use beacongw_gateway::services::ANONYMOUS_CLIENT_ID;
 
     let f = Fixture::new().await;
     assert_eq!(

@@ -6,7 +6,7 @@
 //! built-in fallback. The desktop UI tracks which space the user is
 //! viewing in its own Zustand store (frontend-only state).
 
-use mcpmux_core::{
+use beacongw_core::{
     application::UserSpaceSyncService, validate_workspace_root, Space, SpaceBaseDir,
     WorkspaceRootValidation,
 };
@@ -88,7 +88,7 @@ pub async fn create_space(
     let gw_state = gateway_state.read().await;
     if let Some(ref gw) = gw_state.gateway_state {
         let gw = gw.read().await;
-        gw.emit_domain_event(mcpmux_core::DomainEvent::SpaceCreated {
+        gw.emit_domain_event(beacongw_core::DomainEvent::SpaceCreated {
             space_id: space.id,
             name: space.name.clone(),
             icon: icon.clone(),
@@ -131,7 +131,7 @@ pub async fn rename_space(
     let gw_state = gateway_state.read().await;
     if let Some(ref gw) = gw_state.gateway_state {
         let gw = gw.read().await;
-        gw.emit_domain_event(mcpmux_core::DomainEvent::SpaceUpdated {
+        gw.emit_domain_event(beacongw_core::DomainEvent::SpaceUpdated {
             space_id: space.id,
             name: space.name.clone(),
         });
@@ -167,7 +167,7 @@ pub async fn delete_space(
     let gw_state = gateway_state.read().await;
     if let Some(ref gw) = gw_state.gateway_state {
         let gw = gw.read().await;
-        gw.emit_domain_event(mcpmux_core::DomainEvent::SpaceDeleted { space_id: uuid });
+        gw.emit_domain_event(beacongw_core::DomainEvent::SpaceDeleted { space_id: uuid });
     }
 
     // Update system tray menu to remove the deleted space

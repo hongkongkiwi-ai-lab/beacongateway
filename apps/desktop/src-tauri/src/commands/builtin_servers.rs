@@ -1,15 +1,15 @@
 //! Tauri commands for the per-Space built-in server config.
 //!
-//! Built-in servers (today: "Tool Optimization", the `mcpmux_*` tools) and
+//! Built-in servers (today: "Tool Optimization", the `beacongw_*` tools) and
 //! their individual tools are enabled/disabled **per Space**. The descriptors
-//! (ids, names, tool sets) come from `mcpmux_core::builtin_servers()`; the
+//! (ids, names, tool sets) come from `beacongw_core::builtin_servers()`; the
 //! per-Space enable state comes from `SpaceBuiltinConfigRepository`. Toggling
 //! emits `BuiltinServerConfigChanged` so the gateway re-pushes
 //! `tools/list_changed` to that Space's connected clients.
 
 use std::sync::Arc;
 
-use mcpmux_core::DomainEvent;
+use beacongw_core::DomainEvent;
 use serde::Serialize;
 use tauri::State;
 use tokio::sync::RwLock;
@@ -61,7 +61,7 @@ pub async fn list_builtin_servers(
 ) -> Result<Vec<BuiltinServerDto>, String> {
     let repo = &state.space_builtin_config_repository;
     let mut out = Vec::new();
-    for d in mcpmux_core::builtin_servers() {
+    for d in beacongw_core::builtin_servers() {
         let enabled = repo
             .server_enabled_override(&space_id, d.id)
             .await

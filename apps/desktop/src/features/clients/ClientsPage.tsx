@@ -47,7 +47,7 @@ import {
   ToastContainer,
   useConfirm,
   PageHeader,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import {
   useDefaultSpace,
   useNavigateTo,
@@ -689,7 +689,7 @@ function SidePanel({
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">Tools are chosen per folder</p>
                 <p className="mt-1 text-xs text-[rgb(var(--muted))]">
-                  When this client opens a folder, McpMux serves that folder&apos;s mapping (its
+                  When this client opens a folder, Beacon Gateway serves that folder&apos;s mapping (its
                   Space and feature sets). If the client doesn&apos;t report the folder reliably
                   (e.g. Cursor), open the folder in Mapping and use{' '}
                   <span className="font-medium text-[rgb(var(--foreground))]">
@@ -975,7 +975,7 @@ function RootlessGrantsSection({
         so its sessions route through the FeatureSets you pick here instead of through Workspace
         bindings. Leaving the list empty denies the client — rootless sessions then see only the
         built-in
-        <code className="mx-1 rounded bg-[rgb(var(--surface))] px-1 text-[10px]">mcpmux_*</code>
+        <code className="mx-1 rounded bg-[rgb(var(--surface))] px-1 text-[10px]">beacongw_*</code>
         management tools.
       </p>
 
@@ -1122,7 +1122,7 @@ function EmptyStateOnboarding({ gatewayStatus }: { gatewayStatus: GatewayStatus 
             <div>
               <h2 className="text-xl font-semibold">Connect your first AI app</h2>
               <p className="mt-1 text-sm text-[rgb(var(--muted))]">
-                McpMux is one connection your AI app uses to reach every tool. Three steps and
+                Beacon Gateway is one connection your AI app uses to reach every tool. Three steps and
                 you&apos;re done:
               </p>
             </div>
@@ -1138,8 +1138,8 @@ function EmptyStateOnboarding({ gatewayStatus }: { gatewayStatus: GatewayStatus 
             <OnboardingStep
               n={2}
               tone="primary"
-              title="Enable mcpmux in your IDE's MCP settings"
-              body="One-click install usually wires it up automatically. If you pasted a config, open your IDE's MCP panel and toggle mcpmux on — a restart may be needed for the IDE to pick it up."
+              title="Enable beacongw in your IDE's MCP settings"
+              body="One-click install usually wires it up automatically. If you pasted a config, open your IDE's MCP panel and toggle beacongw on — a restart may be needed for the IDE to pick it up."
             />
             <OnboardingStep
               n={3}
@@ -1152,7 +1152,7 @@ function EmptyStateOnboarding({ gatewayStatus }: { gatewayStatus: GatewayStatus 
                   </span>
                 </>
               }
-              body="mcpmux will pop a dialog the moment your IDE reaches the gateway. Until you accept it, nothing is routed."
+              body="beacongw will pop a dialog the moment your IDE reaches the gateway. Until you accept it, nothing is routed."
             />
           </ol>
 

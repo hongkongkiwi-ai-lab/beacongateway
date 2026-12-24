@@ -125,7 +125,7 @@ export const useAppStore = create<AppStore>()(
         }),
     })),
     {
-      name: 'mcpmux-storage',
+      name: 'beacongw-storage',
       storage: createJSONStorage(() => localStorage),
       partialize: (state) => ({
         viewSpaceId: state.viewSpaceId,

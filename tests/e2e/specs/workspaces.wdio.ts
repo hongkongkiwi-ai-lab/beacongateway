@@ -22,8 +22,8 @@ import {
 function uniqueRoot(): string {
   const stamp = Date.now();
   return process.platform === 'win32'
-    ? `d:\\tmp\\mcpmux-e2e-${stamp}`
-    : `/tmp/mcpmux-e2e-${stamp}`;
+    ? `d:\\tmp\\beacongw-e2e-${stamp}`
+    : `/tmp/beacongw-e2e-${stamp}`;
 }
 
 /** First auto-seeded ("starter"/legacy "default") FS in a space, else any. */
@@ -40,7 +40,7 @@ describe('Workspaces - Page shell', () => {
   before(async () => {
     // Clean any leftover e2e bindings so the state assertions are deterministic.
     const existing = await listWorkspaceBindings();
-    for (const b of existing.filter((x) => x.workspace_root.includes('mcpmux-e2e'))) {
+    for (const b of existing.filter((x) => x.workspace_root.includes('beacongw-e2e'))) {
       await deleteWorkspaceBinding(b.id);
     }
   });
@@ -184,10 +184,10 @@ describe('Workspaces - Empty mapping (no Space tools)', () => {
   });
 });
 
-/** Unique id/label for an id-type mapping. Contains "mcpmux-e2e" so the
+/** Unique id/label for an id-type mapping. Contains "beacongw-e2e" so the
  *  Page-shell before() cleanup sweeps any leftovers. */
 function uniqueMappingId(): string {
-  return `mcpmux-e2e-id-${Date.now()}`;
+  return `beacongw-e2e-id-${Date.now()}`;
 }
 
 /** Click a control inside the setup wizard. Not safeClick: its modal wait

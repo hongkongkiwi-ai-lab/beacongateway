@@ -1,8 +1,8 @@
 //! Deleting a credential removes its ciphertext from the database files.
 
-use mcpmux_core::repository::{CredentialRepository, SpaceRepository};
-use mcpmux_core::Credential;
-use mcpmux_storage::{
+use beacongw_core::repository::{CredentialRepository, SpaceRepository};
+use beacongw_core::Credential;
+use beacongw_storage::{
     generate_master_key, Database, FieldEncryptor, SqliteCredentialRepository,
     SqliteSpaceRepository,
 };
@@ -19,7 +19,7 @@ fn file_contains(path: &std::path::Path, needle: &[u8]) -> bool {
 #[tokio::test]
 async fn deleted_credentials_leave_no_ciphertext_behind() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mcpmux.db");
+    let path = dir.path().join("beacongw.db");
     let db = Arc::new(Mutex::new(Database::open(&path).unwrap()));
     let key = generate_master_key().unwrap();
     let repo = SqliteCredentialRepository::new(
@@ -45,7 +45,7 @@ async fn deleted_credentials_leave_no_ciphertext_behind() {
 
     repo.delete_all(&space.id, "srv").await.unwrap();
 
-    let wal = dir.path().join("mcpmux.db-wal");
+    let wal = dir.path().join("beacongw.db-wal");
     for file in [&path, &wal] {
         assert!(
             !file_contains(file, ciphertext.as_bytes()),
@@ -68,11 +68,11 @@ async fn file_db() -> (
     tempfile::TempDir,
     Arc<Mutex<Database>>,
     SqliteCredentialRepository,
-    mcpmux_core::Space,
+    beacongw_core::Space,
 ) {
     let dir = tempfile::tempdir().unwrap();
     let db = Arc::new(Mutex::new(
-        Database::open(&dir.path().join("mcpmux.db")).unwrap(),
+        Database::open(&dir.path().join("beacongw.db")).unwrap(),
     ));
     let key = generate_master_key().unwrap();
     let repo = SqliteCredentialRepository::new(
@@ -95,7 +95,7 @@ async fn stored_ciphertext(db: &Arc<Mutex<Database>>) -> String {
 }
 
 fn nowhere_in_db_files(dir: &std::path::Path, needle: &str) {
-    for name in ["mcpmux.db", "mcpmux.db-wal"] {
+    for name in ["beacongw.db", "beacongw.db-wal"] {
         assert!(
             !file_contains(&dir.join(name), needle.as_bytes()),
             "old ciphertext still in {name}"
@@ -145,7 +145,7 @@ async fn deleting_a_space_removes_its_credentials_ciphertext() {
 #[tokio::test]
 async fn a_file_database_is_compacted_once_on_open() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("mcpmux.db");
+    let path = dir.path().join("beacongw.db");
     assert!(Database::open(&path).unwrap().was_vacuumed_once());
     assert!(Database::open(&path).unwrap().was_vacuumed_once());
     assert!(!Database::open_in_memory().unwrap().was_vacuumed_once());

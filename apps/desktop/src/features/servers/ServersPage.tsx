@@ -24,7 +24,7 @@ import {
   ArrowDownAZ,
   Key,
 } from 'lucide-react';
-import { PageHeader } from '@mcpmux/ui';
+import { PageHeader } from '@beacongw/ui';
 import { ServerActionMenu } from './ServerActionMenu';
 import { readStoredToolsSort, sortServers, storeToolsSort, type ToolsSort } from './sortServers';
 import type {

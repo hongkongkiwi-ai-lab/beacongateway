@@ -25,7 +25,7 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { Button, Card, CardContent, useToast, ToastContainer, useConfirm } from '@mcpmux/ui';
+import { Button, Card, CardContent, useToast, ToastContainer, useConfirm } from '@beacongw/ui';
 import {
   clearUnmappedReportedRoots,
   createWorkspaceBinding,
@@ -385,7 +385,7 @@ export function WorkspacesPage() {
     const n = counts.unmapped;
     const ok = await confirm({
       title: 'Clear unmapped folders',
-      message: `Remove ${n} unmapped folder${n === 1 ? '' : 's'} from this list. McpMux will offer to map ${n === 1 ? 'it' : 'them'} again the next time those apps report the folder.`,
+      message: `Remove ${n} unmapped folder${n === 1 ? '' : 's'} from this list. Beacon Gateway will offer to map ${n === 1 ? 'it' : 'them'} again the next time those apps report the folder.`,
       confirmLabel: 'Clear all',
     });
     if (!ok) return;
@@ -414,7 +414,7 @@ export function WorkspacesPage() {
               </h1>
               <p className="mt-2 max-w-2xl text-base text-[rgb(var(--muted))]">
                 Decide which tools each app gets. Map a <strong>folder</strong> — when you open it
-                in Cursor, VS Code, or Claude, McpMux serves exactly its tools — or a{' '}
+                in Cursor, VS Code, or Claude, Beacon Gateway serves exactly its tools — or a{' '}
                 <strong>client</strong> by name, so every API key it has gets the same tools.
                 Anything unmapped falls back to your default Starter set.
               </p>
@@ -504,7 +504,7 @@ export function WorkspacesPage() {
                 variant="ghost"
                 size="md"
                 onClick={handleClearUnmapped}
-                title="Forget all unmapped folders. McpMux will offer to map them again next time those apps report a folder."
+                title="Forget all unmapped folders. Beacon Gateway will offer to map them again next time those apps report a folder."
                 className="whitespace-nowrap text-amber-600 hover:bg-amber-50 hover:text-amber-700 dark:text-amber-400 dark:hover:bg-amber-900/20"
                 data-testid="workspaces-clear-unmapped"
               >
@@ -1227,7 +1227,7 @@ function InspectorPanel({
             icon={<Wrench className="h-5 w-5" />}
             tone="primary"
             title="Connect apps to this folder"
-            subtitle="Write the McpMux config into this folder for the apps you use, with this folder's workspace header."
+            subtitle="Write the Beacon Gateway config into this folder for the apps you use, with this folder's workspace header."
             defaultOpen={!isMapped}
             testId="workspace-install-section"
           >
@@ -2090,7 +2090,7 @@ function BindingForm({
 
   return (
     <div className="space-y-5">
-      {/* Plain-language primer for anyone who's never seen McpMux. Explains
+      {/* Plain-language primer for anyone who's never seen Beacon Gateway. Explains
           the whole flow in two sentences before the fields. */}
       <div className="rounded-lg border border-[rgb(var(--border-subtle))] bg-[rgb(var(--surface))] px-3.5 py-3 text-xs leading-relaxed text-[rgb(var(--muted))]">
         <span className="font-semibold text-[rgb(var(--foreground))]">What is a mapping?</span>{' '}
@@ -2098,7 +2098,7 @@ function BindingForm({
           ? `Choose the Space and feature sets ${subject} gets. ${client.registration_type === 'preregistered' ? 'Every API key issued to this client authenticates as it, so all of them get exactly these tools.' : 'It applies whenever this client connects without reporting a folder.'}`
           : isId
             ? 'Enter an id or label (a client id, machine name, or any string), then choose the tools it gets. A headless or remote client that sends this exact value in the X-Mcpmux-Workspace header receives exactly those tools.'
-            : 'Pick a folder, then choose the tools it should get. Whenever you open that folder in a connected app — Cursor, VS Code, Claude — McpMux hands it exactly the tools you choose here, and nothing else.'}
+            : 'Pick a folder, then choose the tools it should get. Whenever you open that folder in a connected app — Cursor, VS Code, Claude — Beacon Gateway hands it exactly the tools you choose here, and nothing else.'}
       </div>
 
       <FormField label={client ? 'Client' : isId ? 'Mapping ID / label' : 'Workspace folder'}>

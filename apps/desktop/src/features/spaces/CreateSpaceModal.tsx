@@ -8,7 +8,7 @@ import {
   CardContent,
   useToast,
   ToastContainer,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import { useAppStore } from '@/stores';
 import { createSpace, type Space } from '@/lib/api/spaces';
 

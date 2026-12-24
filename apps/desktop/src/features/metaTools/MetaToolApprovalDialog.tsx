@@ -2,14 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
 import { AlertTriangle, CheckCircle2, SlidersHorizontal, XCircle } from 'lucide-react';
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@mcpmux/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle } from '@beacongw/ui';
 import { useNavigateTo } from '@/stores';
 import { listOAuthClients } from '@/lib/api/gateway';
 import { formatRawArgs } from '@/lib/approvalArgs';
 
 /**
  * Incoming approval request emitted by the gateway's ApprovalBroker.
- * Shape mirrors `mcpmux_gateway::services::ApprovalRequest`.
+ * Shape mirrors `beacongw_gateway::services::ApprovalRequest`.
  */
 export interface ApprovalRequest {
   request_id: string;
@@ -45,7 +45,7 @@ export interface ApprovalRequest {
 }
 
 /** The identity every tokenless (auth-off) connection shares. */
-const ANONYMOUS_CLIENT_ID = 'mcpmux-anonymous';
+const ANONYMOUS_CLIENT_ID = 'beacongw-anonymous';
 
 /** A client's self-chosen name as shown: hidden characters removed, at most 60 characters. */
 function displayName(name: string): string {
@@ -62,7 +62,7 @@ type Decision = 'allow_once' | 'always_for_this_session_and_client' | 'deny';
 
 /**
  * Global listener that renders an approval dialog whenever the gateway
- * asks for permission to run an `mcpmux_*` write tool. Place once, near the
+ * asks for permission to run an `beacongw_*` write tool. Place once, near the
  * root of the app.
  *
  * The dialog queues multiple concurrent requests — if two clients request
@@ -74,7 +74,7 @@ export function MetaToolApprovalDialog() {
   const navigateTo = useNavigateTo();
 
   // Name the requesting client the way the user knows it (their alias, else
-  // its registered name) from McpMux's own client list, never from the request.
+  // its registered name) from Beacon Gateway's own client list, never from the request.
   const [requester, setRequester] = useState<{ clientId: string; name: string } | null>(null);
   const currentClientId = current?.client_id;
   useEffect(() => {
@@ -147,7 +147,7 @@ export function MetaToolApprovalDialog() {
   }, [respond, navigateTo]);
 
   // Normalize the freeform diff defensively — a missing field must never
-  // throw (this previously crashed on `mcpmux_create_feature_set`, whose diff
+  // throw (this previously crashed on `beacongw_create_feature_set`, whose diff
   // is `{ added_tools }` and has no `after`).
   const rawDiff = current?.payload.diff ?? null;
   const added = useMemo(
@@ -279,7 +279,7 @@ export function MetaToolApprovalDialog() {
                 variant="secondary"
                 size="sm"
                 onClick={() => respond('always_for_this_session_and_client')}
-                title="Allow this app to make this kind of change in this Space without asking again until McpMux restarts"
+                title="Allow this app to make this kind of change in this Space without asking again until Beacon Gateway restarts"
                 data-testid="meta-tool-approval-always"
               >
                 Always (until restart)

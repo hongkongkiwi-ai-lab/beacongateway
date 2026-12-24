@@ -7,7 +7,7 @@
 //!
 //! 1. MCP client (VS Code, Cursor, etc.) calls `/oauth/authorize` on gateway
 //! 2. Gateway validates request, stores pending auth, returns HTML redirect page
-//! 3. Browser opens, triggers `mcpmux://authorize?request_id=xxx` deep link
+//! 3. Browser opens, triggers `beacongw://authorize?request_id=xxx` deep link
 //! 4. Desktop app receives deep link, calls `get_pending_consent` to validate
 //! 5. Backend validates request_id, returns full consent details from DB
 //! 6. Desktop shows consent modal (only if valid)
@@ -29,9 +29,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use mcpmux_core::branding;
-use mcpmux_gateway::oauth::is_valid_registered_redirect_uri;
-use mcpmux_gateway::ConsentLookupError;
+use beacongw_core::branding;
+use beacongw_gateway::oauth::is_valid_registered_redirect_uri;
+use beacongw_gateway::ConsentLookupError;
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 use tokio::sync::RwLock;
@@ -64,7 +64,7 @@ pub fn route_or_buffer_deep_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>, u
         Some(pending) if !pending.webview_ready.load(Ordering::Acquire) => {
             info!(
                 "[DeepLink] Webview not ready — buffering URL: {}",
-                mcpmux_core::log_redact::url_for_log(url)
+                beacongw_core::log_redact::url_for_log(url)
             );
             if let Ok(mut guard) = pending.url.lock() {
                 *guard = Some(url.to_string());
@@ -84,7 +84,7 @@ pub fn flush_pending_deep_link(app: tauri::AppHandle, pending: State<'_, Pending
     if let Some(url) = buffered {
         info!(
             "[DeepLink] Flushing buffered cold-start URL: {}",
-            mcpmux_core::log_redact::url_for_log(&url)
+            beacongw_core::log_redact::url_for_log(&url)
         );
         handle_deep_link(&app, &url);
     }
@@ -134,7 +134,7 @@ pub struct ConsentRequestDetails {
 
 /// Window within which an identical deep-link URL is treated as a duplicate
 /// and dropped. On a warm launch BOTH the deep-link plugin's `on_open_url` and
-/// the single-instance callback fire for the same `mcpmux://` URL, so without
+/// the single-instance callback fire for the same `beacongw://` URL, so without
 /// this guard the whole consent flow (deep-link emit → `get_pending_consent` →
 /// consent modal) runs twice per approval.
 const DEEP_LINK_DEDUP_WINDOW: Duration = Duration::from_secs(3);
@@ -176,15 +176,15 @@ fn deep_link_is_duplicate(url: &str) -> bool {
 /// Handle an incoming deep link URL
 ///
 /// Routes based on the URL path:
-/// - `mcpmux://authorize` - OAuth authorization request (inbound - client approval)
-/// - `mcpmux://install` - install a server from the registry
+/// - `beacongw://authorize` - OAuth authorization request (inbound - client approval)
+/// - `beacongw://install` - install a server from the registry
 ///
 /// Outbound OAuth callbacks never come through here: they go to the
 /// loopback callback server.
 pub fn handle_deep_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &str) {
     info!(
         "[DeepLink] Received: {}",
-        mcpmux_core::log_redact::url_for_log(url)
+        beacongw_core::log_redact::url_for_log(url)
     );
 
     // Validate URL scheme
@@ -202,7 +202,7 @@ pub fn handle_deep_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &str)
     if deep_link_is_duplicate(url) {
         info!(
             "[DeepLink] Ignoring duplicate within {DEEP_LINK_DEDUP_WINDOW:?}: {}",
-            mcpmux_core::log_redact::url_for_log(url)
+            beacongw_core::log_redact::url_for_log(url)
         );
         return;
     }
@@ -216,7 +216,7 @@ pub fn handle_deep_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &str)
         }
     };
 
-    // Route based on host (for mcpmux://authorize, host is "authorize")
+    // Route based on host (for beacongw://authorize, host is "authorize")
     match parsed.host_str() {
         Some("authorize") | Some("oauth") => {
             // Inbound OAuth - client requesting approval
@@ -252,7 +252,7 @@ fn handle_authorize_deep_link<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url:
 
     info!(
         "[DeepLink] Authorization request received: request_id='{}'",
-        mcpmux_core::log_redact::id_for_log(&request_id)
+        beacongw_core::log_redact::id_for_log(&request_id)
     );
 
     // Emit minimal payload - frontend will fetch details from backend
@@ -371,7 +371,7 @@ pub async fn get_pending_consent(
 ) -> Result<ConsentRequestDetails, ConsentError> {
     info!(
         "[OAuth] Fetching pending consent: request_id='{}'",
-        mcpmux_core::log_redact::id_for_log(&request_id)
+        beacongw_core::log_redact::id_for_log(&request_id)
     );
 
     let app_state = gateway_state.read().await;
@@ -485,7 +485,7 @@ pub async fn approve_oauth_consent(
         } else {
             "denied"
         },
-        mcpmux_core::log_redact::id_for_log(&request.request_id)
+        beacongw_core::log_redact::id_for_log(&request.request_id)
     );
 
     let app_state = gateway_state.read().await;
@@ -598,7 +598,7 @@ pub async fn approve_oauth_consent(
         }
 
         // Emit domain event for client registration
-        state.emit_domain_event(mcpmux_core::DomainEvent::ClientRegistered {
+        state.emit_domain_event(beacongw_core::DomainEvent::ClientRegistered {
             client_id: pending.client_id.clone(),
             client_name: pending.client_id.clone(), // Use client_name field
             registration_type: Some("unknown".to_string()), // Will be updated when client metadata is fetched
@@ -693,14 +693,14 @@ pub async fn get_oauth_clients(
 
 /// Approve a registered OAuth client by ID (for E2E testing only).
 ///
-/// Only works in builds with the `e2e` feature and with `MCPMUX_E2E_TEST` set;
+/// Only works in builds with the `e2e` feature and with `BEACONGW_E2E_TEST` set;
 /// everywhere else it returns an error without touching any client.
 #[tauri::command]
 pub async fn approve_oauth_client(
     client_id: String,
     gateway_state: State<'_, Arc<RwLock<GatewayAppState>>>,
 ) -> Result<(), String> {
-    if !cfg!(feature = "e2e") || std::env::var("MCPMUX_E2E_TEST").is_err() {
+    if !cfg!(feature = "e2e") || std::env::var("BEACONGW_E2E_TEST").is_err() {
         return Err("approve_oauth_client is only available in E2E test mode".to_string());
     }
 
@@ -809,7 +809,7 @@ pub async fn update_oauth_client(
 
     info!("[OAuth] Updated client: {}", client_id);
 
-    state.emit_domain_event(mcpmux_core::DomainEvent::ClientUpdated {
+    state.emit_domain_event(beacongw_core::DomainEvent::ClientUpdated {
         client_id: client_id.clone(),
     });
 
@@ -890,7 +890,7 @@ pub async fn delete_oauth_client(
     }
 
     // Emit domain event
-    state.emit_domain_event(mcpmux_core::DomainEvent::ClientDeleted { client_id });
+    state.emit_domain_event(beacongw_core::DomainEvent::ClientDeleted { client_id });
 
     Ok(())
 }
@@ -905,7 +905,7 @@ pub async fn delete_oauth_client(
 // =============================================================================
 
 /// A newly-registered API-key client. `api_key` is returned ONCE at creation —
-/// McpMux stores only its SHA-256 hash and can never show it again.
+/// Beacon Gateway stores only its SHA-256 hash and can never show it again.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RegisteredApiKeyClient {
@@ -967,9 +967,9 @@ pub async fn register_api_key_client(
 
     let now = chrono::Utc::now().to_rfc3339();
     let client_id = format!("mcp_{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
-    let client = mcpmux_storage::InboundClient {
+    let client = beacongw_storage::InboundClient {
         client_id: client_id.clone(),
-        registration_type: mcpmux_storage::RegistrationType::Preregistered,
+        registration_type: beacongw_storage::RegistrationType::Preregistered,
         client_name: trimmed.to_string(),
         client_alias: None,
         redirect_uris: vec![],
@@ -1059,7 +1059,7 @@ async fn auto_map_api_key_client(
         .map_err(|e| e.to_string())?
         .ok_or("Space has no Starter FeatureSet")?;
     let binding =
-        mcpmux_core::WorkspaceBinding::new_id(client_id.to_string(), space_id, vec![starter.id]);
+        beacongw_core::WorkspaceBinding::new_id(client_id.to_string(), space_id, vec![starter.id]);
     app.workspace_binding_repository
         .create(&binding)
         .await
@@ -1231,7 +1231,7 @@ fn open_url_no_flash(url: &str) -> Result<(), String> {
 pub async fn open_url(url: String) -> Result<(), String> {
     info!(
         "[OAuth] Processing redirect URL: {}",
-        mcpmux_core::log_redact::url_for_log(&url)
+        beacongw_core::log_redact::url_for_log(&url)
     );
 
     // Parse the URL to determine how to handle it
@@ -1250,7 +1250,7 @@ pub async fn open_url(url: String) -> Result<(), String> {
         // This avoids opening a browser window for a cleaner UX
         info!(
             "[OAuth] Delivering callback directly to localhost: {}",
-            mcpmux_core::log_redact::url_for_log(&url)
+            beacongw_core::log_redact::url_for_log(&url)
         );
 
         // The URL carries the authorization code: send it only to the app's
@@ -1294,12 +1294,12 @@ pub async fn open_url(url: String) -> Result<(), String> {
         // Use ShellExecuteW on Windows to avoid terminal flash
         info!(
             "[OAuth] Opening URL with system handler: {}",
-            mcpmux_core::log_redact::url_for_log(&url)
+            beacongw_core::log_redact::url_for_log(&url)
         );
         open_url_no_flash(&url).map_err(|e| {
             error!(
                 "[OAuth] Failed to open URL '{}': {}",
-                mcpmux_core::log_redact::url_for_log(&url),
+                beacongw_core::log_redact::url_for_log(&url),
                 e
             );
             e
@@ -1435,7 +1435,7 @@ mod tests {
     #[test]
     fn open_url_only_accepts_web_links_and_allowed_redirects() {
         for url in [
-            "https://github.com/mcpmux/mcp-mux",
+            "https://github.com/beacongw/mcp-mux",
             "http://127.0.0.1:8765/callback?code=mc_1",
             "cursor://anysphere.cursor-mcp/oauth/callback?code=mc_1",
         ] {
@@ -1463,7 +1463,7 @@ mod tests {
     }
 
     const W: Duration = Duration::from_secs(3);
-    const URL: &str = "mcpmux://authorize?request_id=abc-123";
+    const URL: &str = "beacongw://authorize?request_id=abc-123";
 
     #[test]
     fn first_sighting_is_not_a_duplicate() {
@@ -1496,7 +1496,7 @@ mod tests {
     #[test]
     fn different_request_id_is_never_a_duplicate() {
         // Distinct authorizations carry a fresh request_id even back-to-back.
-        let other = "mcpmux://authorize?request_id=def-456";
+        let other = "beacongw://authorize?request_id=def-456";
         assert!(!is_recent_duplicate_link(
             Some(URL),
             Duration::from_millis(10),

@@ -9,7 +9,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use mcpmux_core::{keys, AppSettingsService, AuthConfig, ServerDiscoveryService};
+use beacongw_core::{keys, AppSettingsService, AuthConfig, ServerDiscoveryService};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 use tests::mocks::MockAppSettingsRepository;
@@ -204,7 +204,7 @@ async fn oversized_registry_bundle_is_refused() {
         .mount(&registry)
         .await;
 
-    let client = mcpmux_core::RegistryApiClient::new(registry.uri());
+    let client = beacongw_core::RegistryApiClient::new(registry.uri());
     let err = match client.fetch_bundle(None).await {
         Err(e) => format!("{e:#}"),
         Ok(_) => panic!("an oversized bundle must be refused"),

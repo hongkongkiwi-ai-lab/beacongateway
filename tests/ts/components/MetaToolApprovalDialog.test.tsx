@@ -56,7 +56,7 @@ describe('MetaToolApprovalDialog', () => {
   it('names the target Space when present', async () => {
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: "Create FeatureSet 'X' in Space 'Personal'",
       space_name: 'Personal',
       diff: null,
@@ -70,7 +70,7 @@ describe('MetaToolApprovalDialog', () => {
   it('omits the Space chip when no target Space is given', async () => {
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: 'Create FeatureSet',
       diff: null,
       raw_args: {},
@@ -83,7 +83,7 @@ describe('MetaToolApprovalDialog', () => {
   it('offers "Always" only when the gateway allows a standing grant', async () => {
     const { unmount } = render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: 'Create FeatureSet',
       diff: null,
       raw_args: {},
@@ -99,7 +99,7 @@ describe('MetaToolApprovalDialog', () => {
 
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_bind_current_workspace',
+      tool_name: 'beacongw_bind_current_workspace',
       summary: 'Move workspace',
       diff: null,
       raw_args: {},
@@ -116,9 +116,9 @@ describe('MetaToolApprovalDialog', () => {
       handlers.get('meta-tool-approval-request')?.({
         payload: {
           request_id: 'req-anon',
-          client_id: 'mcpmux-anonymous',
+          client_id: 'beacongw-anonymous',
           payload: {
-            tool_name: 'mcpmux_manage_feature_set',
+            tool_name: 'beacongw_manage_feature_set',
             summary: 'Create FeatureSet',
             diff: null,
             raw_args: {},
@@ -137,7 +137,7 @@ describe('MetaToolApprovalDialog', () => {
   it('shows a deleted set as deleted, not as zero tools', async () => {
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: "Delete FeatureSet 'X'",
       diff: { before: ['a_one', 'b_two'], after: [], added: [], removed: ['a_one', 'b_two'] },
       raw_args: {},
@@ -150,7 +150,7 @@ describe('MetaToolApprovalDialog', () => {
   it('renders a freeform { added_tools } diff without crashing', async () => {
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: 'Create FeatureSet',
       diff: { added_tools: ['github_create_issue', 'slack_send'] },
       raw_args: {},
@@ -165,7 +165,7 @@ describe('MetaToolApprovalDialog', () => {
     const user = userEvent.setup();
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_bind_current_workspace',
+      tool_name: 'beacongw_bind_current_workspace',
       summary: 'Bind this folder',
       diff: null,
       raw_args: {},
@@ -183,7 +183,7 @@ describe('MetaToolApprovalDialog', () => {
     expect(navigateToSpy).toHaveBeenCalledWith('builtin-servers');
   });
 
-  it('names the requesting client from McpMux’s own client list', async () => {
+  it('names the requesting client from Beacon Gateway’s own client list', async () => {
     vi.mocked(invoke).mockImplementation(async (cmd: string) =>
       cmd === 'get_oauth_clients'
         ? [
@@ -194,7 +194,7 @@ describe('MetaToolApprovalDialog', () => {
     );
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: 'Create FeatureSet',
       diff: null,
       raw_args: {},
@@ -207,7 +207,7 @@ describe('MetaToolApprovalDialog', () => {
   it('says so when the requesting client is not in the list', async () => {
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: 'Create FeatureSet',
       diff: null,
       raw_args: {},
@@ -221,7 +221,7 @@ describe('MetaToolApprovalDialog', () => {
   it('shows the raw arguments as text', async () => {
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_manage_feature_set',
+      tool_name: 'beacongw_manage_feature_set',
       summary: 'Update FeatureSet',
       diff: null,
       raw_args: { action: 'update', name: '<img src=x onerror=alert(1)>' },
@@ -242,7 +242,7 @@ describe('MetaToolApprovalDialog', () => {
   it('shows no "before" count for a first-time bind', async () => {
     render(<MetaToolApprovalDialog />);
     await emitRequest({
-      tool_name: 'mcpmux_bind_current_workspace',
+      tool_name: 'beacongw_bind_current_workspace',
       summary: 'Bind this folder',
       diff: { after: ['gh_create_issue'], added: ['gh_create_issue'], removed: [] },
       raw_args: {},

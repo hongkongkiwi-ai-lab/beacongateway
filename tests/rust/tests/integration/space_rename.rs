@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use mcpmux_core::{repository::SpaceRepository, service::SpaceService, Space};
+use beacongw_core::{repository::SpaceRepository, service::SpaceService, Space};
 use tests::mocks::MockSpaceRepository;
 use uuid::Uuid;
 

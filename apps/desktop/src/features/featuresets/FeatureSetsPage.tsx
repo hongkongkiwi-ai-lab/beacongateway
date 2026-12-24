@@ -22,7 +22,7 @@ import {
   Button,
   useToast,
   ToastContainer,
-} from '@mcpmux/ui';
+} from '@beacongw/ui';
 import type { FeatureSet, CreateFeatureSetInput } from '@/lib/api/featureSets';
 import {
   listFeatureSetsBySpace,
@@ -138,7 +138,7 @@ export function FeatureSetsPage() {
     : null;
 
   // Refresh when a feature set changes outside this page — most importantly
-  // the `mcpmux_manage_feature_set` meta-tool (create/update/delete) invoked by
+  // the `beacongw_manage_feature_set` meta-tool (create/update/delete) invoked by
   // a connected MCP client. Without this, agent-driven changes leave the list
   // stale until the user navigates away and back.
   useEffect(() => {

@@ -1,8 +1,8 @@
 /**
  * E2E Tests: Built-in Servers page.
  *
- * The tab that houses McpMux's own bundled MCP servers. Today it surfaces one
- * concrete server — "Tool Optimization" (the mcpmux_* self-management tools) —
+ * The tab that houses Beacon Gateway's own bundled MCP servers. Today it surfaces one
+ * concrete server — "Tool Optimization" (the beacongw_* self-management tools) —
  * with a master enable switch, moved here out of Settings.
  *
  * Uses data-testid only (ADR-003).

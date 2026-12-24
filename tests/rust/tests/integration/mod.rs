@@ -1,4 +1,4 @@
-//! Integration tests for McpMux core flows
+//! Integration tests for Beacon Gateway core flows
 //!
 //! Tests the complete inbound/outbound MCP flows:
 //! - Feature grant resolution (Space → FeatureSet → Features)

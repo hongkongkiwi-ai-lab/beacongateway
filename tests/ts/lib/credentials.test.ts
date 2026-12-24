@@ -137,11 +137,11 @@ describe('credentials API (Issue #227)', () => {
           OPTIONAL_EMPTY: '',
           OPTIONAL_SPACES: '   ',
           '   ': 'ignored',
-          ORG: 'mcpmux',
+          ORG: 'beacongw',
         })
       ).toEqual({
         API_KEY: 'sk-live-123',
-        ORG: 'mcpmux',
+        ORG: 'beacongw',
       });
     });
   });

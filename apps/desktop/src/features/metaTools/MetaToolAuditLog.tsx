@@ -1,12 +1,12 @@
 import { CheckCircle2, Eye, ShieldAlert, XCircle } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle } from '@mcpmux/ui';
+import { Card, CardContent, CardHeader, CardTitle } from '@beacongw/ui';
 import {
   MAX_META_TOOL_ROWS as MAX_ROWS,
   useMetaToolActivityStore,
 } from '@/stores/metaToolActivityStore';
 
 /**
- * Audit log of every `mcpmux_*` invocation (read or write, success or failure).
+ * Audit log of every `beacongw_*` invocation (read or write, success or failure).
  *
  * Rows live in a global store fed by an app-level `meta-tool-invoked` listener
  * (see metaToolActivityStore) so they persist across tab changes and capture
@@ -24,7 +24,7 @@ export function MetaToolAuditLog() {
           Recent meta-tool activity
         </CardTitle>
         <p className="text-xs text-[rgb(var(--muted))] mt-1">
-          Every call to <code className="font-mono">mcpmux_*</code> made by a
+          Every call to <code className="font-mono">beacongw_*</code> made by a
           connected MCP client. Live — last {MAX_ROWS} entries.
         </p>
       </CardHeader>
