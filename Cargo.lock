@@ -448,7 +448,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beacongw"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -489,7 +489,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "beacongw-control",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-control"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "beacongw-core",
  "serde",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-gateway"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-mcp"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-runtime"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-server"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -678,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "beacongw-storage"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "async-trait",
