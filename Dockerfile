@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --locked --release -p beacongw-server -p beacongw-cli \
     && mkdir -p /out \
-    && cp target/release/beacongw-server target/release/beacongw-cli /out/
+    && cp target/release/beacongw-server target/release/beacongw /out/
 
 FROM debian:bookworm-slim
 RUN apt-get update \
@@ -41,8 +41,8 @@ RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 COPY --from=uv-bin /uv /uvx /usr/local/bin/
 
-COPY --from=build /out/beacongw-server /out/beacongw-cli /usr/local/bin/
-RUN ln -sf /usr/local/bin/beacongw-cli /usr/local/bin/beacongw
+COPY --from=build /out/beacongw-server /out/beacongw /usr/local/bin/
+RUN ln -sf /usr/local/bin/beacongw /usr/local/bin/beacongw-cli
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod 0755 /usr/local/bin/docker-entrypoint.sh
 

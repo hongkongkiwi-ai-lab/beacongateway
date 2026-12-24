@@ -35,7 +35,7 @@ navigation(
 let timeout;
 async function api(action, body = {}) {
   const headers = { 'Content-Type': 'application/json' };
-  if (member) headers.Authorization = 'Bearer ' + token;
+  if (member && token) headers.Authorization = 'Bearer ' + token;
   const r = await fetch((member ? '/member/' : '/admin/') + action, {
     method: 'POST',
     headers,
@@ -278,3 +278,16 @@ $('#signin').onsubmit = async (e) => {
   }
 };
 window.addEventListener('pagehide', logout);
+(async () => {
+  try {
+    const data = await api('list');
+    await openPage('Client access');
+    $('#login').hidden = true;
+    $('#shell').hidden = false;
+    clearTimeout(timeout);
+    timeout = setTimeout(logout, 1800000);
+    if (consent) grantForm(data.oauthServers, 'code');
+  } catch {
+    // Not authenticated via Cloudflare Access; wait for manual sign-in.
+  }
+})();

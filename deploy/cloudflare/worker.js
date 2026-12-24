@@ -2,6 +2,7 @@ import { authorization, challenge, metadata, registered } from './oauth.js';
 import { DurableObject } from 'cloudflare:workers';
 import { TOTP } from 'otpauth';
 import { mcp } from './mcp.js';
+import { verifyCloudflareAccess } from './access.js';
 import html from './.assets/index.html.txt';
 import common from './.assets/common.js.txt';
 import css from './.assets/app.css.txt';
@@ -123,15 +124,17 @@ export class Gateway extends DurableObject {
       b.redirect_uri !== redirect_uri
     )
       return invalid();
-    const [member] = this.db
-      .exec(
-        "SELECT * FROM clients WHERE id=? AND kind='member' AND expires>?",
-        row.owner,
-        Date.now()
-      )
-      .toArray();
-    if (!member) return invalid();
-    const expires = Math.min(member.expires, Date.now() + 3600000);
+    const [member] = row.owner
+      ? this.db
+          .exec(
+            "SELECT * FROM clients WHERE id=? AND kind='member' AND expires>?",
+            row.owner,
+            Date.now()
+          )
+          .toArray()
+      : [];
+    if (row.owner && !member) return invalid();
+    const expires = Math.min(member?.expires ?? Infinity, Date.now() + 3600000);
     this.db.exec(
       "UPDATE clients SET kind='oauth',hash=?,expires=?,binding=? WHERE id=?",
       tokenHash,
@@ -139,7 +142,7 @@ export class Gateway extends DurableObject {
       JSON.stringify({ resource, client_id, redirect_uri }),
       row.id
     );
-    this.record(describe(member), describe(row), 'OAuth issued');
+    this.record(member ? describe(member) : 'Administrator', describe(row), 'OAuth issued');
     return reply(200, {
       access_token: token,
       token_type: 'Bearer',
@@ -148,11 +151,15 @@ export class Gateway extends DurableObject {
     });
   }
   async fetch(request) {
-    const { ADMIN_KEY, TOTP_SECRET, SERVERS } = this.env;
-    if (!ADMIN_KEY || ADMIN_KEY.length < 32 || !TOTP_SECRET) return reply(503);
-    const generation = await digest(ADMIN_KEY + ':' + TOTP_SECRET);
     const action = new URL(request.url).pathname;
     if (action === '/token') return this.exchange(request);
+    const { ADMIN_KEY, TOTP_SECRET, SERVERS } = this.env;
+    const cfAccess = await verifyCloudflareAccess(request, this.env);
+    if (cfAccess.enabled && !cfAccess.user && this.env.CF_ACCESS_REQUIRED !== '0')
+      return reply(403);
+    if (!cfAccess.user && (!ADMIN_KEY || ADMIN_KEY.length < 32 || !TOTP_SECRET)) return reply(503);
+    const generation =
+      ADMIN_KEY && TOTP_SECRET ? await digest(ADMIN_KEY + ':' + TOTP_SECRET) : '';
     let body;
     try {
       body = await request.json();
@@ -161,6 +168,8 @@ export class Gateway extends DurableObject {
     }
     if (!body || typeof body !== 'object') return reply(400);
     if (action === '/admin/login') {
+      if (cfAccess.user) return reply(200, { actor: 'Access (' + cfAccess.user.email + ')' });
+      if (!ADMIN_KEY || ADMIN_KEY.length < 32 || !TOTP_SECRET) return reply(503);
       const match = crypto.subtle.timingSafeEqual(
         new TextEncoder().encode(await digest(String(body.key))),
         new TextEncoder().encode(await digest(ADMIN_KEY))
@@ -196,8 +205,9 @@ export class Gateway extends DurableObject {
     const session = memberRoute
       ? request.headers.get('authorization')?.match(/^Bearer (usr_[a-f0-9]{64})$/)?.[1]
       : request.headers.get('cookie')?.match(/(?:^|; *)__Host-mux=([a-f0-9]{64})(?:;|$)/)?.[1];
-    if (!session) return reply(401);
-    const hash = await digest(session);
+    const accessAdmin = Boolean(cfAccess.user && (!memberRoute || !session));
+    if (!session && !accessAdmin) return reply(401);
+    const hash = session ? await digest(session) : '';
     const kind =
       memberRoute && action === '/member/approve'
         ? 'code'
@@ -206,17 +216,19 @@ export class Gateway extends DurableObject {
           : 'key';
     const key = (kind === 'member' ? 'usr_' : kind === 'key' ? 'mux_' : '') + random();
     const keyHash = await digest(key);
-    const [member] = memberRoute
-      ? this.db
-          .exec(
-            "SELECT * FROM clients WHERE kind='member' AND hash=? AND expires>?",
-            hash,
-            Date.now()
-          )
-          .toArray()
-      : [];
+    const [member] =
+      memberRoute && session
+        ? this.db
+            .exec(
+              "SELECT * FROM clients WHERE kind='member' AND hash=? AND expires>?",
+              hash,
+              Date.now()
+            )
+            .toArray()
+        : [];
     if (
-      memberRoute
+      !accessAdmin &&
+      (memberRoute
         ? !member
         : !this.db
             .exec(
@@ -225,14 +237,18 @@ export class Gateway extends DurableObject {
               Date.now(),
               generation
             )
-            .toArray().length
+            .toArray().length)
     )
       return reply(401);
-    const actor = member ? describe(member) : 'Administrator';
+    const actor = member
+      ? describe(member)
+      : accessAdmin
+        ? 'Access (' + cfAccess.user.email + ')'
+        : 'Administrator';
     const available = member ? this.grants(member) : Object.keys(SERVERS);
     switch (action) {
       case '/admin/logout':
-        this.db.exec('DELETE FROM sessions WHERE hash=?', hash);
+        if (hash) this.db.exec('DELETE FROM sessions WHERE hash=?', hash);
         return reply(200, {}, cookie('', 0));
       case '/admin/stats':
         return reply(200, {
