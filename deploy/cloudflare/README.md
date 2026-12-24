@@ -9,9 +9,13 @@ No desktop profile, local server definitions or existing credentials are uploade
 
 ## Authentication and client setup
 
-The administrator signs in at `/` with `ADMIN_KEY` and a 6-digit TOTP code
-(SHA-1, 30-second period) derived from `TOTP_SECRET`. Each TOTP code works once.
-Keep the TOTP seed in a dedicated authenticator and out of the login form.
+The administrator signs in at `/` with either:
+- **Cloudflare Access (recommended)** — protect `/` and `/admin/*` (and `/authorize`) behind a Cloudflare Zero Trust self-hosted Access application, and configure Bypass rules for `/mcp`, `/token`, and `/.well-known/*` so MCP clients can authenticate via OAuth 2.1 + PKCE or scoped Bearer keys. Set Worker vars/secrets:
+  - `CF_ACCESS_TEAM_DOMAIN` — your Zero Trust team domain (e.g. `myteam.cloudflareaccess.com`)
+  - `CF_ACCESS_AUD` — comma-separated Application Audience (AUD) tag(s)
+  - `CF_ACCESS_ADMIN_EMAILS` — optional comma-separated allowlist of admin emails
+  - `CF_ACCESS_REQUIRED` — optional (`"1"` by default when Access is configured; set `"0"` to also allow fallback `ADMIN_KEY` + TOTP sign-in)
+- **Admin Key + TOTP** — sign in at `/` with `ADMIN_KEY` and a 6-digit TOTP code (SHA-1, 30-second period) derived from `TOTP_SECRET`. Each TOTP code works once. Keep the TOTP seed in a dedicated authenticator and out of the login form.
 
 Create one key per client and save it when shown. Configure Streamable HTTP
 at `https://<your-worker-host>/mcp` with an `Authorization`
