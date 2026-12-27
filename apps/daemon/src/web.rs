@@ -16,6 +16,7 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 mod accounts;
+pub(crate) mod audible;
 mod library;
 mod manage;
 mod peers;
@@ -23,6 +24,7 @@ mod routes;
 use beacongw_gateway::services::{ApprovalBroker, ApprovalRequest};
 type Pending = Arc<std::sync::Mutex<Vec<ApprovalRequest>>>;
 struct Admin {
+    audible: Arc<tokio::sync::Mutex<Option<audible::Login>>>,
     pending: Pending,
     broker: Arc<ApprovalBroker>,
     lock: tokio::sync::Mutex<()>,
@@ -217,6 +219,7 @@ pub async fn start(
         let admin = Arc::new(Admin {
             broker,
             pending,
+            audible: Default::default(),
             lock: Default::default(),
             control: control.clone(),
             policy,
