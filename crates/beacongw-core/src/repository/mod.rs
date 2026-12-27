@@ -378,6 +378,14 @@ pub trait CredentialRepository: Send + Sync {
     /// Returns true if tokens were cleared
     async fn clear_tokens(&self, space_id: &Uuid, server_id: &str) -> RepoResult<bool>;
 
+    /// Expiry of refresh tokens or, without one, access tokens. No secret values.
+    async fn oauth_expirations(
+        &self,
+        _space: &Uuid,
+    ) -> RepoResult<std::collections::BTreeMap<String, String>> {
+        Ok(Default::default())
+    }
+
     /// List all credentials for a space
     async fn list_for_space(&self, space_id: &Uuid) -> RepoResult<Vec<Credential>>;
 }

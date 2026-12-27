@@ -97,6 +97,14 @@ Desktop tray, native file dialogs, OS integration and desktop updates remain
 in Tauri. Manage process startup, deployment secrets and listener settings
 on the host. This is a single-operator console with no per-admin roles.
 
+### Finding installed servers
+
+Open **Servers** and choose a space. **Auto-tag servers** adds suggested tags to recognized installations in that space, including disabled servers. Suggestions use the server ID and fall back to registry categories. Existing tags stay intact. Choose **Edit tags** to rename or remove tags on one installation. Tags are local to the installation and do not grant access or change MCP client configuration.
+
+Click tags to require all of them. Combine them with a status, transport or source filter, or choose **Untagged**. Search accepts plain terms, quoted phrases and the fields `name:`, `id:`, `alias:`, `tag:`, `tool:`, `category:`, `source:`, `transport:` and `status:`. Try `tag:books tool:search` or `name:"open library"`. **Reset** clears filters and returns to account grouping.
+
+**Newest installed** uses the installation date. **Recently updated** uses the server record's modification date. Activity sorts cover native Code Mode backend calls and pinned calls since startup. Average bytes measure serialized content and structured results. Cache hits do not add backend calls. **OAuth expiring** shows known deadlines within 24 hours, including past dates. A refresh token without an expiry suppresses warnings for short-lived access tokens.
+
 ### Idle connections
 
 With `idle_timeout_secs` set to a positive value, the daemon checks every 30 seconds for idle transports. An idle server appears as **On demand**. Its OAuth credentials and cached tools remain available. The next authorized tool call opens the connection again. Explicit logout still clears credentials and removes the tools from discovery.

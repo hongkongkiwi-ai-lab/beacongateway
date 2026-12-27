@@ -254,18 +254,19 @@ for line in sys.stdin:
     print("Separate account homes and Google application registration passed")
 
 
+def rejected(method, params):
+    try:
+        api(method, params)
+    except HTTPError as exc:
+        assert exc.code == 400
+    else:
+        raise AssertionError("Invalid request accepted")
+
+
 def account_checks(space):
     source = dict(server_id="demo", space_id=space)
     other = dict(server_id="demo--work", space_id=space)
     request = dict(**source, name="Work")
-
-    def rejected(method, params):
-        try:
-            api(method, params)
-        except HTTPError as exc:
-            assert exc.code == 400
-        else:
-            raise AssertionError("Invalid request accepted")
 
     assert api("manage.account-template", source)["fields"] == []
     result = api("manage.account", request)
@@ -437,6 +438,18 @@ with (
             assert b"Server connected" in page and b"mock-code" not in page
         wait_for(lambda: any(r["status"] == "connected" for r in api("servers.list")))
         assert grants == ["authorization_code", "refresh_token"], grants
+        installed = api("servers.list")[0]
+        target = dict(space_id=space,id=installed["id"])
+        api("manage.tags",dict(**target,tags=[" Demo ","demo","第二"]))
+        rejected("manage.tags",dict(**target,tags=["bad,tag"]))
+        rejected("manage.tags",dict(id=installed["id"], tags=["other"], space_id="00000000-0000-0000-0000-000000000099"))
+        def index():
+            return api("manage.server-index", {"space_id":space})[installed["id"]]
+        api("manage.auto-tags",dict(space_id=space))
+        assert index()["tags"] == ["demo","第二"] and index()["tools"] == ["ping"]
+        assert "mock-access" not in str(index()) and "mock-refresh" not in str(index())
+        api("manage.tags",dict(**target,tags=[]))
+        assert index()["tags"] == []
         bridge_check(True)
         # The idle sweep runs every 30s. Listing must stay available and a
         # subsequent workflow must wake the transport without another login.
@@ -445,6 +458,7 @@ with (
         bridge_check(True, "--unified")
         assert grants.count("authorization_code") == 1
         assert not api("servers.list")[0]["deferred"]
+        assert index()["activity"]["calls"] == 2 and index()["activity"]["failures"] == 1
         account_checks(space)
         if os.name == "posix":
             helper_account_checks(space)

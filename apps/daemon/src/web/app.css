@@ -1534,3 +1534,15 @@ fieldset input[type='checkbox'] {
   flex: 1;
   min-width: 0;
 }
+
+.library-controls, .library-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.library-controls { flex: 1 1 100%; }
+.library-controls select { width: auto; max-width: 100%; font-size: 13px; }
+.library-tags { margin-top: 6px; }
+.library-tags .chip { overflow-wrap: anywhere; white-space: normal; padding: 3px 9px; }

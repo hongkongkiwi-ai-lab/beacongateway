@@ -25,6 +25,8 @@ let template = { fields: [] },
   created,
   enabled,
   authenticated;
+
+let tags = ["books"];
 let status = "authenticating",
   submitted,
   response,
@@ -44,7 +46,13 @@ w.fetch = async (path, opts) => {
     "servers.authenticate": { ...auth, ...p },
     "servers.auth-status": { status },
     "servers.callback": { accepted: true },
-    "servers.list": [{ ...target, name: "Demo", status, enabled: true }],
+    "servers.list": [{ ...target, id: "one", name: "Demo", status, enabled: true }],
+    "manage.server-index": {
+      one: { tags, tools: ["search_books"], transport: "http", source: "registry",
+        created: "2026-01-01", updated: "2026-02-01" },
+    },
+    "manage.tags": { saved: true },
+    "manage.auto-tags": { changed: 1 },
     "manage.approvals": {
       requests: [
         {
@@ -92,6 +100,12 @@ w.fetch = async (path, opts) => {
     checks++;
     assert.deepEqual(p, authenticated);
   }
+  if (method === "manage.tags") {
+    assert.equal(p.id, "one");
+    assert.equal(p.space_id, target.space_id);
+    tags = p.tags;
+  }
+  if (method === "manage.auto-tags") tags = [...tags, "research"];
   if (method === "manage.respond") response = p;
   if (method === "servers.callback") submitted = p;
   if (
@@ -102,9 +116,7 @@ w.fetch = async (path, opts) => {
     account = p;
   return { ok: true, status: 200, json: async () => routes[method] };
 };
-w.eval(
-  asset("common.js") + "\n" + asset("app.js") + "\nwindow.start=signInServer;",
-);
+w.eval([asset("common.js"), asset("library.js"), asset("app.js")].join("\n") + "\nwindow.start=signInServer;");
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 try {
   find("#token").value = "test";
@@ -117,6 +129,20 @@ try {
     await node.onclick();
   };
   assert.match(find("#rows").textContent, /Demo · Default/);
+  await click("Edit tags");
+  find('input[aria-label="Tags"]').value = "books, history";
+  await click("Save tags");
+  await click("Auto-tag servers");
+  assert.match(find("#rows").textContent, /history/);
+  assert.match(find("#rows").textContent, /research/);
+  find("#search").value = "tag:history tool:search";
+  find("#search").oninput();
+  assert.equal(find("#rows .row").hidden, false);
+  find("#search").value = "tag:unknown";
+  find("#search").oninput();
+  assert.equal(find("#rows .row").hidden, true);
+  await click("Reset");
+  assert.equal(find("#rows .row").hidden, false);
   await click("Approvals");
   for (const [label, decision] of [
     ["Allow once", "allow_once"],
