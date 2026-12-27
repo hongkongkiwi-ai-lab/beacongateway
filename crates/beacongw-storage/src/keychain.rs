@@ -9,9 +9,9 @@
 use anyhow::Context;
 use anyhow::Result;
 #[cfg(not(target_os = "freebsd"))]
-use keyring::Entry;
-#[cfg(not(target_os = "freebsd"))]
 use beacongw_core::branding;
+#[cfg(not(target_os = "freebsd"))]
+use keyring::Entry;
 #[cfg(not(target_os = "freebsd"))]
 use tracing::{debug, info, warn};
 use zeroize::Zeroizing;

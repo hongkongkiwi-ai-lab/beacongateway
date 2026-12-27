@@ -12,8 +12,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dashmap::DashMap;
 use beacongw_core::normalize_workspace_root;
+use dashmap::DashMap;
 use tracing::{debug, warn};
 
 /// Most sessions that can have a pinned `X-Mcpmux-Workspace` root at once.

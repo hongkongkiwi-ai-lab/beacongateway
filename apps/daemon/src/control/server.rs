@@ -141,7 +141,9 @@ impl ControlServer {
 
     #[cfg(not(any(unix, windows)))]
     pub async fn spawn(_state: Arc<ControlState>) -> anyhow::Result<Self> {
-        anyhow::bail!("the beacongw-server control socket is currently supported only on Unix and Windows")
+        anyhow::bail!(
+            "the beacongw-server control socket is currently supported only on Unix and Windows"
+        )
     }
 
     /// Path of the bound socket or pipe (useful for tests and status output).

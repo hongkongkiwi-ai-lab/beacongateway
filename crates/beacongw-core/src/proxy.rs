@@ -47,11 +47,9 @@ pub fn set_cli_overrides(proxy: Option<String>, no_proxy: Option<String>) {
     let proxy = normalize_opt(proxy);
     let no_proxy = normalize_opt(no_proxy);
 
-    if let Some(warning) = detect_override_warning(
-        proxy.as_deref(),
-        no_proxy.as_deref(),
-        |key| std::env::var(key).ok(),
-    ) {
+    if let Some(warning) = detect_override_warning(proxy.as_deref(), no_proxy.as_deref(), |key| {
+        std::env::var(key).ok()
+    }) {
         eprintln!("{warning}");
     }
 
@@ -156,11 +154,9 @@ impl ProxyConfig {
     /// Load configuration from process CLI overrides + environment variables.
     pub fn from_env() -> Self {
         let overrides = cli_overrides();
-        Self::from_sources(
-            overrides.proxy,
-            overrides.no_proxy,
-            |key| std::env::var(key).ok(),
-        )
+        Self::from_sources(overrides.proxy, overrides.no_proxy, |key| {
+            std::env::var(key).ok()
+        })
     }
 
     /// Deterministic constructor for unit tests and custom env lookups.
@@ -173,8 +169,8 @@ impl ProxyConfig {
         F: Fn(&str) -> Option<String>,
     {
         let cli_proxy = normalize_opt(cli_proxy);
-        let no_proxy = normalize_opt(cli_no_proxy)
-            .or_else(|| env_first(NO_PROXY_ENV_VARS, &lookup));
+        let no_proxy =
+            normalize_opt(cli_no_proxy).or_else(|| env_first(NO_PROXY_ENV_VARS, &lookup));
         let insecure_tls = env_first(&["MCP_PROXY_INSECURE"], &lookup)
             .map(|v| matches!(v.to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
             .unwrap_or(false);
@@ -237,18 +233,16 @@ impl ProxyConfig {
             builder = builder.proxy(proxy);
         } else {
             if let Some(url) = &self.https_proxy {
-                let mut proxy = reqwest::Proxy::https(url).map_err(|e| {
-                    format!("invalid HTTPS_PROXY ({}): {e}", redact_proxy_url(url))
-                })?;
+                let mut proxy = reqwest::Proxy::https(url)
+                    .map_err(|e| format!("invalid HTTPS_PROXY ({}): {e}", redact_proxy_url(url)))?;
                 if let Some(np) = no_proxy.clone() {
                     proxy = proxy.no_proxy(Some(np));
                 }
                 builder = builder.proxy(proxy);
             }
             if let Some(url) = &self.http_proxy {
-                let mut proxy = reqwest::Proxy::http(url).map_err(|e| {
-                    format!("invalid HTTP_PROXY ({}): {e}", redact_proxy_url(url))
-                })?;
+                let mut proxy = reqwest::Proxy::http(url)
+                    .map_err(|e| format!("invalid HTTP_PROXY ({}): {e}", redact_proxy_url(url)))?;
                 if let Some(np) = no_proxy.clone() {
                     proxy = proxy.no_proxy(Some(np));
                 }
@@ -351,12 +345,12 @@ mod tests {
     #[test]
     fn no_warning_when_only_cli_or_only_env_is_set() {
         let empty = env_map(&[]);
-        assert!(detect_override_warning(
-            Some("http://127.0.0.1:8080"),
-            None,
-            |k| empty.get(k).cloned(),
-        )
-        .is_none());
+        assert!(
+            detect_override_warning(Some("http://127.0.0.1:8080"), None, |k| empty
+                .get(k)
+                .cloned(),)
+            .is_none()
+        );
 
         let with_env = env_map(&[("HTTP_PROXY", "http://127.0.0.1:8080")]);
         assert!(detect_override_warning(None, None, |k| with_env.get(k).cloned()).is_none());
@@ -372,10 +366,7 @@ mod tests {
 
         let cfg = ProxyConfig::from_sources(None, None, |k| env.get(k).cloned());
         assert_eq!(cfg.http_proxy.as_deref(), Some("http://127.0.0.1:8081"));
-        assert_eq!(
-            cfg.socks_proxy.as_deref(),
-            Some("socks5h://127.0.0.1:1080")
-        );
+        assert_eq!(cfg.socks_proxy.as_deref(), Some("socks5h://127.0.0.1:1080"));
         assert_eq!(cfg.no_proxy.as_deref(), Some("localhost,.internal"));
         assert!(cfg.apply(reqwest::Client::builder()).is_ok());
     }

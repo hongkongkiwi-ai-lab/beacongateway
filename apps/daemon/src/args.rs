@@ -26,7 +26,13 @@ pub struct Args {
     /// IP address the gateway binds to. Defaults to `127.0.0.1` (loopback only).
     /// Set to `0.0.0.0`, `::`, or a specific LAN IP when exposing the gateway
     /// to a container network, LAN, or reverse proxy.
-    #[arg(long, env = "BEACONGW_HOST", default_value = "127.0.0.1", value_name = "IP", global = true)]
+    #[arg(
+        long,
+        env = "BEACONGW_HOST",
+        default_value = "127.0.0.1",
+        value_name = "IP",
+        global = true
+    )]
     pub host: String,
 
     /// Port the gateway binds to. Defaults to the gateway's built-in
@@ -67,7 +73,12 @@ pub struct Args {
     /// Public base URL advertised in OAuth / MCP metadata (e.g.
     /// `https://mcp.example.com` when fronted by a Cloudflare Tunnel).
     /// Defaults to `http://localhost:<port>` when unset.
-    #[arg(long, env = "BEACONGW_PUBLIC_BASE_URL", value_name = "URL", global = true)]
+    #[arg(
+        long,
+        env = "BEACONGW_PUBLIC_BASE_URL",
+        value_name = "URL",
+        global = true
+    )]
     pub public_base_url: Option<String>,
 
     /// Disable inbound MCP auth for this run only (loopback convenience).
@@ -78,11 +89,21 @@ pub struct Args {
     /// Cloud / Cloudflare deployment mode: forces file key provider (no OS
     /// keychain), refuses --auth-disabled and local `service install`, and
     /// disables local stdio MCP child processes unless BEACONGW_ALLOW_STDIO=1.
-    #[arg(long, env = "BEACONGW_CLOUD_MODE", global = true, default_value_t = false)]
+    #[arg(
+        long,
+        env = "BEACONGW_CLOUD_MODE",
+        global = true,
+        default_value_t = false
+    )]
     pub cloud_mode: bool,
 
     /// Disallow spawning local stdio MCP child processes (remote HTTP/SSE only).
-    #[arg(long, env = "BEACONGW_DISABLE_STDIO", global = true, default_value_t = false)]
+    #[arg(
+        long,
+        env = "BEACONGW_DISABLE_STDIO",
+        global = true,
+        default_value_t = false
+    )]
     pub disable_stdio: bool,
 
     /// Route outbound HTTP/HTTPS/SOCKS requests through this proxy URL

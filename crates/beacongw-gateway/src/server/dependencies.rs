@@ -258,7 +258,9 @@ impl DependenciesBuilder {
 
         // Create repositories from database if not provided
         let space_repo = self.space_repo.unwrap_or_else(|| {
-            Arc::new(beacongw_storage::SqliteSpaceRepository::new(database.clone()))
+            Arc::new(beacongw_storage::SqliteSpaceRepository::new(
+                database.clone(),
+            ))
         });
 
         let inbound_client_repo = self.inbound_client_repo.unwrap_or_else(|| {

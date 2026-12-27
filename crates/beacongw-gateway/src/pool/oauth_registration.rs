@@ -14,8 +14,8 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, Utc};
 use beacongw_core::{branding, OutboundOAuthRegistration};
+use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
 use rmcp::transport::auth::AuthError;
 use serde::{Deserialize, Serialize};

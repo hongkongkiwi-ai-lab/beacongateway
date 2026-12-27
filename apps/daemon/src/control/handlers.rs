@@ -1068,8 +1068,13 @@ async fn servers_list(
             Ok(space) => {
                 let key = ServerKey::new(space, server.server_id.clone());
                 let status = state.server_manager.get_status(&key).await;
-                let evicted = status.as_ref().is_some_and(|s| s.0 == ConnectionStatus::Connected)
-                    && state.pool_service.get_instance(space, &server.server_id).is_none();
+                let evicted = status
+                    .as_ref()
+                    .is_some_and(|s| s.0 == ConnectionStatus::Connected)
+                    && state
+                        .pool_service
+                        .get_instance(space, &server.server_id)
+                        .is_none();
                 deferred = server.enabled
                     && (evicted || (status.is_none() && state.startup.is_deferred(&key)));
                 // A failed refresh during a tool call updates the pool before
@@ -1275,7 +1280,9 @@ async fn registry_catalog(
                 None => "none",
                 Some(beacongw_core::domain::AuthConfig::None) => "none",
                 Some(beacongw_core::domain::AuthConfig::ApiKey { .. }) => "api_key",
-                Some(beacongw_core::domain::AuthConfig::OptionalApiKey { .. }) => "optional_api_key",
+                Some(beacongw_core::domain::AuthConfig::OptionalApiKey { .. }) => {
+                    "optional_api_key"
+                }
                 Some(beacongw_core::domain::AuthConfig::Basic { .. }) => "basic",
                 Some(beacongw_core::domain::AuthConfig::Oauth) => "oauth",
             };
@@ -2927,7 +2934,8 @@ async fn workspace_config(
         }
     };
     let mcp_url = format!("{}/mcp", state.gateway_origin.trim_end_matches('/'));
-    let content = beacongw_core::snippet(spec, &mcp_url, &normalized).map_err(ApiError::internal)?;
+    let content =
+        beacongw_core::snippet(spec, &mcp_url, &normalized).map_err(ApiError::internal)?;
 
     Ok(serde_json::to_value(WorkspaceConfigResponse {
         path: normalized,

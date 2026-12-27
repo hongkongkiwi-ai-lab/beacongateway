@@ -483,8 +483,10 @@ impl GatewayServer {
         }
 
         // Create MCP handler
-        let mut handler =
-            BeaconGwGatewayHandler::new(Arc::new(self.services.clone()), notification_bridge.clone());
+        let mut handler = BeaconGwGatewayHandler::new(
+            Arc::new(self.services.clone()),
+            notification_bridge.clone(),
+        );
 
         // Create STATEFUL MCP service (full Streamable HTTP per spec 2025-11-25)
         // legacy_session_mode: true means (the handler only offers protocol
