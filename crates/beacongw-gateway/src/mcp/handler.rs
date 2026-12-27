@@ -291,6 +291,22 @@ impl BeaconGwGatewayHandler {
         }
         result
     }
+    // Resolve the binding on every request so revocation also affects open sessions.
+    fn bound_unified(&self, client: &str) -> Option<Self> {
+        if self.endpoint.is_some() || self.portal.is_some() {
+            return None;
+        }
+        let policy = self.policy.read().expect("gateway policy");
+        let id = policy.bindings.get(client)?;
+        let portal = policy.portals.get(id)?;
+        if !portal.unified {
+            return None;
+        }
+        let mut handler = self.clone();
+        handler.portal = Some((id.clone(), portal.clone()));
+        Some(handler)
+    }
+
     pub(super) fn scope(&self, client: &str) -> Option<Vec<String>> {
         let policy = self.policy.read().expect("gateway policy");
         let allowed = policy
@@ -894,26 +910,29 @@ impl ServerHandler for BeaconGwGatewayHandler {
         let oauth_ctx = self
             .get_oauth_context(&context.extensions)
             .map_err(|e| McpError::invalid_params(e.to_string(), None))?;
+        let bound = self.bound_unified(&oauth_ctx.client_id);
+        let handler = bound.as_ref().unwrap_or(self);
         let session_id_owned = extract_session_id(&context.extensions);
         // Bridge the init race: roots-capable sessions whose first
         // `list_roots()` raced this request get a one-shot 300 ms probe
         // here so they end up at the right routing decision instead of
         // empty (PendingRoots). Throttled per session.
-        self.ensure_roots_probed(
-            &context.peer,
-            session_id_owned.as_deref(),
-            &oauth_ctx.client_id,
-        )
-        .await;
+        handler
+            .ensure_roots_probed(
+                &context.peer,
+                session_id_owned.as_deref(),
+                &oauth_ctx.client_id,
+            )
+            .await;
         // Resolve routing once: the resolver returns the authoritative
         // (Space, FS) for this session — this may differ from oauth_ctx
         // when a WorkspaceBinding redirects to another space.
-        let scope = self.scope(&oauth_ctx.client_id);
-        let (space_id, feature_set_ids) = self
+        let scope = handler.scope(&oauth_ctx.client_id);
+        let (space_id, feature_set_ids) = handler
             .resolve_routing(session_id_owned.as_deref(), &oauth_ctx.client_id)
             .await?;
 
-        if let Some((message, _)) = self.sign_in(&oauth_ctx.client_id).await {
+        if let Some((message, _)) = handler.sign_in(&oauth_ctx.client_id).await {
             let schema = serde_json::json!({
                 "type": "object", "properties": {}, "additionalProperties": false
             });
@@ -925,7 +944,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
             return Ok(ListToolsResult::with_all_items(vec![action]));
         }
         // Get tools via FeatureService — using the *resolved* space.
-        let tools = self
+        let tools = handler
             .services
             .pool_services
             .feature_service
@@ -933,7 +952,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
             .await
             .map_err(|e| McpError::internal_error(format!("Failed to get tools: {}", e), None))?;
 
-        if let Some((_, portal)) = &self.portal {
+        if let Some((_, portal)) = &handler.portal {
             if portal.code_only {
                 return Ok(ListToolsResult::with_all_items(
                     portal.code_only_tools(tools, scope.as_deref()),
@@ -955,7 +974,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
             })
             .collect();
 
-        if let Some((_, p)) = &self.portal {
+        if let Some((_, p)) = &handler.portal {
             let sources = p.providers(
                 tools
                     .iter()
@@ -988,15 +1007,16 @@ impl ServerHandler for BeaconGwGatewayHandler {
         // out — all configured per Space via the Built-in Servers tab.
         if scope.is_none() {
             mcp_tools.extend(
-                self.services
+                handler
+                    .services
                     .meta_tool_registry
                     .list_as_tools_for_space(&space_id)
                     .await,
             );
         }
-        if self.endpoint.is_none() {
+        if handler.endpoint.is_none() {
             let (unified_mode, unified_eager) = {
-                let p = self.policy.read().expect("gateway policy");
+                let p = handler.policy.read().expect("gateway policy");
                 (p.unified_mode, p.unified_eager_tools.clone())
             };
             if unified_mode != super::portal::Mode::Standard {
@@ -1025,6 +1045,8 @@ impl ServerHandler for BeaconGwGatewayHandler {
         let oauth_ctx = self
             .get_oauth_context(&context.extensions)
             .map_err(|e| McpError::invalid_params(e.to_string(), None))?;
+        let bound = self.bound_unified(&oauth_ctx.client_id);
+        let handler = bound.as_ref().unwrap_or(self);
 
         // Tool calls are important - log at INFO
         info!(
@@ -1042,22 +1064,23 @@ impl ServerHandler for BeaconGwGatewayHandler {
         // connection). Without the probe it resolves to empty FS ids and
         // fails "not allowed by the current grants" — breaking the
         // list==call invariant the list handlers already uphold.
-        self.ensure_roots_probed(&context.peer, session_id, &oauth_ctx.client_id)
+        handler
+            .ensure_roots_probed(&context.peer, session_id, &oauth_ctx.client_id)
             .await;
 
         // Resolve routing once — the binding's target space is authoritative
         // (may differ from oauth_ctx.space_id). Needed both to gate the
         // per-Space meta tools below and to route a normal tool call.
-        let scope = self.scope(&oauth_ctx.client_id);
-        let (space_id, feature_set_ids) = self
+        let scope = handler.scope(&oauth_ctx.client_id);
+        let (space_id, feature_set_ids) = handler
             .resolve_routing(session_id, &oauth_ctx.client_id)
             .await?;
 
-        if let Some(login) = self.sign_in(&oauth_ctx.client_id).await {
+        if let Some(login) = handler.sign_in(&oauth_ctx.client_id).await {
             return Self::sign_in_response(&context.peer, login);
         }
         let mut params = params;
-        if let Some(reply) = self
+        if let Some(reply) = handler
             .portal_call(
                 &oauth_ctx.client_id,
                 session_id,
@@ -1067,14 +1090,14 @@ impl ServerHandler for BeaconGwGatewayHandler {
             )
             .await?
         {
-            return Ok(self.cap_result(reply).into());
+            return Ok(handler.cap_result(reply).into());
         }
         // Unified `/mcp` progressive disclosure when `unified_mode` is Compact or Minimal.
-        if self.portal.is_none() && self.endpoint.is_none() {
-            let unified_mode = self.policy.read().expect("gateway policy").unified_mode;
+        if handler.portal.is_none() && handler.endpoint.is_none() {
+            let unified_mode = handler.policy.read().expect("gateway policy").unified_mode;
             if unified_mode != super::portal::Mode::Standard {
                 if params.name == super::portal::QUERY {
-                    let features = self
+                    let features = handler
                         .services
                         .pool_services
                         .feature_service
@@ -1096,7 +1119,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
                         .collect();
                     let args = params.arguments.clone().unwrap_or_default();
                     let reply = super::portal::search_tools(&tools, &args)?;
-                    return Ok(self.cap_result(reply).into());
+                    return Ok(handler.cap_result(reply).into());
                 }
                 if unified_mode == super::portal::Mode::Compact
                     && params.name == super::portal::CALL
@@ -1126,8 +1149,8 @@ impl ServerHandler for BeaconGwGatewayHandler {
         // normal "not found" error.
         if scope.is_none()
             && crate::services::is_meta_tool(&params.name)
-            && self.services.meta_tool_registry.contains(&params.name)
-            && self
+            && handler.services.meta_tool_registry.contains(&params.name)
+            && handler
                 .services
                 .meta_tool_registry
                 .is_tool_enabled_for_space(&space_id, &params.name)
@@ -1140,7 +1163,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
                 .arguments
                 .map(|a| serde_json::to_value(a).unwrap_or(serde_json::Value::Null))
                 .unwrap_or(serde_json::Value::Null);
-            return match self
+            return match handler
                 .services
                 .meta_tool_registry
                 .call(&params.name, &oauth_ctx.client_id, session_id, args)
@@ -1153,19 +1176,19 @@ impl ServerHandler for BeaconGwGatewayHandler {
 
         // Call tool via routing service (handles auth, pinned peer proxying, and routing)
         let pinned_remote = {
-            let guard = self.policy.read().expect("gateway policy");
+            let guard = handler.policy.read().expect("gateway policy");
             if guard.pinned_remote_servers.is_empty() {
                 None
             } else {
                 Some(guard.pinned_remote_servers.clone())
             }
         };
-        let tool_result = self
+        let tool_result = handler
             .services
             .pool_services
             .routing_service
             .call_tool_scoped(
-                Some(&self.services.startup_orchestrator),
+                Some(&handler.services.startup_orchestrator),
                 scope.as_deref(),
                 pinned_remote.as_ref(),
                 space_id,
@@ -1175,7 +1198,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
                 None,
             )
             .await;
-        if let Some(tx) = self.services.pool_services.pool_service.usage.get() {
+        if let Some(tx) = handler.services.pool_services.pool_service.usage.get() {
             let (server, failed) = tool_result
                 .as_ref()
                 .map(|r| (r.server_id.clone(), r.is_error))
@@ -1183,7 +1206,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
             let _ = tx.try_send((oauth_ctx.client_id.clone(), server, failed));
         }
         if tool_result.is_err() {
-            if let Some(login) = self.sign_in(&oauth_ctx.client_id).await {
+            if let Some(login) = handler.sign_in(&oauth_ctx.client_id).await {
                 return Self::sign_in_response(&context.peer, login);
             }
         }
@@ -1194,7 +1217,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
         // structuredContent or protocol-level _meta from the upstream server.
         let result = tool_result.into_mcp_result();
 
-        let result = self.cap_result(result);
+        let result = handler.cap_result(result);
         // Log result summary - show content types and approximate sizes
         let content_summary: Vec<String> = result
             .content

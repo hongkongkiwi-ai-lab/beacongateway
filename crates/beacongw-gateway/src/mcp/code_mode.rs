@@ -124,6 +124,7 @@ where
     let slot = SLOTS.try_acquire().map_err(|_| "Code Mode busy")?;
     let deadline = Instant::now() + duration;
     let (tx, mut rx) = mpsc::channel::<Request>(1);
+    let code_bytes = code.len();
     let code = code.to_owned();
     let worker = tokio::task::spawn_blocking(move || {
         let _slot = slot;
@@ -131,6 +132,7 @@ where
     });
     tokio::time::timeout(duration, async {
         let mut remaining = CALLS;
+        let mut intermediate = 0;
         while let Some(Request { calls, reply }) = rx.recv().await {
             let n = calls.len();
             if n == 0 || n > BATCH || n > remaining {
@@ -142,12 +144,14 @@ where
             if encoded.len() > 512 * 1024 {
                 return Err("Intermediate result too large");
             }
+            intermediate += encoded.len().saturating_sub(2);
             reply.send(encoded).map_err(|_| "Execution cancelled")?;
         }
         let result = worker.await.map_err(|_| "Runtime stopped")??;
         if result.len() > OUTPUT || serde_json::from_str::<Value>(&result).is_err() {
             return Err("Expected JSON result up to 64 KiB");
         }
+        super::metrics::workflow(code_bytes, intermediate, result.len());
         Ok(result)
     })
     .await

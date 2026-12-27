@@ -24,3 +24,5 @@ pub use oauth_middleware::{mcp_oauth_middleware, MAX_MCP_REQUEST_BODY};
 
 mod code_mode;
 mod web_search;
+
+pub mod metrics;

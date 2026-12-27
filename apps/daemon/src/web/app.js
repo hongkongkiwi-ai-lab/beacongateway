@@ -861,11 +861,13 @@ async function render(ticket) {
     }
   } else if (page === 'Portals') {
     const portalEntries = Object.entries(policy.portals);
+    const usage = policy.code_usage || {};
     const boundClients = Object.keys(policy.bindings).length;
     stats({
       Portals: portalEntries.length,
       'Bound clients': boundClients,
       'Available servers': Object.keys(policy.servers).length,
+      'Code workflows': usage.workflows || 0,
     });
     const configure = (id, portal) =>
       edit(
@@ -889,14 +891,15 @@ async function render(ticket) {
             web_search: false,
           },
         },
-        'Choose server IDs (or ["*"] for all servers in space) and standard, minimal or compact mode. eager_tools pins high-frequency tools directly in compact mode. Bind a client under Clients to restrict its other routes.',
+        'Choose server IDs (or ["*"] for all servers in space) and standard, minimal or compact mode. eager_tools pins high-frequency tools directly in compact mode. Set code_only, unified and discover_all to true in compact mode for automatic discovery on /mcp. Bind a client under Clients to restrict its other routes.',
         id ? '' : 'primary'
       );
     add(configure());
     for (const [id, portal] of portalEntries)
       row(
         id,
-        '/portals/' +
+        (portal.unified ? '/mcp for bound clients · ' : '') +
+          '/portals/' +
           id +
           '/mcp · ' +
           (portal.servers.join(', ') || 'no servers'),
@@ -1704,7 +1707,7 @@ async function refresh() {
       const data = await api('stats');
       if (ticket === epoch) {
         search.hidden = false;
-        usage(data.events);
+        usage(data.events, data.code_usage);
       }
       return;
     }

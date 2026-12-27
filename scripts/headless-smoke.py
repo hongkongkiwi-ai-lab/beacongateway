@@ -367,6 +367,36 @@ if __name__ == "__main__":
                 manage("manage.respond", id=pending[0]["request_id"], decision="allow_once")
                 assert json.loads(approved.result()["result"]["content"][0]["text"]) == "alpha"
             print("Code Mode discovery, scoped denial, cross-server batch and forced approval passed")
+            unified = dict(portal, servers=["*"], unified=True, code_only=True,
+                           discover_all=True, code_reads={"alpha":["ping"]},
+                           eager_tools=["alpha_ping"], automatic_all=True)
+            manage("manage.portal", id="demo", portal=unified)
+            path = "/mcp"
+            sid, response = request(path, "initialize", init, key)
+            rpc("notifications/initialized", {})
+            assert [t["name"] for t in rpc("tools/list", {})["result"]["tools"]] == [
+                "query_tools", "execute_code", "alpha_ping"]
+            assert "review" in str(call("query_tools", query="beta_ping", exact=True))
+            assert "error" in call("beta_ping")
+            assert "error" in call("call_tool", name="alpha_ping", arguments={})
+            assert "alpha" in str(call("alpha_ping")["result"]["content"])
+            with ThreadPoolExecutor(1) as pool:
+                denied = pool.submit(call, "execute_code", code='return call("beta_ping")')
+                for _ in range(60):
+                    pending = manage("manage.approvals")["requests"]
+                    if pending:
+                        break
+                    time.sleep(.05)
+                assert pending and pending[0]["payload"]["tool_name"] == "beta_ping"
+                manage("manage.respond", id=pending[0]["request_id"], decision="deny")
+                assert denied.result()["result"]["isError"]
+            manage("manage.portal", id="demo", portal=dict(unified,blocked_servers=["beta"]))
+            assert "error" in call("query_tools", query="beta_ping", exact=True)
+            assert call("execute_code", code='return call("beta_ping")')["result"]["isError"]
+            usage = manage("policy")["code_usage"]
+            assert usage["lists"] and usage["workflows"] and usage["discovery_bytes"]
+            print("Unified discovery, pins, metrics, live restrictions and approvals passed")
+            path = "/portals/demo/mcp"
             manage("manage.limits", id=client_id, servers=["alpha"])
             manage("manage.portal", id="demo", portal={**portal, "automatic": [], "mode":"minimal"})
             sid, response = request(path, "initialize", init, key)

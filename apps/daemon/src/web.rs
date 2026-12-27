@@ -435,7 +435,7 @@ async fn api(
             .await
             .recent_gateway_events()
         {
-            Ok(events) => Json(json!({"events":events})).into_response(),
+            Ok(events) => Json(json!({"events":events,"code_usage":beacongw_gateway::mcp::metrics::snapshot()})).into_response(),
             Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         };
     }
@@ -485,7 +485,7 @@ async fn api(
         };
         let policy = admin.policy.read().expect("gateway policy");
         return Json(
-            json!({"accounts":accounts,"aliases":policy.aliases,"portals":policy.portals,"bindings":policy.bindings,"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits,"unified_mode":policy.unified_mode,"unified_eager_tools":policy.unified_eager_tools,"idle_timeout_secs":policy.idle_timeout_secs,"lazy_start":policy.lazy_start}),
+            json!({"code_usage":beacongw_gateway::mcp::metrics::snapshot(),"accounts":accounts,"aliases":policy.aliases,"portals":policy.portals,"bindings":policy.bindings,"managed":policy.managed_ids,"servers":policy.endpoints,"clients":policy.clients,"limits":policy.limits,"unified_mode":policy.unified_mode,"unified_eager_tools":policy.unified_eager_tools,"idle_timeout_secs":policy.idle_timeout_secs,"lazy_start":policy.lazy_start}),
         )
         .into_response();
     }

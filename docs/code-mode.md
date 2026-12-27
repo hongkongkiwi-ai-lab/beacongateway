@@ -24,7 +24,33 @@ python3 scripts/code-mode-profile.py --space "$SPACE_UUID" --code-only \
   --read alpha:ping --read beta:ping
 ```
 
-The generated JSON sets `code_only: true`. The portal rejects direct tool calls, including `call_tool`. Discovery excludes operations outside the execution catalog and ambiguous qualified names. If no eligible operations remain, the tool list is empty. Omit eager tools and web search in this mode. Keep the client bound to the portal to restrict access through other routes. The operator must verify that each `--read` is actually read-only.
+The generated JSON sets `code_only: true`. The portal rejects direct tool calls, including `call_tool`. Discovery excludes operations outside the execution catalog and ambiguous qualified names. If no eligible operations remain, the tool list is empty. Web search aggregation is unavailable in this mode. Optional eager tools appear as additional direct calls and use the same approval and routing checks. Keep the client bound to the portal to restrict access through other routes. The operator must verify that each `--read` is actually read-only.
+
+### One connection for a client
+
+Create a portal in the console, replace the sample space ID and bind a dedicated client under Clients. Connect it to `/mcp` or use `beacongw bridge --unified --key-file /path/to/private.key`. Other clients keep their existing routes.
+
+```json
+{
+  "space_id": "00000000-0000-0000-0000-000000000001",
+  "servers": ["*"],
+  "mode": "compact",
+  "code_only": true,
+  "unified": true,
+  "discover_all": true,
+  "code_reads": {"docs": ["lookup"]},
+  "automatic": ["docs_lookup"],
+  "blocked_servers": [],
+  "blocked_tools": [],
+  "eager_tools": []
+}
+```
+
+Discovery follows the resolved space, workspace feature sets, client limits and available server catalog on each query. Wildcard membership includes newly discovered operations. Explicit exclusions use server IDs or qualified tool names. A project can use its own client binding and a narrower portal. Space boundaries remain enforced.
+
+Only reviewed `code_reads` may run in parallel or use automatic approval. Other operations require one-time approval with their arguments, even with `automatic_all`. Discovery labels unreviewed read hints as `review_read`, unknown operations as `review`, and declared writes as `write`. Review upstream behavior before making exceptions. Pins add schema tokens and retain the same authorization checks. Keep sensitive operations outside the catalog with the block lists or a feature set.
+
+Stats shows process-wide estimates since restart. Tool definition counts compare authorized schemas with the projection for each list request. Workflow counters compare intermediate data with successful output and track JavaScript and discovery separately. Estimates divide serialized bytes by four and exclude provider caching, model inference and transport framing. No arguments, code or results are stored by these counters.
 
 ### Keeping results small
 

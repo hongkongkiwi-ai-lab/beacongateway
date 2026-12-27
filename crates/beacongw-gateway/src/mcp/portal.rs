@@ -39,6 +39,16 @@ pub struct Portal {
     /// Restrict discovery and invocation to the Code Mode catalog.
     #[serde(default)]
     pub code_only: bool,
+    /// Project this portal on /mcp for clients explicitly bound to it.
+    #[serde(default)]
+    pub unified: bool,
+    /// Include new operations from the granted catalog, with mandatory approval.
+    #[serde(default)]
+    pub discover_all: bool,
+    #[serde(default)]
+    pub blocked_servers: Vec<String>,
+    #[serde(default)]
+    pub blocked_tools: Vec<String>,
     /// Server IDs mapped to original backend tool names, never aliases.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub code_reads: BTreeMap<String, Vec<String>>,
@@ -108,12 +118,25 @@ impl Portal {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(
+            !(self.unified || self.discover_all) || self.code_only,
+            "unified and discover_all require code_only"
+        );
         if self.code_only {
             anyhow::ensure!(
-                (!self.code_reads.is_empty() || !self.code_writes.is_empty())
-                    && self.eager_tools.is_empty()
+                !self
+                    .eager_tools
+                    .iter()
+                    .any(|n| matches!(n.as_str(), QUERY | CALL | code_mode::EXECUTE)),
+                "Reserved tool name"
+            );
+            anyhow::ensure!(
+                self.mode == Mode::Compact
+                    && (self.discover_all
+                        || !self.code_reads.is_empty()
+                        || !self.code_writes.is_empty())
                     && !self.web_search,
-                "code_only requires Code Mode operations and excludes eager_tools and web_search"
+                "code_only requires compact mode, operations or discover_all, and no web_search"
             );
         }
         for (id, names) in self.code_reads.iter().chain(&self.code_writes) {
@@ -160,9 +183,11 @@ impl Portal {
         self.servers.iter().any(|s| s == "*")
     }
     pub fn allows(&self, name: &str) -> bool {
-        self.tools
-            .as_ref()
-            .is_none_or(|t| t.iter().any(|n| n == name))
+        !self.blocked_tools.iter().any(|t| t == name)
+            && self
+                .tools
+                .as_ref()
+                .is_none_or(|t| t.iter().any(|n| n == name))
     }
     pub fn list(&self, mut tools: Vec<Tool>) -> Vec<Tool> {
         tools.retain(|t| self.allows(&t.name));
@@ -180,6 +205,7 @@ impl Portal {
             .into_iter()
             .filter(|f| {
                 scope.is_none_or(|ids| ids.contains(&f.server_id))
+                    && !self.blocked_servers.contains(&f.server_id)
                     && f.is_available
                     && self.allows(&f.qualified_name())
             })
@@ -189,7 +215,26 @@ impl Portal {
                     ambiguous.insert(name.clone());
                 }
                 let mut t: Tool = serde_json::from_value(f.raw_json?).ok()?;
-                if let Some(access) = self.code_access(&f.server_id, &f.feature_name, &name) {
+                let access = self
+                    .code_access(&f.server_id, &f.feature_name, &name)
+                    .or_else(|| {
+                        self.discover_all.then(|| match t.annotations.as_ref() {
+                            Some(a)
+                                if a.read_only_hint == Some(true)
+                                    && a.destructive_hint != Some(true) =>
+                            {
+                                "review_read"
+                            }
+                            Some(a)
+                                if a.destructive_hint == Some(true)
+                                    || a.read_only_hint == Some(false) =>
+                            {
+                                "write"
+                            }
+                            _ => "review",
+                        })
+                    });
+                if let Some(access) = access {
                     catalog.insert(name.clone(), (f.server_id.clone(), f.feature_name, access));
                 }
                 t.name = name.into();
@@ -210,11 +255,19 @@ impl Portal {
         features: Vec<beacongw_core::ServerFeature>,
         scope: Option<&[String]>,
     ) -> Vec<Tool> {
-        if self.catalog(features, scope).1.is_empty() {
-            vec![]
-        } else {
-            vec![query_tool(), code_mode::definition()]
+        let (tools, catalog) = self.catalog(features, scope);
+        if catalog.is_empty() {
+            return vec![];
         }
+        let mut out = vec![query_tool(), code_mode::definition()];
+        out.extend(
+            tools
+                .iter()
+                .filter(|(_, t)| self.eager_tools.iter().any(|n| n == &t.name))
+                .map(|(_, t)| t.clone()),
+        );
+        super::metrics::listed(&tools, &out);
+        out
     }
 
     pub(super) fn code_access(&self, server: &str, raw: &str, name: &str) -> Option<&'static str> {
@@ -371,30 +424,39 @@ impl BeaconGwGatewayHandler {
         }
         let (tools, catalog) = portal.catalog(features, scope);
         if portal.mode != Mode::Standard && params.name == QUERY {
-            return search_with_code(&tools, &args, &catalog).map(Some);
+            let reply = search_with_code(&tools, &args, &catalog)?;
+            if portal.code_only {
+                super::metrics::discovery(&reply);
+            }
+            return Ok(Some(reply));
         }
-        if params.name == code_mode::EXECUTE && !catalog.is_empty() {
-            let code = args
-                .get("code")
-                .and_then(Value::as_str)
-                .ok_or_else(|| invalid("Expected code"))?;
+        let pin = portal.code_only
+            && portal.eager_tools.iter().any(|n| n == &params.name)
+            && catalog.contains_key(params.name.as_ref())
+            && params.name != code_mode::EXECUTE;
+        if (params.name == code_mode::EXECUTE || pin) && !catalog.is_empty() {
             let catalog = &catalog;
-            let result = code_mode::execute(code, |call, parallel| async move {
+            let invoke = |call: code_mode::Call, parallel: bool| async move {
                 let (server, raw, access) = catalog
                     .get(&call.name)
                     .ok_or("Operation outside Code Mode")?;
-                let write = *access == "write";
+                let write = *access != "read";
                 if write && parallel {
-                    return Err("Writes must run individually");
+                    return Err("Writes and unreviewed operations must run individually");
                 }
                 let arguments = Value::Object(call.args);
                 self.approve_operation(client, server, &call.name, &arguments, write)
                     .await
                     .map_err(|_| "Approval or scope denied")?;
-                let (_, current_grants) = self
+                let (current_space, current_grants) = self
                     .resolve_routing(session, client)
                     .await
                     .map_err(|_| "Routing changed")?;
+                if current_space != portal.space_id
+                    || self.scope(client).is_some_and(|ids| !ids.contains(server))
+                {
+                    return Err("Routing changed");
+                }
                 let pinned = self
                     .policy
                     .read()
@@ -422,7 +484,22 @@ impl BeaconGwGatewayHandler {
                         result.as_ref().map_or(true, |r| r.is_error),
                     ));
                 }
-                let r = result.map_err(|_| "Backend call failed")?;
+                result.map_err(|_| "Backend call failed")
+            };
+            if pin {
+                let call = code_mode::Call {
+                    name: params.name.to_string(),
+                    args,
+                };
+                let reply = invoke(call, false).await.map_err(invalid)?;
+                return Ok(Some(reply.into_mcp_result()));
+            }
+            let code = args
+                .get("code")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid("Expected code"))?;
+            let result = code_mode::execute(code, |call, parallel| async move {
+                let r = invoke(call, parallel).await?;
                 if r.is_error {
                     return Err("Tool returned an error");
                 }

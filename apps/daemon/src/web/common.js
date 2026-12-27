@@ -424,7 +424,7 @@ function activityChart(calls, days, now) {
   return chart;
 }
 
-function usage(events) {
+function usage(events, codeUsage = {}) {
   actions.replaceChildren();
   setFilters();
   setSubtitle('Tool call volume, success rate and gateway activity history.');
@@ -467,6 +467,18 @@ function usage(events) {
     });
     rows.replaceChildren();
     if (calls.length) $('#metrics').append(activityChart(calls, Number(range.value), now));
+    const estimate = (bytes) => Math.round(bytes / 4).toLocaleString();
+    if (codeUsage.lists || codeUsage.workflows) {
+      row(
+        'Code Mode since restart · estimated tokens',
+        `${codeUsage.lists} tool lists · ${estimate(codeUsage.full_bytes)} direct versus ${estimate(codeUsage.sent_bytes)} sent. ` +
+          `Discovery ${estimate(codeUsage.discovery_bytes)} · JavaScript ${estimate(codeUsage.code_bytes)} · ` +
+          `intermediate results ${estimate(codeUsage.intermediate_bytes)} · returned ${estimate(codeUsage.output_bytes)}. ` +
+          'Four JSON bytes per token. Excludes client caching and model billing.',
+        [],
+        `${estimate(codeUsage.full_bytes - codeUsage.sent_bytes)} fewer definition tokens`
+      );
+    }
     const groups = Map.groupBy(calls, (c) => c[group.value]);
     for (const [label, list] of [...groups].sort((a, b) => b[1].length - a[1].length)) {
       const bar = el('progress');
