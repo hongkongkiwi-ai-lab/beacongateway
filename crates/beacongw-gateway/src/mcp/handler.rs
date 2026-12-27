@@ -304,7 +304,7 @@ impl BeaconGwGatewayHandler {
         if self.endpoint.is_some() || self.portal.is_some() {
             return None;
         }
-        let policy = self.policy.read().expect("gateway policy");
+        let policy = self.policy.read().unwrap_or_else(|e| e.into_inner());
         let id = policy.bindings.get(client)?;
         let portal = policy.portals.get(id)?;
         if !portal.unified {
@@ -316,7 +316,7 @@ impl BeaconGwGatewayHandler {
     }
 
     pub(super) fn scope(&self, client: &str) -> Option<Vec<String>> {
-        let policy = self.policy.read().expect("gateway policy");
+        let policy = self.policy.read().unwrap_or_else(|e| e.into_inner());
         let allowed = policy
             .clients
             .as_ref()
@@ -1024,7 +1024,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
         }
         if handler.endpoint.is_none() {
             let (unified_mode, unified_eager) = {
-                let p = handler.policy.read().expect("gateway policy");
+                let p = handler.policy.read().unwrap_or_else(|e| e.into_inner());
                 (p.unified_mode, p.unified_eager_tools.clone())
             };
             if unified_mode != super::portal::Mode::Standard {
@@ -1103,7 +1103,11 @@ impl ServerHandler for BeaconGwGatewayHandler {
         }
         // Unified `/mcp` progressive disclosure when `unified_mode` is Compact or Minimal.
         if handler.portal.is_none() && handler.endpoint.is_none() {
-            let unified_mode = handler.policy.read().expect("gateway policy").unified_mode;
+            let unified_mode = handler
+                .policy
+                .read()
+                .unwrap_or_else(|e| e.into_inner())
+                .unified_mode;
             if unified_mode != super::portal::Mode::Standard {
                 if params.name == super::portal::QUERY {
                     let features = handler
@@ -1185,7 +1189,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
 
         // Call tool via routing service (handles auth, pinned peer proxying, and routing)
         let (pinned_remote, wasm_hooks) = {
-            let guard = handler.policy.read().expect("gateway policy");
+            let guard = handler.policy.read().unwrap_or_else(|e| e.into_inner());
             let pinned = if guard.pinned_remote_servers.is_empty() {
                 None
             } else {

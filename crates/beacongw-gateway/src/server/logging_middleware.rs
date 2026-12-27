@@ -3,14 +3,23 @@
 //! Centralized logging with trace IDs for request correlation.
 //! Uses TraceContext for consistent, non-repetitive logging.
 
-use axum::{body::Body, extract::Request, http::StatusCode, middleware::Next, response::Response};
-use http_body_util::BodyExt;
+use axum::{
+    body::{Body, Bytes, HttpBody},
+    extract::Request,
+    http::{header, StatusCode},
+    middleware::Next,
+    response::Response,
+};
+use http_body_util::{BodyExt, StreamBody};
+use std::collections::VecDeque;
 use tracing::{debug, warn, Instrument};
 
 use crate::logging::{RequestSpan, TraceContext};
 
 /// Maximum body size to log (1MB)
 const MAX_BODY_LOG_SIZE: usize = 1024 * 1024;
+/// Maximum non-MCP response body size buffered for DEBUG logging.
+const MAX_NON_MCP_RESPONSE_LOG_SIZE: usize = 1000;
 
 /// Paths that should have bodies redacted (contain sensitive data)
 const SENSITIVE_PATHS: &[&str] = &["/oauth/token", "/oauth/register"];
@@ -180,6 +189,96 @@ pub fn extract_mcp_method(bytes: &[u8]) -> Option<String> {
         .map(String::from)
 }
 
+/// Result of bounded response body inspection for DEBUG logging.
+enum BoundedResponseBody {
+    /// Entire body fit within `max_bytes` and was buffered for logging.
+    Buffered { bytes: Bytes, response: Response },
+    /// Body exceeded `max_bytes` (via `Content-Length`, `size_hint`, or while streaming)
+    /// and is streamed through without buffering the remainder.
+    Passthrough { response: Response },
+}
+
+/// Inspect a response body up to `max_bytes` without risking unbounded memory growth.
+///
+/// If the response advertises a size above `max_bytes` (via `Content-Length` or
+/// `HttpBody::size_hint`), the response is returned immediately untouched with zero
+/// buffering. Otherwise frames are read up to `max_bytes`; if the body exceeds the
+/// limit mid-stream, buffering stops immediately and the already-read frames are
+/// seamlessly replayed ahead of the remaining live body stream.
+async fn collect_response_body_bounded(
+    response: Response,
+    max_bytes: usize,
+) -> Result<BoundedResponseBody, axum::Error> {
+    if let Some(content_len) = response
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+    {
+        if content_len > max_bytes as u64 {
+            return Ok(BoundedResponseBody::Passthrough { response });
+        }
+    }
+
+    if response.body().size_hint().lower() > max_bytes as u64 {
+        return Ok(BoundedResponseBody::Passthrough { response });
+    }
+
+    let (parts, mut body) = response.into_parts();
+    let mut buffered_frames = VecDeque::new();
+    let mut total_bytes: usize = 0;
+    let mut has_trailers = false;
+
+    while let Some(frame_result) = body.frame().await {
+        let frame = frame_result?;
+        if let Some(data) = frame.data_ref() {
+            if total_bytes.saturating_add(data.len()) > max_bytes {
+                buffered_frames.push_back(frame);
+                let stream = Box::pin(futures::stream::unfold(
+                    (buffered_frames, body),
+                    |(mut buffered, mut remaining)| async move {
+                        if let Some(next_frame) = buffered.pop_front() {
+                            return Some((Ok(next_frame), (buffered, remaining)));
+                        }
+                        let next_frame = remaining.frame().await?;
+                        Some((next_frame, (buffered, remaining)))
+                    },
+                ));
+                let replay_body = Body::new(StreamBody::new(stream));
+                return Ok(BoundedResponseBody::Passthrough {
+                    response: Response::from_parts(parts, replay_body),
+                });
+            }
+            total_bytes += data.len();
+        } else {
+            has_trailers = true;
+        }
+        buffered_frames.push_back(frame);
+    }
+
+    let mut data = Vec::with_capacity(total_bytes);
+    for frame in &buffered_frames {
+        if let Some(chunk) = frame.data_ref() {
+            data.extend_from_slice(chunk);
+        }
+    }
+    let bytes = Bytes::from(data);
+
+    let body = if has_trailers {
+        let stream = Box::pin(futures::stream::iter(
+            buffered_frames.into_iter().map(Ok::<_, axum::Error>),
+        ));
+        Body::new(StreamBody::new(stream))
+    } else {
+        Body::from(bytes.clone())
+    };
+
+    Ok(BoundedResponseBody::Buffered {
+        bytes,
+        response: Response::from_parts(parts, body),
+    })
+}
+
 /// Logging middleware for requests and responses
 ///
 /// Largest request body accepted on routes other than `/mcp`.
@@ -196,8 +295,8 @@ pub async fn http_logging_middleware(request: Request, next: Next) -> Result<Res
     // Create trace context
     let ctx = TraceContext::new(&method, &path);
 
-    // For MCP routes, capture response body for logging. `/mcp/…` counts
-    // too: its body is capped by the MCP middleware, not here.
+    // For MCP routes, capture response body for logging only when DEBUG logging is enabled.
+    // `/mcp/…` counts too: its body is capped by the MCP middleware, not here.
     if path == "/mcp" || path.starts_with("/mcp/") {
         // Create span for this request
         let span = RequestSpan::enter(&ctx);
@@ -227,38 +326,40 @@ pub async fn http_logging_middleware(request: Request, next: Next) -> Result<Res
                 .and_then(|v| v.to_str().ok())
                 .is_some_and(|ct| ct.contains("text/event-stream"));
 
-            if is_streaming {
-                // For SSE streams, log entry only and pass through without touching body
+            if is_streaming || !tracing::enabled!(tracing::Level::DEBUG) {
+                // Stream response through untouched (zero buffering, zero OOM risk)
                 RequestSpan::log_exit(&ctx, status, None);
                 return Ok(response);
             }
 
-            // For non-streaming responses, capture body for logging
-            let (parts, body) = response.into_parts();
-            let body_bytes = match body.collect().await {
-                Ok(collected) => collected.to_bytes(),
+            // When DEBUG logging is enabled, bound response body collection to MAX_BODY_LOG_SIZE
+            // so large payloads (screenshots, file outputs) can never OOM the gateway.
+            match collect_response_body_bounded(response, MAX_BODY_LOG_SIZE).await {
+                Ok(BoundedResponseBody::Buffered { bytes, response }) => {
+                    if let Some(summary) = format_mcp_response(&bytes) {
+                        debug!(
+                            trace_id = %ctx.trace_id,
+                            response = %summary,
+                            "MCP response"
+                        );
+                    }
+                    RequestSpan::log_exit(&ctx, status, None);
+                    Ok(response)
+                }
+                Ok(BoundedResponseBody::Passthrough { response }) => {
+                    debug!(
+                        trace_id = %ctx.trace_id,
+                        limit_bytes = MAX_BODY_LOG_SIZE,
+                        "MCP response body exceeded debug logging limit; streaming untouched"
+                    );
+                    RequestSpan::log_exit(&ctx, status, None);
+                    Ok(response)
+                }
                 Err(e) => {
                     warn!(trace_id = %ctx.trace_id, "Failed to read response body: {}", e);
-                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                    Err(StatusCode::INTERNAL_SERVER_ERROR)
                 }
-            };
-
-            // Log response summary at DEBUG level
-            if let Some(summary) = format_mcp_response(&body_bytes) {
-                debug!(
-                    trace_id = %ctx.trace_id,
-                    response = %summary,
-                    "MCP response"
-                );
             }
-
-            // Single exit log
-            RequestSpan::log_exit(&ctx, status, None);
-
-            // Reconstruct response
-            let response = Response::from_parts(parts, Body::from(body_bytes));
-
-            Ok(response)
         }
         .instrument(span)
         .await
@@ -301,35 +402,36 @@ pub async fn http_logging_middleware(request: Request, next: Next) -> Result<Res
 
             // Call next middleware/handler
             let response = next.run(request).await;
+            let status = response.status();
 
-            // Extract and log response
-            let (parts, body) = response.into_parts();
-            let status = parts.status;
-
-            let body_bytes = match body.collect().await {
-                Ok(collected) => collected.to_bytes(),
-                Err(e) => {
-                    warn!(trace_id = %ctx.trace_id, "Failed to read response body: {}", e);
-                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                }
-            };
-
-            // Log response body only if small enough
-            if !should_skip_body(&path) && !body_bytes.is_empty() && body_bytes.len() < 1000 {
-                debug!(
-                    trace_id = %ctx.trace_id,
-                    body = %format_body(&body_bytes, is_sensitive),
-                    "Response body"
-                );
+            // Skip buffering response bodies when DEBUG logging is disabled or body logging is skipped.
+            if should_skip_body(&path) || !tracing::enabled!(tracing::Level::DEBUG) {
+                RequestSpan::log_exit(&ctx, status.as_u16(), None);
+                return Ok(response);
             }
 
-            // Single exit log
-            RequestSpan::log_exit(&ctx, status.as_u16(), None);
-
-            // Reconstruct response
-            let response = Response::from_parts(parts, Body::from(body_bytes));
-
-            Ok(response)
+            // Bound response body collection for DEBUG logging.
+            match collect_response_body_bounded(response, MAX_NON_MCP_RESPONSE_LOG_SIZE).await {
+                Ok(BoundedResponseBody::Buffered { bytes, response }) => {
+                    if !bytes.is_empty() && bytes.len() < MAX_NON_MCP_RESPONSE_LOG_SIZE {
+                        debug!(
+                            trace_id = %ctx.trace_id,
+                            body = %format_body(&bytes, is_sensitive),
+                            "Response body"
+                        );
+                    }
+                    RequestSpan::log_exit(&ctx, status.as_u16(), None);
+                    Ok(response)
+                }
+                Ok(BoundedResponseBody::Passthrough { response }) => {
+                    RequestSpan::log_exit(&ctx, status.as_u16(), None);
+                    Ok(response)
+                }
+                Err(e) => {
+                    warn!(trace_id = %ctx.trace_id, "Failed to read response body: {}", e);
+                    Err(StatusCode::INTERNAL_SERVER_ERROR)
+                }
+            }
         }
         .instrument(span)
         .await
@@ -414,5 +516,252 @@ mod tests {
         // No result (notification ack)
         let no_result = br#"{}"#;
         assert_eq!(format_mcp_response(no_result), None);
+    }
+
+    struct LevelSubscriber(tracing::Level);
+
+    impl tracing::Subscriber for LevelSubscriber {
+        fn enabled(&self, metadata: &tracing::Metadata<'_>) -> bool {
+            *metadata.level() <= self.0
+        }
+        fn new_span(&self, _span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+            tracing::span::Id::from_u64(1)
+        }
+        fn record(&self, _span: &tracing::span::Id, _values: &tracing::span::Record<'_>) {}
+        fn record_follows_from(&self, _span: &tracing::span::Id, _follows: &tracing::span::Id) {}
+        fn event(&self, _event: &tracing::Event<'_>) {}
+        fn enter(&self, _span: &tracing::span::Id) {}
+        fn exit(&self, _span: &tracing::span::Id) {}
+    }
+
+    #[tokio::test]
+    async fn test_mcp_response_passes_through_without_buffering_when_debug_disabled() {
+        use axum::{middleware, routing::post, Router};
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tower::ServiceExt;
+        use tracing::instrument::WithSubscriber;
+
+        let polled_chunks = Arc::new(AtomicUsize::new(0));
+        let polled_in_handler = Arc::clone(&polled_chunks);
+
+        let app = Router::new()
+            .route(
+                "/mcp",
+                post(move || {
+                    let polled = Arc::clone(&polled_in_handler);
+                    async move {
+                        let stream = futures::stream::iter((0..4usize).map(move |i| {
+                            polled.fetch_add(1, Ordering::SeqCst);
+                            Ok::<_, std::io::Error>(Bytes::from(vec![b'a' + (i as u8); 512 * 1024]))
+                        }));
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Body::from_stream(stream))
+                            .unwrap()
+                    }
+                }),
+            )
+            .layer(middleware::from_fn(http_logging_middleware));
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app
+            .oneshot(req)
+            .with_subscriber(LevelSubscriber(tracing::Level::INFO))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        // Zero chunks pulled while inside the middleware when DEBUG is disabled.
+        assert_eq!(polled_chunks.load(Ordering::SeqCst), 0);
+
+        let collected = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(collected.len(), 4 * 512 * 1024);
+        assert_eq!(polled_chunks.load(Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn test_mcp_response_bounded_when_debug_enabled_content_length() {
+        use axum::{middleware, routing::post, Router};
+        use futures::StreamExt;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tower::ServiceExt;
+        use tracing::instrument::WithSubscriber;
+
+        let total_len = MAX_BODY_LOG_SIZE + 64 * 1024;
+        let polled_chunks = Arc::new(AtomicUsize::new(0));
+        let polled_in_handler = Arc::clone(&polled_chunks);
+
+        let app = Router::new()
+            .route(
+                "/mcp",
+                post(move || {
+                    let polled = Arc::clone(&polled_in_handler);
+                    async move {
+                        let stream = futures::stream::iter(vec![
+                            Ok::<_, std::io::Error>(Bytes::from(vec![b'x'; MAX_BODY_LOG_SIZE])),
+                            Ok::<_, std::io::Error>(Bytes::from(vec![b'y'; 64 * 1024])),
+                        ])
+                        .inspect(move |_| {
+                            polled.fetch_add(1, Ordering::SeqCst);
+                        });
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_LENGTH, total_len.to_string())
+                            .body(Body::from_stream(stream))
+                            .unwrap()
+                    }
+                }),
+            )
+            .layer(middleware::from_fn(http_logging_middleware));
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app
+            .oneshot(req)
+            .with_subscriber(LevelSubscriber(tracing::Level::DEBUG))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        // Content-Length > MAX_BODY_LOG_SIZE short-circuits before pulling any chunk.
+        assert_eq!(polled_chunks.load(Ordering::SeqCst), 0);
+
+        let collected = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(collected.len(), total_len);
+        assert!(collected[..MAX_BODY_LOG_SIZE].iter().all(|&b| b == b'x'));
+        assert!(collected[MAX_BODY_LOG_SIZE..].iter().all(|&b| b == b'y'));
+    }
+
+    #[tokio::test]
+    async fn test_mcp_response_bounded_when_debug_enabled_chunked_stream() {
+        use axum::{middleware, routing::post, Router};
+        use futures::StreamExt;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tower::ServiceExt;
+        use tracing::instrument::WithSubscriber;
+
+        // 6 chunks of 512 KiB = 3 MiB without Content-Length; should stop reading at chunk 3 (1.5 MiB > 1 MiB)
+        let chunk_size = 512 * 1024;
+        let num_chunks = 6usize;
+        let polled_chunks = Arc::new(AtomicUsize::new(0));
+        let polled_in_handler = Arc::clone(&polled_chunks);
+
+        let app = Router::new()
+            .route(
+                "/mcp",
+                post(move || {
+                    let polled = Arc::clone(&polled_in_handler);
+                    async move {
+                        let stream = futures::stream::iter((0..num_chunks).map(move |i| {
+                            Ok::<_, std::io::Error>(Bytes::from(vec![b'0' + (i as u8); chunk_size]))
+                        }))
+                        .inspect(move |_| {
+                            polled.fetch_add(1, Ordering::SeqCst);
+                        });
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Body::from_stream(stream))
+                            .unwrap()
+                    }
+                }),
+            )
+            .layer(middleware::from_fn(http_logging_middleware));
+
+        let req = Request::builder()
+            .method("POST")
+            .uri("/mcp")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app
+            .oneshot(req)
+            .with_subscriber(LevelSubscriber(tracing::Level::DEBUG))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        // Should stop buffering as soon as cumulative bytes exceed MAX_BODY_LOG_SIZE (3 chunks of 512 KiB),
+        // leaving chunks 4..6 unread until the downstream consumer reads the body.
+        assert_eq!(polled_chunks.load(Ordering::SeqCst), 3);
+
+        let collected = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(collected.len(), num_chunks * chunk_size);
+        for i in 0..num_chunks {
+            let slice = &collected[i * chunk_size..(i + 1) * chunk_size];
+            assert!(slice.iter().all(|&b| b == b'0' + (i as u8)));
+        }
+        assert_eq!(polled_chunks.load(Ordering::SeqCst), num_chunks);
+    }
+
+    #[tokio::test]
+    async fn test_non_mcp_response_passes_through_without_buffering_when_debug_disabled() {
+        use axum::{middleware, routing::get, Router};
+        use futures::StreamExt;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc,
+        };
+        use tower::ServiceExt;
+        use tracing::instrument::WithSubscriber;
+
+        let polled_chunks = Arc::new(AtomicUsize::new(0));
+        let polled_in_handler = Arc::clone(&polled_chunks);
+
+        let app = Router::new()
+            .route(
+                "/api/data",
+                get(move || {
+                    let polled = Arc::clone(&polled_in_handler);
+                    async move {
+                        let stream = futures::stream::iter(vec![Ok::<_, std::io::Error>(
+                            Bytes::from(vec![b'z'; 4096]),
+                        )])
+                        .inspect(move |_| {
+                            polled.fetch_add(1, Ordering::SeqCst);
+                        });
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .body(Body::from_stream(stream))
+                            .unwrap()
+                    }
+                }),
+            )
+            .layer(middleware::from_fn(http_logging_middleware));
+
+        let req = Request::builder()
+            .method("GET")
+            .uri("/api/data")
+            .body(Body::empty())
+            .unwrap();
+
+        let response = app
+            .oneshot(req)
+            .with_subscriber(LevelSubscriber(tracing::Level::INFO))
+            .await
+            .unwrap();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(polled_chunks.load(Ordering::SeqCst), 0);
+
+        let collected = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(collected.len(), 4096);
     }
 }
