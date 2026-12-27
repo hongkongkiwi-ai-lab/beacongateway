@@ -82,7 +82,7 @@ rmcp = { version = "3.12", features = [
 ] }
 
 # HTTP
-reqwest = { version = "0.13", features = ["json", "form", "rustls"] }
+reqwest = { version = "0.13", features = ["json", "form", "rustls", "socks"] }
 axum = { version = "0.8", features = ["macros"] }
 http-body-util = "0.1"
 

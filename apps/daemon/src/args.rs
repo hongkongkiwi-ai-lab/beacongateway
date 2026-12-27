@@ -84,6 +84,15 @@ pub struct Args {
     /// Disallow spawning local stdio MCP child processes (remote HTTP/SSE only).
     #[arg(long, env = "BEACONGW_DISABLE_STDIO", global = true, default_value_t = false)]
     pub disable_stdio: bool,
+
+    /// Route outbound HTTP/HTTPS/SOCKS requests through this proxy URL
+    /// (overrides MCP_PROXY, HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, SOCKS_PROXY).
+    #[arg(long, value_name = "URL", global = true)]
+    pub proxy: Option<String>,
+
+    /// Comma-separated hosts/CIDRs to bypass the proxy (overrides NO_PROXY / no_proxy).
+    #[arg(long, value_name = "LIST", global = true)]
+    pub no_proxy: Option<String>,
 }
 
 /// CLI-side mirror of `beacongw_runtime::KeyProviderPolicy`.

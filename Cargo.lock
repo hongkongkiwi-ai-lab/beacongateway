@@ -493,6 +493,7 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "beacongw-control",
+ "beacongw-core",
  "beacongw-gateway",
  "beacongw-runtime",
  "chrono",

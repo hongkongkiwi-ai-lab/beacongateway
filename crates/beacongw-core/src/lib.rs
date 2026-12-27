@@ -17,6 +17,7 @@ pub mod branding;
 pub mod domain;
 pub mod event_bus;
 pub mod log_redact;
+pub mod proxy;
 pub mod registry;
 pub mod repository;
 pub mod service;

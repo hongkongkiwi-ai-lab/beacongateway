@@ -1339,12 +1339,12 @@ async fn per_space_config_controls_registry_visibility() {
     );
 }
 
-// Silence unused-import warnings from helper imports that only some tests exercise.
-#[allow(dead_code)]
 // ---------------------------------------------------------------------------
 // What the approval dialog is shown, and what an approval writes
 // ---------------------------------------------------------------------------
 
+// Silence unused-import warnings from helper imports that only some tests exercise.
+#[allow(dead_code)]
 impl Fixture {
     /// Auto-approve every request, recording its payload for assertions.
     fn attach_recording_publisher(&self) -> Arc<std::sync::Mutex<Vec<ApprovalPayload>>> {

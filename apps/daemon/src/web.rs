@@ -284,10 +284,13 @@ pub async fn start(
     }
     if let Ok(raw) = env::var("BEACONGW_AUTH_WEBHOOK") {
         let url = valid_origin(&raw).map_err(|_| anyhow::anyhow!("invalid webhook URL"))?;
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(8))
-            .build()?;
+        let client = beacongw_core::proxy::apply_proxy(
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(8)),
+        )
+        .map_err(|e| anyhow::anyhow!("invalid proxy configuration: {e}"))?
+        .build()?;
         tokio::spawn(notify(control, client, url, origin));
     }
     Ok(())

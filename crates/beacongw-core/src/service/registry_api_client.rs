@@ -210,11 +210,14 @@ pub struct RegistryApiClient {
 impl RegistryApiClient {
     /// Create a new Registry API client
     pub fn new(base_url: String) -> Self {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .user_agent("Beacon Gateway/1.0")
-            .build()
-            .expect("Failed to build HTTP client");
+        let client = crate::proxy::apply_proxy(
+            reqwest::Client::builder()
+                .timeout(Duration::from_secs(30))
+                .user_agent("Beacon Gateway/1.0"),
+        )
+        .expect("Failed to configure HTTP proxy")
+        .build()
+        .expect("Failed to build HTTP client");
 
         let bundle_keys = if is_official_registry(&base_url) {
             official_bundle_keys()

@@ -6,6 +6,62 @@ Manage upstream MCP servers, OAuth, clients and permissions from the [embedded l
 
 This fork adds per-server HTTP endpoints, declarative server configuration and an optional registry to the upstream daemon. The desktop app is unchanged. The badges and downloads below refer to upstream.
 
+## Hosting Modes
+
+- **HTTP Gateway Server (`beacongw-server`)** — Serves Streamable HTTP MCP at `http://127.0.0.1:45818/mcp` (and per-server `/s/<id>/mcp`), health checks at `/health`, and the embedded management web console on port `45820`.
+- **MCP Stdio Bridge (`beacongw bridge`)** — Exposes a stdio JSON-RPC MCP transport bridged to the running gateway (`beacongw bridge --unified`, `beacongw bridge <server-id>`, or `beacongw bridge --portal <id>`).
+- **Operator CLI (`beacongw`)** — Manages servers, spaces, clients, workspaces, and daemon lifecycle over the local control socket.
+
+### Docker & Apple Container
+
+Build and run the headless gateway image (`Dockerfile` + `.dockerignore`):
+
+```bash
+# Docker
+docker build -t beacongateway .
+docker run -d --name beacongateway \
+  -p 45818:45818 -p 45820:45820 \
+  -v beacongw-data:/data \
+  beacongateway
+
+# Apple Container (macOS)
+container build -t beacongateway .
+container run -d --name beacongateway \
+  -p 45818:45818 -p 45820:45820 \
+  -v beacongw-data:/data \
+  beacongateway
+```
+
+Verify the server is healthy:
+
+```bash
+curl -fsS http://127.0.0.1:45818/health
+```
+
+## Outbound Proxy Support
+
+Both `beacongw-server` and `beacongw` support HTTP, HTTPS, and SOCKS (`http://`, `https://`, `socks5://`, `socks5h://`, `socks4://`, `socks4a://`) proxies for all outbound upstream MCP, OAuth, registry, peer, and webhook requests.
+
+### Flags & Precedence
+
+1. **CLI flags (highest priority):** `--proxy <URL>` and `--no-proxy <LIST>` override all proxy environment variables.
+2. **`MCP_PROXY` / `mcp_proxy`:** Routes all schemes when `--proxy` is not set.
+3. **Standard environment variables:** `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, and `NO_PROXY` (case-insensitive; uppercase takes precedence over lowercase).
+
+```bash
+# Route all outbound gateway traffic via a SOCKS5 proxy
+beacongw-server --proxy socks5h://127.0.0.1:1080 --no-proxy localhost,127.0.0.1
+
+# Or pass via environment variables in Docker / Apple Container
+docker run -d --name beacongateway \
+  -p 45818:45818 -p 45820:45820 \
+  -e MCP_PROXY=http://proxy.internal:8080 \
+  -e NO_PROXY=localhost,127.0.0.1 \
+  beacongateway
+```
+
+> **Override warning:** If both `--proxy` and any proxy environment variable (`MCP_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`) are set — or both `--no-proxy` and `NO_PROXY`/`no_proxy` are set — a warning listing the overridden variable names is printed to `stderr` (never `stdout`, keeping MCP stdio framing intact) with any embedded proxy credentials redacted (`user:pass@` → `***@`).
+
 ---
 
 # Beacon Gateway
