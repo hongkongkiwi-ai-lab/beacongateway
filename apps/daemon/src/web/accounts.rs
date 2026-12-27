@@ -134,6 +134,10 @@ pub(super) async fn run(admin: &Admin, p: Value, preview: bool) -> Result<Value>
             }
         }
     }
+    let audible = audible::supported(&source, &admin.control.runtime.data_dir);
+    if audible {
+        fields.remove("AUDIBLE_MCP_LAZY");
+    }
     if preview {
         return Ok(
             json!({"fields":fields,"stdio":stdio,"needs_args":needs_args,"needs_url":needs_url,"registration":registration}),
@@ -211,6 +215,17 @@ pub(super) async fn run(admin: &Admin, p: Value, preview: bool) -> Result<Value>
             params
                 .env
                 .insert(key.into(), home.join(child).to_string_lossy().into_owned());
+        }
+        if audible {
+            // An inherited auth file or JSON would override the private profile.
+            for key in audible::HOST_SETTINGS {
+                params.env.insert(key.into(), String::new());
+            }
+            params.env.insert(
+                "AUDIBLE_CONFIG_DIR".into(),
+                home.join(".audible").to_string_lossy().into_owned(),
+            );
+            params.env.insert("AUDIBLE_MCP_LAZY".into(), "true".into());
         }
         created_home = Some(home);
     }

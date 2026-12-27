@@ -21,6 +21,11 @@ dialog.close = () => {
   dialog.open = false;
   dialog.dispatchEvent(new w.Event("close"));
 };
+let template = { fields: [] },
+  created,
+  enabled,
+  authenticated;
+
 let tags = ["books"];
 let status = "authenticating",
   submitted,
@@ -42,7 +47,7 @@ const auth = {
 w.fetch = async (path, opts) => {
   const p = JSON.parse(opts.body);
   const routes = {
-    "servers.authenticate": auth,
+    "servers.authenticate": { ...auth, ...p },
     "servers.auth-status": { status },
     "servers.callback": { accepted: true },
     "servers.list": [{ ...target, id: "one", name: "Demo", status, enabled: true }, ...extra],
@@ -66,25 +71,43 @@ w.fetch = async (path, opts) => {
     "manage.respond": {},
     "manage.rename-account": {},
     "manage.add-alias": {},
-    "manage.account-template": { fields: [] },
-    "manage.account": { ...target, server_id: "demo--personal" },
+    "manage.account-template": template,
+    "servers.create": { ...target, server_id: "audible" },
+    "servers.add": { ...target, server_id: "music" },
+    "servers.enable": p.server_id === "audible--work"
+      ? { ...p, status: "connected", audible_login: true }
+      : { ...p, status: "auth_required" },
+    "registry.list": [
+      { id: "demo", name: "Demo", transport: "http" },
+      { id: "music", name: "Music", transport: "stdio", installed: true },
+    ],
+    "manage.account": { ...target, server_id: p.server_id + "--" + p.name?.toLowerCase() },
     status: { gateway_url: "loopback", version: "test" },
     "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
     "clients.list": [{ id: "mcp_test", name: "Test client" }],
     policy: { servers: { demo: target.space_id }, managed: [], clients, bindings: {}, limits: {} },
     stats: {
-      events: [{
-        actor: "Test client", credential: "Test client", server: "demo",
-        at: Date.now(), outcome: "ok", action: "Tool call",
-      }],
+      events: [
+        {
+          actor: "Test client",
+          credential: "Test client",
+          server: "demo",
+          at: Date.now(),
+          outcome: "ok",
+          action: "Tool call",
+        },
+      ],
     },
     ping: {},
   };
   const method = path.slice(5);
   assert.ok(method in routes, method);
+  if (method === "servers.create" || method === "servers.add") created = p;
+  if (method === "servers.enable") enabled = p;
+  if (method === "servers.authenticate") authenticated = p;
   if (method === "servers.auth-status") {
     checks++;
-    assert.deepEqual(p, target);
+    assert.deepEqual(p, authenticated);
   }
   if (method.startsWith("manage.audible-")) audible = { method, ...p };
   if (method === "manage.tags") {
@@ -179,6 +202,18 @@ try {
   assert.equal(audible.method, "manage.audible-finish");
   assert.equal(audible.id, "flow");
   assert.equal(secret.value, "");
+  template = { fields: [], stdio: true };
+  const row = [...w.document.querySelectorAll("#rows .row")].find(
+    (item) => item.server.server_id === "audible"
+  );
+  await [...row.querySelectorAll("button")].find((b) => b.textContent === "Add account").onclick();
+  find("[name=account_name]").value = "Work";
+  await find("dialog form").onsubmit(new w.Event("submit"));
+  assert.match(find("#detail").textContent, /audible--work/);
+  await click("Start sign-in");
+  assert.equal(audible.server_id, "audible--work");
+  dialog.close();
+  template = { fields: [] };
   extra = [];
   await click("Stats");
   assert.match(find("#rows").textContent, /Test client/);
@@ -189,8 +224,42 @@ try {
   await click("Servers");
   assert.equal(find(".scope-note"), null);
   await click("Add server");
-  assert.equal(find("[name=account_name]").required, false);
+  const field = (key) => find("dialog [name=" + key + "]");
+  const submit = () => find("dialog form").onsubmit(new w.Event("submit"));
+  assert.equal(field("account_name").required, false);
+  assert.ok(field("command").disabled);
+  field("server_id").value = "audible";
+  field("url").value = "https://audible.example/mcp";
+  await click("Add header");
+  find('[aria-label="header name"]').value = "Authorization";
+  find('[aria-label="header value"]').value = "test-value";
+  await submit();
+  assert.deepEqual(created, {
+    space_id: target.space_id,
+    server_id: "audible",
+    enable: false,
+    url: "https://audible.example/mcp",
+    headers: { Authorization: "test-value" },
+    inputs: {},
+  });
+  assert.deepEqual(enabled, { ...target, server_id: "audible" });
+  assert.deepEqual(authenticated, enabled);
   dialog.close();
+  await click("Add server");
+  field("server_id").value = "local";
+  field("url").value = "https://unused.example";
+  field("transport").value = "stdio";
+  field("transport").onchange();
+  assert.ok(field("url").disabled);
+  field("command").value = "helper";
+  await click("Add argument");
+  find('[aria-label="argument value"]').value = "two words";
+  field("start").value = "disabled";
+  await submit();
+  assert.deepEqual(created.args, ["two words"]);
+  assert.equal(created.url, undefined);
+  assert.equal(created.command, "helper");
+  assert.ok(!dialog.open);
   for (const [action, field, value] of [
     ["Rename account", "name", "Work"],
     ["Add alias", "alias", "mailbox"],
@@ -203,10 +272,55 @@ try {
     assert.equal(account[field], value);
   }
   await click("Add account");
-  find("[name=name]").value = "Personal";
+  assert.ok(field("account_name").required);
+  assert.ok(field("server_id").readOnly);
+  assert.ok(field("transport").disabled);
+  field("account_name").value = "Personal";
   find("[name=start]").value = "disabled";
   await find("dialog form").onsubmit(new w.Event("submit"));
   assert.equal(account.name, "Personal");
+  assert.ok(!dialog.open);
+  assert.equal(enabled.server_id, "audible");
+  await click("Catalog");
+  await click("Install");
+  assert.equal(field("server_id").value, "music");
+  field("start").value = "disabled";
+  await submit();
+  assert.equal(created.server_id, "music");
+  template = { fields: ["Authorization"], needs_url: true };
+  await click("Add account");
+  field("account_name").value = "Personal";
+  field("url").value = "https://new.example/mcp";
+  assert.equal(field("v_Authorization").value, "");
+  field("v_Authorization").value = "new-token";
+  await submit();
+  assert.deepEqual(account.values, { Authorization: "new-token" });
+  assert.deepEqual(enabled, { ...target, server_id: "demo--personal" });
+  assert.deepEqual(authenticated, enabled);
+  dialog.close();
+  await click("Servers");
+  template = {
+    stdio: true,
+    needs_args: true,
+    registration: true,
+    fields: ["GOOGLE_MCP_CLIENT_ID", "GOOGLE_MCP_CLIENT_SECRET", "TOKEN"],
+  };
+  await click("Add account");
+  field("account_name").value = "Work";
+  assert.ok(field("v_GOOGLE_MCP_CLIENT_SECRET").disabled);
+  field("registration").value = "new";
+  field("registration").onchange();
+  assert.ok(field("v_GOOGLE_MCP_CLIENT_SECRET").required);
+  field("v_GOOGLE_MCP_CLIENT_SECRET").value = "unused";
+  field("registration").value = "shared";
+  field("registration").onchange();
+  field("v_TOKEN").value = "fresh";
+  find('[aria-label="argument value"]').value = "--stdio";
+  field("start").value = "disabled";
+  await submit();
+  assert.deepEqual(account.args, ["--stdio"]);
+  assert.deepEqual(account.values, { TOKEN: "fresh" });
+  assert.equal(account.reuse_registration, true);
   await w.start(target);
   await settle();
   const input = find("details input");

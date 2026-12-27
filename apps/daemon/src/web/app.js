@@ -91,6 +91,7 @@ function form(title, fields, submit, initial = {}, hint = '') {
     try {
       const data = {};
       for (const [key, node, kind] of inputs) {
+        if (node.disabled) continue;
         const v = node.value.trim();
         if (!v) continue;
         data[key] =
@@ -108,23 +109,7 @@ function form(title, fields, submit, initial = {}, hint = '') {
 }
 
 async function run(method, p = {}, show = false) {
-  let result;
-  try {
-    result = await api(method, p);
-  } catch (error) {
-    if (
-      method === 'servers.create' &&
-      (await api('servers.list', { space_id: p.space_id })).some(
-        (row) => row.server_id === p.server_id && !row.enabled
-      )
-    ) {
-      dialog.close();
-      report(new Error('Server saved but connection failed. ' + error.message));
-      await refresh();
-      return;
-    }
-    throw error;
-  }
+  const result = await api(method, p);
   if (show || result?.api_key)
     view(
       result?.api_key ? 'Save this key now' : 'Result',
@@ -296,28 +281,35 @@ async function signInServer(p) {
   check();
 }
 
-async function addAccount(s, target) {
-  const template = await api('manage.account-template', target),
-    fields = [['name', 'Account name (for example Personal or Work)']];
-  if (template.needs_url) fields.push(['url', 'New account endpoint URL']);
-  if (template.needs_args)
-    fields.push(json('args', 'Command arguments for this account', false));
-  if (template.registration)
+// Custom servers, catalog installs and extra accounts share one editor. The
+// account template supplies field names only. Saved secrets stay on the daemon.
+async function serverSetup(sp, definition, additional = false) {
+  const target = { ...sp, server_id: definition?.id };
+  const template = additional ? await api('manage.account-template', target) : null;
+  const transport = template ? (template.stdio ? 'stdio' : 'http') : definition?.transport;
+  const fields = [
+    serverField,
+    ['account_name', 'Account name', 'text', !additional],
+    [
+      'transport',
+      'Connection',
+      [
+        ['URL (HTTP)', 'http'],
+        ['Command (stdio)', 'stdio'],
+      ],
+    ],
+  ];
+  if (template?.registration)
     fields.push([
       'registration',
       'Google OAuth application',
       [
-        ['use the same app with a separate Google login', 'shared'],
-        ['use a different OAuth application', 'new'],
+        ['Same app, separate Google login', 'shared'],
+        ['Different OAuth application', 'new'],
       ],
     ]);
-  for (const key of template.fields)
-    fields.push([
-      'v_' + key,
-      (template.stdio ? 'Environment: ' : 'Header: ') + key,
-      'password',
-      true,
-    ]);
+  if (!definition || template?.needs_url) fields.push(['url', 'HTTP URL']);
+  if (!definition) fields.push(['command', 'Stdio command']);
   fields.push([
     'start',
     'After saving',
@@ -326,93 +318,202 @@ async function addAccount(s, target) {
       ['Keep disabled', 'disabled'],
     ],
   ]);
+
   const f = form(
-    'Add account to ' + s.name,
+    additional ? 'Add account' : definition ? 'Install server' : 'Add server',
     fields,
-    async (d) => {
-      const values = Object.fromEntries(
-          template.fields.map((key, i) => [key, d['v_' + key]]).filter(([, v]) => v)
-        ),
-        result = await api('manage.account', {
+    async ({ server_id, account_name, url, command, registration, start }) => {
+      const stdio = controls.transport.value === 'stdio';
+      const args = stdio && argumentsList ? argumentsList.read() : undefined;
+      if (template?.needs_args && !args.length)
+        throw Error('Add the command arguments for this account.');
+      const credentials = stdio ? environment : headers;
+      const values = credentials ? credentials.read() : undefined;
+      let saved;
+      if (template) {
+        saved = await api('manage.account', {
           ...target,
-          name: d.name,
-          url: d.url,
-          args: d.args,
+          name: account_name,
+          url,
+          args,
           values,
-          reuse_registration: d.registration !== 'new',
-        }),
-        account = { space_id: target.space_id, server_id: result.saved.server_id };
-      if (d.start === 'disabled') {
-        dialog.close();
-        report('Saved ' + result.saved.server_id);
-        await refresh();
-        return;
+          reuse_registration: registration !== 'new',
+        });
+      } else if (definition) {
+        saved = await api('servers.add', { ...target, account_name, inputs: inputs.read() });
+      } else {
+        saved = await api('servers.create', {
+          ...sp,
+          server_id,
+          account_name,
+          enable: false,
+          inputs: inputs.read(),
+          ...(stdio ? { command, args, env: values } : { url, headers: values }),
+        });
       }
-      modal(
-        'Connecting ' + d.name,
-        el('p', 'Approve access if a browser window opens. You can close this dialog while Beacon Gateway connects.'),
-        el('progress')
-      );
-      const progress = detail.firstChild;
-      try {
-        const result = await api('servers.enable', account);
-        if (!dialog.open || !detail.contains(progress)) return;
-        if (result.status === 'auth_required') await signInServer(account);
-        else {
-          dialog.close();
-          report(result.saved.server_id + ' connected');
-          await refresh();
-        }
-      } catch (e) {
-        if (!dialog.open || !detail.contains(progress)) return;
-        modal(
-          'Account saved',
-          el(
-            'p',
-            'Check the configuration for ' +
-              result.saved.server_id +
-              ' and retry from its server entry.'
-          ),
-          el('p', e.message, 'danger')
-        );
-        await refresh();
-      }
+      if (!dialog.open || !detail.contains(f)) return refresh();
+      await finishSetup(saved, start);
     },
-    {},
-    'Each account has its own sign-in and credentials. Enter fresh values only if existing access tokens should not be copied.' +
-      (template.stdio
-        ? ' Local helpers get a private home directory. Confirm the identity used by helpers that manage their own login.'
-        : '')
+    definition ? { server_id: definition.id, transport } : {},
+    template
+      ? 'Use a new name and sign in separately. Existing access tokens are never copied.' +
+          (template.stdio ? ' Local commands get a private home directory.' : '')
+      : definition
+        ? 'Review this definition and publisher before enabling it.'
+        : ''
   );
-  const input = detail.querySelector('[name="name"]'),
-    preview = el('small');
-  input.after(preview);
-  input.oninput = () => {
-    const suffix = input.value
-      .toLowerCase()
-      .match(/[a-z0-9]+/g)
-      ?.join('-');
-    preview.textContent = suffix ? '/servers/' + s.server_id + '--' + suffix + '/mcp' : '';
+  const controls = f.elements;
+  controls.server_id.readOnly = !!definition;
+  controls.transport.disabled = !!definition;
+  controls.account_name.placeholder = additional ? 'Personal or Work' : 'Default (optional)';
+  if (additional) {
+    const preview = el('small');
+    controls.account_name.after(preview);
+    controls.account_name.oninput = () => {
+      const suffix = controls.account_name.value
+        .toLowerCase()
+        .match(/[a-z0-9]+/g)
+        ?.join('-');
+      preview.textContent = suffix ? definition.id + '--' + suffix : '';
+    };
+  }
+
+  const before = controls.start.parentElement;
+  const warning = el('small', "Only run trusted commands. They use the daemon's permissions.");
+  before.before(warning);
+  const argumentsList = (!definition || template?.needs_args) && setupRows(before, 'argument');
+  const environment =
+    (!definition || template?.stdio) && setupRows(before, 'environment variable', template);
+  const headers =
+    (!definition || (template && !template.stdio)) && setupRows(before, 'header', template);
+  const inputs = !template && setupRows(before, 'input');
+  if (template?.needs_args) argumentsList.add();
+  function update() {
+    const stdio = controls.transport.value === 'stdio';
+    warning.hidden = !stdio;
+    for (const [node, hidden] of [
+      [controls.command, !stdio],
+      [controls.url, stdio],
+    ]) {
+      if (node) node.parentElement.hidden = node.disabled = hidden;
+    }
+    if (argumentsList) argumentsList.box.hidden = !stdio;
+    if (environment) environment.box.hidden = !stdio;
+    if (headers) headers.box.hidden = stdio;
+    if (controls.registration) {
+      for (const key of ['GOOGLE_MCP_CLIENT_ID', 'GOOGLE_MCP_CLIENT_SECRET']) {
+        const field = controls.namedItem('v_' + key);
+        if (!field) continue;
+        field.parentElement.hidden = field.disabled = controls.registration.value === 'shared';
+        field.required = !field.disabled;
+      }
+    }
+  }
+  controls.transport.onchange = update;
+  if (controls.registration) controls.registration.onchange = update;
+  update();
+  (definition ? controls.account_name : controls.server_id).focus();
+}
+
+function setupRows(before, kind, template) {
+  const box = el('div');
+  before.before(box);
+  const args = kind === 'argument';
+  function append(key) {
+    const row = el('div', null, 'setup-row');
+    const value = el('input');
+    value.autocomplete = 'off';
+    value.spellcheck = false;
+    if (!args) value.type = 'password';
+    if (key !== undefined) {
+      const label = el('label', key);
+      value.name = 'v_' + key;
+      label.append(value);
+      box.append(label);
+      return;
+    }
+    if (!args) {
+      const name = el('input');
+      name.placeholder = 'Name';
+      name.setAttribute('aria-label', kind + ' name');
+      row.append(name);
+    }
+    value.placeholder = args ? 'One argument' : 'Value';
+    value.setAttribute('aria-label', kind + ' value');
+    row.append(
+      value,
+      button('Remove', () => row.remove())
+    );
+    box.insertBefore(row, add);
+    row.firstChild.focus();
+  }
+  const add = button('Add ' + kind, () => append());
+  if (template && !args) {
+    for (const key of template.fields) append(key);
+  } else box.append(add);
+  return {
+    box,
+    add: () => append(),
+    read() {
+      if (template && !args)
+        return Object.fromEntries(
+          [...box.querySelectorAll('input:enabled')]
+            .filter((node) => node.value)
+            .map((node) => [node.name.slice(2), node.value])
+        );
+      const rows = [...box.querySelectorAll('.setup-row')];
+      if (args) return rows.map((row) => row.firstChild.value);
+      const entries = new Map();
+      for (const row of rows) {
+        const [name, value] = row.querySelectorAll('input');
+        const key = name.value.trim();
+        if (!key || entries.has(key)) throw Error('Enter a unique ' + kind + ' name.');
+        entries.set(key, value.value);
+      }
+      return Object.fromEntries(entries);
+    },
   };
-  if (template.registration) {
-    const app = detail.querySelector('[name="registration"]');
-    app.onchange = () =>
-      template.fields.forEach((key, i) => {
-        if (!['GOOGLE_MCP_CLIENT_ID', 'GOOGLE_MCP_CLIENT_SECRET'].includes(key)) return;
-        const field = detail.querySelector('[name="v_' + key + '"]');
-        field.parentElement.hidden = app.value === 'shared';
-        field.required = app.value === 'new';
-      });
-    app.onchange();
+}
+
+async function finishSetup({ space_id, server_id, enabled }, start) {
+  const target = { space_id, server_id };
+  if (start === 'disabled') {
+    if (enabled) await api('servers.disable', target);
+    dialog.close();
+    report('Saved ' + server_id);
+    return refresh();
+  }
+  const progress = el('progress');
+  modal(
+    'Connecting ' + server_id,
+    el('p', 'Approve access if a browser window opens.'),
+    progress
+  );
+  try {
+    const result = await api('servers.enable', target).catch(async (error) => {
+      // Enabling sets the flag before connecting. Leave failed setups disabled.
+      await api('servers.disable', target);
+      throw error;
+    });
+    if (!dialog.open || !detail.contains(progress)) return;
+    if (result.audible_login) audibleLogin(target);
+    else if (result.status === 'auth_required') await signInServer(target);
+    else {
+      dialog.close();
+      report(server_id + ' connected');
+    }
+  } catch (e) {
+    if (dialog.open && detail.contains(progress))
+      modal(
+        'Account saved',
+        el('p', 'Check the configuration for ' + server_id + ' and retry from Servers.'),
+        el('p', e.message, 'danger')
+      );
+  } finally {
+    await refresh();
   }
 }
 
-const accountNameField = [
-  'account_name',
-  'Account name (optional, defaults to Default)',
-  'text',
-  true,
-];
 const endpoint = (id) => '/servers/' + id + '/mcp';
 const accountTitle = (s, paths) => {
   const label =
@@ -646,7 +747,7 @@ function audibleLogin(p) {
   const label = el('label', 'Audible marketplace');
   label.append(market);
   modal('Sign in to Audible', label,
-    el('p', 'This updates the default Audible profile on the gateway host. Other spaces using that profile will share this login.'),
+    el('p', p.server_id !== 'audible' ? 'Sign in for ' + p.server_id + '. This account has its own Audible profile.' : 'This updates the default Audible profile on the gateway host. Other spaces using that profile will share this login.'),
     button('Start sign-in', async () => {
       const { id, url } = await api('manage.audible-start', { ...p, locale: market.value });
       const target = { ...p, id };
@@ -823,6 +924,10 @@ async function render(ticket) {
       ? sp
       : {}
   );
+  if (current === 'Catalog') {
+    const installed = new Set((await api('servers.list', sp)).map((s) => s.server_id));
+    for (const d of data) d.installed = installed.has(d.id);
+  }
   const policy = await api('policy');
   if (ticket !== epoch) return;
 
@@ -908,25 +1013,7 @@ async function render(ticket) {
         return r.dataset.status === f;
       }
     );
-    const create = edit(
-      'Add server',
-      'servers.create',
-      [
-        serverField,
-        accountNameField,
-        ['url', 'HTTP URL', 'text', true],
-        ['command', 'Stdio command', 'text', true],
-        json('args', 'Arguments'),
-        json('headers', 'Headers'),
-        json('env', 'Environment'),
-        json('inputs', 'Inputs'),
-      ],
-      { ...sp, enable: true },
-      {},
-      'Enter a URL or a trusted executable. Commands run with the daemon\'s permissions.',
-      'primary'
-    );
-    add(create);
+    add(button('Add server', () => serverSetup(sp), 'primary'));
     const ids = new Set(data.map((s) => s.server_id)),
       parent = (id) => (id.split('--')[0] !== id && ids.has(id.split('--')[0]) ? id.split('--')[0] : id);
     const ordered = [...data].sort(compareServers(libraryView().sort, parent));
@@ -952,7 +1039,7 @@ async function render(ticket) {
         tools.splice(
           1,
           0,
-          button('Add account', () => addAccount(s, p))
+          button('Add account', () => serverSetup(sp, { id: s.server_id }, true))
         );
       const login = loginAction(s, p);
       if (login) tools.unshift(login);
@@ -1674,14 +1761,10 @@ async function render(ticket) {
         d.id + ' · ' + d.transport,
         [
           button('Details', () => view(d.name, d)),
-          edit(
-            'Install',
-            'servers.add',
-            [accountNameField, json('inputs', 'Inputs')],
-            { ...sp, server_id: d.id },
-            {},
-            'Review this definition and publisher before enabling it.',
-            d.installed ? '' : 'primary'
+          button(
+            d.installed ? 'Add account' : 'Install',
+            () => serverSetup(sp, d, d.installed),
+            'primary'
           ),
         ],
         d.installed ? 'installed' : ''

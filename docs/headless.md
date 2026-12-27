@@ -143,12 +143,20 @@ On **Add server** or **Install**, enter an optional account name. Leaving it
 blank uses **Default**. The server ID stays permanent for credentials,
 permissions, tool prefixes and existing client URLs.
 
-Choose **Servers → Add account** on the source row. Enter a name such as
+Choose **Add account** on the source row in **Servers** or **Catalog**.
+The same setup form keeps the server ID and connection type fixed. Enter
+each command argument in its own row, including arguments containing spaces.
+Existing access tokens are never filled in. Enter a name such as
 Personal or Work, supply any new credentials, then connect or save disabled.
 For example, adding Work to `gmail` creates `gmail--work`. Its default-space
 route is `/servers/gmail--work/mcp`. Give clients a separate key limited to
 that ID. Existing unrestricted aggregate clients may see the new account
 after it connects. Review their permissions before enabling it.
+
+For the standard local `audible` installation, choose **Connect now** to
+open the same marketplace and Amazon sign-in dialog for each account.
+New accounts store their Audible profile in a private directory. The
+original installation continues to use the host’s default profile.
 
 Under **Manage → Account name and aliases**, rename an account or add
 another path. For example, renaming Personal to Work makes

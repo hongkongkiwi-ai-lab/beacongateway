@@ -220,7 +220,19 @@ def bridge_check(signed_in, route="demo"):
 def audible_checks(space):
     helper = root / "audible-mcp"
     helper.write_text("""#!/usr/bin/env python3
-import json, sys
+import json, os, sys
+from pathlib import Path
+if os.environ.get("AUDIBLE_CONFIG_DIR"):
+    assert not os.getenv("AUDIBLE_AUTH_FILE")
+    config = Path(os.environ["AUDIBLE_CONFIG_DIR"])
+    assert config == Path.home() / ".audible"
+    assert config.parent.parent == Path(__file__).parent / "accounts"
+    marker = config.parent / "test-login"
+    if len(sys.argv) > 1:
+        assert marker.exists()
+        marker.write_text("signed-in")
+    elif not marker.exists():
+        marker.write_text("started")
 if sys.argv[1:] == ["auth", "--profile", "default", "--locale", "uk"]:
     print("https://www.amazon.co.uk/ap/signin", flush=True)
     assert input() == "https://www.amazon.co.uk/ap/maplanding?openid.oa2.authorization_code=test"
@@ -249,6 +261,16 @@ for line in sys.stdin:
         assert e.code == 400
     else:
         raise AssertionError("Reused Audible sign-in")
+    assert not api("manage.account-template", target)["fields"]
+    saved = api("manage.account", dict(**target, name="Work"))
+    other = dict(server_id=saved["server_id"], space_id=space)
+    assert api("servers.enable", other)["audible_login"]
+    second = api("manage.audible-start", dict(**other, locale="uk"))
+    params["id"] = second["id"]
+    rejected("manage.audible-finish", params)
+    api("manage.audible-finish", dict(params, **other))
+    assert [p.read_text() for p in (root / "accounts").glob("*/test-login")] == ["signed-in"]
+    api("servers.remove", other)
     api("servers.remove", target)
     print("Audible sign-in, reconnect and replay protection passed")
 
@@ -413,6 +435,7 @@ with (
     config.write_text("[servers]\n")
     env = dict(
         os.environ,
+        AUDIBLE_AUTH_FILE=str(root / "host-profile.json"),
         BEACONGW_ADMIN_TOKEN_FILE=str(root / "token"),
         BEACONGW_ADMIN_PORT=str(p),
         BEACONGW_WEB_CALLBACK="1",
