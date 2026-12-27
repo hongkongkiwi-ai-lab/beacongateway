@@ -15,7 +15,7 @@ const TTL: Duration = Duration::from_secs(300);
 #[derive(Default)]
 pub(super) struct Cache(Mutex<VecDeque<(Instant, String, Vec<Value>)>>);
 impl Cache {
-    fn read(&self, key: &str) -> Option<Vec<Value>> {
+    pub(super) fn read(&self, key: &str) -> Option<Vec<Value>> {
         let mut items = self.0.lock().expect("search cache");
         items.retain(|(at, _, _)| at.elapsed() < TTL);
         items
@@ -23,7 +23,7 @@ impl Cache {
             .find(|(_, k, _)| k == key)
             .map(|(_, _, v)| v.clone())
     }
-    fn insert(&self, key: String, hits: Vec<Value>) {
+    pub(super) fn insert(&self, key: String, hits: Vec<Value>) {
         let mut items = self.0.lock().expect("search cache");
         items.retain(|(_, k, _)| k != &key);
         if items.len() >= 128 {

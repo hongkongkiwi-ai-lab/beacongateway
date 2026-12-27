@@ -17,6 +17,7 @@ use zeroize::Zeroizing;
 
 mod accounts;
 pub(crate) mod audible;
+mod library;
 mod manage;
 mod peers;
 mod routes;
@@ -251,6 +252,8 @@ pub async fn start(
                         [("content-type", "text/javascript")],
                         concat!(
                             include_str!("web/common.js"),
+                            "\n",
+                            include_str!("web/library.js"),
                             "\n",
                             include_str!("web/app.js")
                         ),

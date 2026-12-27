@@ -72,6 +72,14 @@ return { warnings, trains };
 
 `call(name, args)` runs a single step. Use normal synchronous JavaScript for conditions, iteration, filtering and aggregation. Results prefer structured content, then a single text block parsed as JSON if possible, otherwise plain text or an array of content blocks. The final result is JSON text. An error stops the workflow. Parallel siblings may already have run. There is no rollback.
 
+### Reusing workflows and public results
+
+In **Portals**, edit a native code-only portal and add a `workflows` map such as `{"check":"return call(\"alpha_ping\")"}`. Discover names with `query_tools({"query":"@workflows"})` and run one with `execute_code({"code":"@check"})`. Each operation still checks the current client's grants and approvals. Keep credentials out of workflow bodies. A portal accepts up to 64 named bodies, each up to 16 KiB.
+
+To cache a public, repeatable lookup for five minutes, include it in both `code_reads` and `cache_reads`, for example `{"open-library":["get_work"]}`. Caching is opt-in. Only use public data and public arguments. Results stay in memory, scoped to space, client, session, grants, server, operation and arguments. Pinned direct calls, peer calls, errors, writes, keys over 4 KiB and results over 64 KiB skip this cache.
+
+Run `uv run --with tiktoken scripts/audit-unified.py --key-file "$CLIENT_KEY_FILE" --tokens` to check discovery after installing or updating servers. It pages through the authorized catalog and validates each exact schema without executing tools. It measures advertised JSON and discovery payloads, excluding model messages and transport overhead.
+
 ### Recovering from a failed operation
 
 The native gateway returns a short explanation and MCP `structuredContent` for backend failures in `execute_code` and pinned operations. Look for `code`, `server`, `tool`, `action`, `readOnly` and `retry`. Only an authorized server with pending gateway OAuth can supply a gateway-generated `authUrl`. Clients advertising URL elicitation receive MCP error `-32042` with the sign-in request. Other clients can show the text and link. A session managed by a local MCP may require its own login command.

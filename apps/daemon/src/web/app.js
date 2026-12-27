@@ -1,6 +1,6 @@
 'use strict';
 const needsAttention = (s) =>
-  s.enabled && (s.recovery || s.status === 'auth_required' || s.status === 'error');
+  s.enabled && (s.expiring || s.recovery || s.status === 'auth_required' || s.status === 'error');
 let lastAttention = new Set();
 const groups = {
   Gateway: ['Servers', 'Peers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
@@ -826,6 +826,24 @@ async function render(ticket) {
   const policy = await api('policy');
   if (ticket !== epoch) return;
 
+  if (current === 'Servers') {
+    const index = await api('manage.server-index', sp);
+    if (ticket !== epoch) return;
+    for (const s of data) {
+      const info = index[s.id] || {};
+      Object.assign(s, info);
+      s.tags ||= [];
+      s.tools ||= [];
+      s.categories ||= [];
+      s.source ||= 'unknown';
+      s.transport ||= 'unknown';
+      s.aliases = policy.accounts?.[s.server_id]?.aliases || [];
+      s.expiring = Boolean(s.expires && Date.parse(s.expires) < Date.now() + 86400000);
+      s.searchText = [s.name,s.server_id,...s.aliases,...s.tags,...s.categories,...s.tools,
+        s.source,s.transport,serverStatus(s),s.recovery?.code].join(' ').toLowerCase();
+    }
+  }
+
   // Update sidebar attention badges in background
   if (current === 'Servers' && Array.isArray(data)) {
     const issues = data.filter(needsAttention);
@@ -837,7 +855,7 @@ async function render(ticket) {
       report(added.length > 1
         ? added.length + ' servers need attention. Use the Needs attention filter.'
         : first.server_id + ' · ' + (first.status === 'auth_required'
-          ? 'Sign in required' : first.recovery?.action || 'Check the connection'));
+          ? 'Sign in required' : first.recovery?.action || (first.expiring ? 'Check OAuth expiry' : 'Check the connection')));
     }
     lastAttention = new Set(issues.map(key));
   } else if (current === 'Approvals' && data) {
@@ -868,17 +886,27 @@ async function render(ticket) {
     setFilters(
       [
         ['All', ''],
+        ['Enabled', 'enabled'],
         ['Connected', 'connected'],
+        ['Disconnected', 'disconnected'],
+        ['Connecting', 'connecting'],
+        ['Authenticating', 'authenticating'],
+        ['Refreshing', 'refreshing'],
+        ['OAuth expiring', 'expiring'],
         ['Needs sign-in', 'auth_required'],
         ['Needs attention', 'attention'],
         ['On demand', 'on_demand'],
         ['Disabled', 'disabled'],
         ['Error', 'error'],
       ],
-      (r, f) =>
-        f === 'auth_required' ? r.dataset.login === 'true' : f === 'attention' ? r.dataset.attention === 'true' : f === 'on_demand'
-          ? r.dataset.status === 'on demand' || r.dataset.status === 'on_demand'
-          : r.dataset.status === f
+      (r, f) => {
+        if (f === 'enabled') return r.server.enabled;
+        if (f === 'expiring') return r.server.expiring;
+        if (f === 'auth_required') return needsLogin(r.server);
+        if (f === 'attention') return r.dataset.attention === 'true';
+        if (f === 'on_demand') return r.server.deferred;
+        return r.dataset.status === f;
+      }
     );
     const create = edit(
       'Add server',
@@ -901,11 +929,7 @@ async function render(ticket) {
     add(create);
     const ids = new Set(data.map((s) => s.server_id)),
       parent = (id) => (id.split('--')[0] !== id && ids.has(id.split('--')[0]) ? id.split('--')[0] : id);
-    const ordered = [...data].sort(
-      (a, b) =>
-        parent(a.server_id).localeCompare(parent(b.server_id)) ||
-        a.server_id.length - b.server_id.length
-    );
+    const ordered = [...data].sort(compareServers(libraryView().sort, parent));
     for (const s of ordered) {
       const p = { ...sp, server_id: s.server_id },
         paths = policy.accounts?.[s.server_id],
@@ -943,15 +967,18 @@ async function render(ticket) {
         tools,
         statusLabel
       );
-      r.dataset.login = String(needsLogin(s));
       r.dataset.attention = String(Boolean(needsAttention(s)));
       if (s.enabled && s.recovery && s.status !== 'auth_required') {
         const { tool, code, action } = s.recovery;
         const hint = s.audible_login && needsLogin(s) ? 'Use Sign in to Audible to connect your account.' : action;
         r.firstElementChild.append(el('small', tool + ' · ' + code.replaceAll('_', ' ') + ' · ' + hint, 'danger'));
       }
-      if (isAccount) r.classList.add('account');
+      if (s.expiring && s.enabled) r.firstElementChild.append(el('small',
+        Date.parse(s.expires) <= Date.now() ? 'OAuth credential expired' : 'OAuth credential expires within 24 hours','danger'));
+      s.row = r;
+      if (isAccount && libraryView().sort === 'group') r.classList.add('account');
     }
+    serverControls(data, ordered, parent);
   } else if (page === 'Portals') {
     const portalEntries = Object.entries(policy.portals);
     const usage = policy.code_usage || {};
