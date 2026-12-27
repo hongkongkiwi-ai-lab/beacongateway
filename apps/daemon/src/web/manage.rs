@@ -2,7 +2,7 @@ use super::*;
 use beacongw_core::service::CredentialProfileService;
 use uuid::Uuid;
 
-async fn reconnect(
+pub(super) async fn reconnect(
     state: &ControlState,
     server: beacongw_core::InstalledServer,
     revoke: bool,
@@ -211,6 +211,15 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                 url.query_pairs_mut().append_pair("state", &value);
             }
             return Ok(json!({"redirect":url.to_string()}));
+        }
+        "audible-start" | "audible-finish" | "audible-cancel" => {
+            return audible::handle(admin, action, &p).await
+        }
+        "pending-count" => {
+            let consents = state.gateway_state.read().await.consent_summaries();
+            return Ok(json!(
+                consents.len() + admin.broker.list_pending_ids().len()
+            ));
         }
         "approvals" => {
             let consents = state.gateway_state.read().await.consent_summaries();

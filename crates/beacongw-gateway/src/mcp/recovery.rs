@@ -264,6 +264,16 @@ pub(super) fn observe(space: Uuid, server: &str, tool: &str, failure: Option<&Fa
     }
 }
 
+/// Forget only authentication errors after a confirmed interactive login.
+pub fn signed_in(space: &str, server: &str) {
+    if let Ok(id) = Uuid::parse_str(space) {
+        ISSUES
+            .lock()
+            .expect("server health")
+            .retain(|(_, s, f)| *s != id || f.server != server || !f.reason.auth());
+    }
+}
+
 pub fn latest(space: &str, server: &str) -> Option<Value> {
     let id = Uuid::parse_str(space).ok()?;
     let entries = ISSUES.lock().expect("server health");

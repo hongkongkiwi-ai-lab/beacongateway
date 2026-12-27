@@ -30,6 +30,10 @@ let tags = ["books"];
 let status = "authenticating",
   submitted,
   response,
+  allowSession = true,
+  clients = null,
+  audible,
+  extra = [],
   account,
   checks = 0;
 const target = { server_id: "demo", space_id: "test-space" };
@@ -46,7 +50,11 @@ w.fetch = async (path, opts) => {
     "servers.authenticate": { ...auth, ...p },
     "servers.auth-status": { status },
     "servers.callback": { accepted: true },
-    "servers.list": [{ ...target, id: "one", name: "Demo", status, enabled: true }],
+    "servers.list": [{ ...target, id: "one", name: "Demo", status, enabled: true }, ...extra],
+    "manage.audible-start": { id: "flow", url: "https://www.amazon.com/ap/signin" },
+    "manage.audible-finish": {},
+    "manage.audible-cancel": {},
+    "manage.pending-count": 1,
     "manage.server-index": {
       one: { tags, tools: ["search_books"], transport: "http", source: "registry",
         created: "2026-01-01", updated: "2026-02-01" },
@@ -54,13 +62,11 @@ w.fetch = async (path, opts) => {
     "manage.tags": { saved: true },
     "manage.auto-tags": { changed: 1 },
     "manage.approvals": {
-      requests: [
-        {
-          request_id: "request-1",
-          client_id: "client-1",
-          payload: { summary: "Read history", allow_always: true },
-        },
-      ],
+      requests: [{
+        request_id: "request-1",
+        client_id: "client-1",
+        payload: { summary: "Read history", allow_always: allowSession },
+      }],
     },
     "manage.respond": {},
     "manage.rename-account": {},
@@ -76,7 +82,8 @@ w.fetch = async (path, opts) => {
     "manage.account": { ...target, server_id: "demo--personal" },
     status: { gateway_url: "loopback", version: "test" },
     "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
-    policy: { servers: { demo: target.space_id }, managed: [] },
+    "clients.list": [{ id: "mcp_test", name: "Test client" }],
+    policy: { servers: { demo: target.space_id }, managed: [], clients, bindings: {}, limits: {} },
     stats: {
       events: [
         {
@@ -100,6 +107,7 @@ w.fetch = async (path, opts) => {
     checks++;
     assert.deepEqual(p, authenticated);
   }
+  if (method.startsWith("manage.audible-")) audible = { method, ...p };
   if (method === "manage.tags") {
     assert.equal(p.id, "one");
     assert.equal(p.space_id, target.space_id);
@@ -143,7 +151,12 @@ try {
   assert.equal(find("#rows .row").hidden, true);
   await click("Reset");
   assert.equal(find("#rows .row").hidden, false);
-  await click("Approvals");
+  await click("Clients");
+  assert.match(find("#rows").textContent, /mcp_test · inherited access/);
+  clients = { mcp_test: ["demo"] };
+  await click("Clients");
+  assert.match(find("#rows").textContent, /mcp_test · configured: demo/);
+  await click("Review approvals (1)");
   for (const [label, decision] of [
     ["Allow once", "allow_once"],
     ["Allow session", "always_for_this_session_and_client"],
@@ -153,6 +166,41 @@ try {
     await click(label);
     assert.deepEqual(response, { id: "request-1", decision });
   }
+  allowSession = false;
+  await find("#refresh").onclick();
+  await settle();
+  await click("Review");
+  assert.doesNotMatch(find("#detail").textContent, /Allow session/);
+  dialog.close();
+  extra = [
+    { server_id: "audible", name: "Audible", status: "connected", enabled: true,
+      audible_login: true, recovery: { code: "AUTH_REQUIRED", tool: "history", action: "Sign in" } },
+    { server_id: "carousell", name: "Carousell", status: "connected", enabled: true,
+      recovery: { code: "CONFIG_REQUIRED", tool: "carousell_search_items", action: "Configure endpoints" } },
+  ];
+  await click("Servers");
+  await click("Needs sign-in");
+  const visibleServers = [...w.document.querySelectorAll("#rows .row")].filter((row) => !row.hidden);
+  assert.deepEqual(visibleServers.map((row) => row.server.server_id), ["audible"]);
+  await click("Reset");
+  await click("Setup help");
+  assert.match(find("#detail").textContent, /search_app_listings/);
+  dialog.close();
+  await click("Sign in to Audible");
+  await click("Start sign-in");
+  assert.equal(audible.locale, "us");
+  assert.equal(find("#detail a").hostname, "www.amazon.com");
+  dialog.close();
+  assert.equal(audible.method, "manage.audible-cancel");
+  await click("Sign in to Audible");
+  await click("Start sign-in");
+  const secret = find("#detail input");
+  secret.value = "mock-redirect";
+  await click("Complete sign-in");
+  assert.equal(audible.method, "manage.audible-finish");
+  assert.equal(audible.id, "flow");
+  assert.equal(secret.value, "");
+  extra = [];
   await click("Stats");
   assert.match(find("#rows").textContent, /Test client/);
   assert.equal(w.document.querySelectorAll(".bars button").length, 24);

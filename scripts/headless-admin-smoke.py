@@ -217,6 +217,42 @@ def bridge_check(signed_in, route="demo"):
     assert child.returncode == 0
 
 
+def audible_checks(space):
+    helper = root / "audible-mcp"
+    helper.write_text("""#!/usr/bin/env python3
+import json, sys
+if sys.argv[1:] == ["auth", "--profile", "default", "--locale", "uk"]:
+    print("https://www.amazon.co.uk/ap/signin", flush=True)
+    assert input() == "https://www.amazon.co.uk/ap/maplanding?openid.oa2.authorization_code=test"
+    print("Device registered")
+    sys.exit(0)
+for line in sys.stdin:
+    req = json.loads(line)
+    if "id" not in req:
+        continue
+    result = {"initialize": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}},
+        "serverInfo": {"name": "test", "version": "1"}}, "tools/list": {"tools": []}}
+    print(json.dumps(dict(jsonrpc="2.0", id=req["id"], result=result.get(req["method"], {}))), flush=True)
+""")
+    helper.chmod(0o700)
+    target = dict(server_id="audible", space_id=space)
+    api("servers.create", dict(**target, command=str(helper)))
+    api("servers.enable", target)
+    login = api("manage.audible-start", dict(**target, locale="uk"))
+    assert login["url"] == "https://www.amazon.co.uk/ap/signin"
+    params = dict(**target, id=login["id"],
+                  redirect="https://www.amazon.co.uk/ap/maplanding?openid.oa2.authorization_code=test")
+    api("manage.audible-finish", params)
+    try:
+        api("manage.audible-finish", params)
+    except HTTPError as e:
+        assert e.code == 400
+    else:
+        raise AssertionError("Reused Audible sign-in")
+    api("servers.remove", target)
+    print("Audible sign-in, reconnect and replay protection passed")
+
+
 def helper_account_checks(space):
     # Model a Google helper that keeps OAuth state outside the gateway database.
     helper = root / "gmail-google-mcp"
@@ -462,6 +498,7 @@ with (
         account_checks(space)
         if os.name == "posix":
             helper_account_checks(space)
+            audible_checks(space)
         config.write_text("[servers]\n")
         wait_for(lambda: api("servers.list") == [])
         print(
