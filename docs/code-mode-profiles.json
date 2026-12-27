@@ -1,0 +1,70 @@
+{
+  "addon-numbers-mcp": ["status", "list_numbers"],
+  "ai-remote-computer": ["list_devices", "list_sessions", "session_status"],
+  "ai-browser-search": ["list_routes", "list_history"],
+  "amazon-mcp": [
+    "search_products",
+    "get_product",
+    "get_offers",
+    "get_reviews",
+    "batch_get_products"
+  ],
+  "audible-mcp": [
+    "search_catalog",
+    "get_catalog_product",
+    "get_product_reviews",
+    "get_bestsellers"
+  ],
+  "carousell-mcp": ["search_items", "search_app_listings", "get_listing", "get_user_listings"],
+  "hktvmall-mcp": ["hktv_search", "hktv_get_products", "hktv_get_reviews"],
+  "iherb-mcp": ["search_products", "get_product", "get_reviews", "best_price"],
+  "hk-powerbank-mcp": ["companies", "nearest_stations", "find_stations"],
+  "hk-property-valuation-mcp": [
+    "estate_transactions",
+    "rvd_price_index",
+    "rvd_nt_overall_index",
+    "land_registry_monthly"
+  ],
+  "hongkong-airport-skill": ["list_flights", "search_flight", "get_runway_status"],
+  "hongkong-bus-skill": ["bus_routes", "bus_stops", "bus_eta", "bus_stops_near"],
+  "hongkong-chinabus-skill": [
+    "border_wait_times",
+    "search_cross_border_coaches",
+    "cross_border_ferry_board"
+  ],
+  "hongkong-clp-skill": ["clp_usage_history", "clp_usage_estimate", "clp_bill_history"],
+  "hongkong-events-skill": ["list_hk_events", "get_hk_event"],
+  "hongkong-ferry-skill": ["list_ferry_routes", "get_ferry_eta", "get_ferry_timetable"],
+  "hongkong-jockeyclub-skill": ["hk_race_meetings", "hk_race_card", "hk_race_results"],
+  "hongkong-lcsd-skill": ["hk_lcsd_facilities", "hk_lcsd_venues", "hk_lcsd_pools_live"],
+  "hongkong-movie-skill": ["list_hk_movies", "list_hk_cinemas", "get_movie_showtimes"],
+  "hongkong-mtr-skill": ["mtr_status", "mtr_alerts", "mtr_next_trains", "mtr_plan_journey"],
+  "hongkong-pitcl-skill": ["list_ma_wan_routes", "get_ma_wan_stops", "get_ma_wan_arrivals"],
+  "hongkong-pollution-skill": ["air_quality_aqhi", "pollutant_concentrations", "pollution_summary"],
+  "hongkong-restaurant-skill": [
+    "search_restaurant_licences",
+    "search_openrice",
+    "list_foodpanda_vendors"
+  ],
+  "hongkong-rvd-skill": ["rvd_accounts", "rvd_balance"],
+  "hongkong-weather-skill": ["hko_current_weather", "hko_forecast", "hko_warnings", "hko_rainfall"],
+  "hongkong-wsd-skill": ["wsd_suspension_notices", "wsd_tariffs"],
+  "lumen-mcp": ["list_notes", "search_notes", "get_note", "get_backlinks"],
+  "lumen-notes-mcp": ["list_notes", "search_notes", "get_note", "list_tags"],
+  "openform-mcp": ["list_forms", "get_form", "get_form_summary", "get_stats"],
+  "teaforthree": ["tea_list", "tea_read"],
+  "tailscale-mcp-rust": ["list_devices", "get_device", "get_network_status", "get_tailnet_info"],
+  "cf-osv-mcp": ["query_vulnerability", "query_vulnerabilities_batch", "get_vulnerability"],
+  "cf-glitchtip": ["glitchtip_read", "glitchtip_version"],
+  "crates.io-publisher-mcp": [
+    "get_crate_info",
+    "get_crate_versions",
+    "get_crate_dependencies",
+    "check_crate_name"
+  ],
+  "grokbot-control-mcp": ["bot_status", "bot_list_models", "bot_get_model"],
+  "hero-sms-mcp": ["getCountries", "getServicesList", "getOperators", "getPrices"],
+  "medium-scraper-mcp": ["search_medium", "get_article_info", "read_medium_post"],
+  "proxy-cheap-mcp": ["get_service_options", "get_proxy_protocols", "get_proxy_auth_types"],
+  "rustrak": ["list_projects", "get_project", "list_issues", "get_issue"]
+}

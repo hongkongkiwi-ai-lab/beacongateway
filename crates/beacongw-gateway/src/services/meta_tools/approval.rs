@@ -298,11 +298,22 @@ impl ApprovalBroker {
         &self,
         client_id: &str,
         tool_name: &str,
+        payload: ApprovalPayload,
+    ) -> Result<ApprovalDecision, MetaToolError> {
+        self.request_with_policy(client_id, tool_name, payload, false)
+            .await
+    }
+
+    pub(crate) async fn request_with_policy(
+        &self,
+        client_id: &str,
+        tool_name: &str,
         mut payload: ApprovalPayload,
+        force_once: bool,
     ) -> Result<ApprovalDecision, MetaToolError> {
         // 0. Global "require approval" switch OFF — the user has opted to
         //    auto-approve every write on this (trusted, local) machine.
-        if !self.require_approval.load(Ordering::Relaxed) {
+        if !force_once && !self.require_approval.load(Ordering::Relaxed) {
             debug!(
                 %client_id,
                 tool = tool_name,
@@ -319,9 +330,10 @@ impl ApprovalBroker {
             payload.action.clone(),
             payload.space_id,
         );
-        let allow_always = standing_grant_allowed(client_id, tool_name, payload.action.as_deref());
+        let allow_always =
+            !force_once && standing_grant_allowed(client_id, tool_name, payload.action.as_deref());
         payload.allow_always = allow_always;
-        if self.always_allow.contains_key(&grant) {
+        if !force_once && self.always_allow.contains_key(&grant) {
             debug!(
                 %client_id,
                 tool = tool_name,
@@ -384,10 +396,17 @@ impl ApprovalBroker {
             },
         );
 
+        // Workflows can be cancelled or time out while a prompt is open.
+        struct Cleanup<'a>(&'a ApprovalBroker, &'a str);
+        impl Drop for Cleanup<'_> {
+            fn drop(&mut self) {
+                self.0.pending.remove(self.1);
+            }
+        }
+        let _cleanup = Cleanup(self, &request_id);
         let delivered = publisher(request.clone()).await;
         if !delivered {
             // Publisher disavowed delivery — treat like "no desktop".
-            self.pending.remove(&request_id);
             return Err(MetaToolError::ApprovalRequiredNoDesktop);
         }
 
@@ -400,10 +419,7 @@ impl ApprovalBroker {
                 // Sender dropped without deciding — treat as deny.
                 Err(MetaToolError::ApprovalDenied)
             }
-            Err(_) => {
-                self.pending.remove(&request_id);
-                Err(MetaToolError::ApprovalTimedOut)
-            }
+            Err(_) => Err(MetaToolError::ApprovalTimedOut),
         }
     }
 
@@ -487,6 +503,11 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(d, ApprovalDecision::AllowOnce);
+
+        assert!(matches!(
+            broker.request_with_policy("client", "write", make_payload(), true).await,
+            Err(MetaToolError::ApprovalRequiredNoDesktop)
+        ));
 
         // Back ON → no publisher → safe headless deny again.
         broker.set_require_approval(true);

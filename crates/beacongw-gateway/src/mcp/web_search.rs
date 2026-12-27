@@ -180,6 +180,7 @@ impl BeaconGwGatewayHandler {
                     grants,
                     tool,
                     params,
+                    None,
                 );
             let mut found = vec![];
             if let Ok(Ok(r)) = tokio::time::timeout(Duration::from_secs(30), call).await {

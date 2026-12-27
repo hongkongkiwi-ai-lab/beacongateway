@@ -329,6 +329,8 @@ does not use Tauri releases.
 
 ## Project portals
 
+[Code Mode](code-mode.md) adds bounded JavaScript workflows across approved tools in compact portals.
+
 In the local console open **Portals**, create a portal and select specific
 server IDs in its space. Connect a Streamable HTTP client to
 `http://127.0.0.1:45818/portals/<id>/mcp`. Bind a dedicated client under

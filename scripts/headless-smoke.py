@@ -24,12 +24,15 @@ def serve(name):
         result = {
             "initialize": {"protocolVersion": "2025-11-25", "capabilities": {"tools": {}, "prompts": {}, "resources": {}},
                            "serverInfo": {"name": name, "version": "1"}},
-            "tools/list": {"tools": [{"name": "ping", "inputSchema": {"type": "object"}}]},
+            "tools/list": {"tools": [{"name": "ping", "inputSchema": {"type": "object"},
+                **({"outputSchema": {"type": "object", "properties": {"label": {"type": "string"}}}}
+                   if name == "beta" else {})}]},
             "prompts/list": {"prompts": [{"name": "hello"}]},
             "prompts/get": {"messages": [{"role": "user", "content": {"type": "text", "text": name}}]},
             "resources/list": {"resources": [{"uri": "demo://" + name, "name": name}]},
             "resources/read": {"contents": [{"uri": "demo://" + name, "text": name}]},
-            "tools/call": {"content": [{"type": "text", "text": name}]},
+            "tools/call": {"content": [{"type": "text", "text": name}],
+                           **({"structuredContent": {"label": name}} if name == "beta" else {})},
         }.get(req["method"], {})
         print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}), flush=True)
 
@@ -127,6 +130,69 @@ def check():
     return key, init, client["id"]
 
 
+def catalog_smoke(root):
+    operations = dict(amazon="search_products", audible="search_catalog",
+                      carousell="search_items", hktvmall="hktv_search", iherb="search_products")
+    config_text = ""
+    for name in operations:
+        binary = root / f"{name}-mcp" / "target/debug" / f"{name}-mcp"
+        assert binary.is_file(), binary
+        args = [] if name in ("audible", "hktvmall") else ["stdio"]
+        config_text += f'[servers.{name}]\ncommand={json.dumps(str(binary))}\nargs={json.dumps(args)}\n'
+    config.write_text(config_text)
+    proc = subprocess.Popen(command, env={**os.environ, "HOME": data, "AUDIBLE_MCP_LAZY": "false"})
+    try:
+        for _ in range(100):
+            try:
+                cli("health")
+                break
+            except subprocess.CalledProcessError:
+                time.sleep(.1)
+        client = cli("clients", "create", "catalog-smoke")
+        key = client["api_key"]
+        init = {"protocolVersion": "2025-11-25", "capabilities": {},
+                "clientInfo": {"name": "catalog-smoke", "version": "1"}}
+        reads = {name: [op] for name, op in operations.items()}
+        reads["carousell"].append("search_app_listings")
+        reads["amazon"].append("batch_get_products")
+        reads["hktvmall"].append("hktv_get_products")
+        portal = dict(space_id=manage("policy")["servers"]["amazon"], mode="compact",
+                      servers=list(operations), code_only=True,
+                      code_reads=reads)
+        manage("manage.portal", id="catalog", portal=portal)
+        manage("manage.bind_portal", id=client["id"], portal="catalog")
+        path = "/portals/catalog/mcp"
+        sid, response = request(path, "initialize", init, key)
+        assert sid, response
+        def rpc(method, params):
+            return request(path, method, params, key, sid)[1]
+        rpc("notifications/initialized", {})
+        pending = {f"{name}_{op}" for name, ops in reads.items() for op in ops}
+        for _ in range(100):
+            for name in list(pending):
+                reply = rpc("tools/call", {"name": "query_tools", "arguments": {
+                    "query": name, "exact": True, "includeOutputSchema": True}})
+                if "result" not in reply:
+                    continue
+                detail = json.loads(reply["result"]["content"][0]["text"])
+                assert detail["codeMode"] == "read" and detail["outputSchema"]["type"] == "object"
+                controls = {"compact", "fields"}
+                if "search" in name:
+                    controls.update(["cursor", "limit"])
+                assert controls <= detail["inputSchema"]["properties"].keys(), name
+                assert detail["annotations"]["readOnlyHint"]
+                pending.remove(name)
+            if not pending:
+                break
+            time.sleep(.15)
+        assert not pending, pending
+        assert [t["name"] for t in rpc("tools/list", {})["result"]["tools"]] == ["query_tools", "execute_code"]
+        print("Eight operation schemas from five servers verified through a two-tool BeaconGW portal")
+    finally:
+        proc.terminate()
+        proc.wait(timeout=15)
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1:
         serve(sys.argv[1])
@@ -163,6 +229,9 @@ if __name__ == "__main__":
                            "Content-Type": "application/json"})
             with urlopen(req, timeout=5) as res:
                 return json.load(res)
+        if os.getenv("MCP_CATALOG_ROOT"):
+            catalog_smoke(Path(os.environ["MCP_CATALOG_ROOT"]).resolve())
+            sys.exit()
         proc = subprocess.Popen(command)
         try:
             time.sleep(1)
@@ -213,6 +282,92 @@ if __name__ == "__main__":
                 result = call("call_tool", name=tool["name"], arguments={})
                 assert result["result"]["content"][0]["text"] == "alpha", result
             assert starts.read_text().splitlines() == ["alpha"]
+            assert "error" in call("execute_code", code="return 1")
+            reads = {"alpha": ["ping"], "beta": ["ping"]}
+            manage("manage.portal", id="demo", portal={**portal, "code_reads": reads})
+            sid, _ = request(path, "initialize", init, key)
+            rpc("notifications/initialized", {})
+            assert "execute_code" in [t["name"] for t in rpc("tools/list", {})["result"]["tools"]]
+            exact = call("query_tools", query=tool["name"], exact=True)
+            assert "codeMode" in str(exact) and "signature" in str(exact)
+            assert call("execute_code", code='return call("beta_ping")')["result"]["isError"]
+            assert call("execute_code", code='return call("call_tool")')["result"]["isError"]
+            assert starts.read_text().splitlines() == ["alpha"]
+            config.write_text(config.read_text().replace("servers=['alpha']", "servers=['alpha','beta']"))
+            for _ in range(60):
+                found = call("query_tools", query="ping")
+                if "beta" in str(found):
+                    break
+                time.sleep(.1)
+            assert "beta" in str(found), found
+            manage("manage.portal", id="demo", portal={**portal, "code_reads": reads, "automatic_all": True})
+            sid, _ = request(path, "initialize", init, key)
+            rpc("notifications/initialized", {})
+            code = 'return batch([{name:"alpha_ping"},{name:"beta_ping"}]).map(x => x.label ?? x).join("+")'
+            # Warm both connections before measuring local MCP transport and execution.
+            call("execute_code", code=code)
+            samples = []
+            for _ in range(10):
+                start = time.perf_counter()
+                direct = [call("call_tool", name=n+"_ping", arguments={})["result"]["content"][0]["text"]
+                          for n in ("alpha", "beta")]
+                middle = time.perf_counter()
+                joined = call("execute_code", code=code)
+                end = time.perf_counter()
+                assert json.loads(joined["result"]["content"][0]["text"]) == "+".join(direct)
+                samples.append(((middle-start)*1000, (end-middle)*1000))
+            from statistics import median
+            print("Warm median ms (sequential direct, workflow)", *[round(median(x),2) for x in zip(*samples)])
+            assert json.loads(joined["result"]["content"][0]["text"]) == "alpha+beta", joined
+            for allowed in (reads, {"alpha": ["ping"]}):
+                manage("manage.portal", id="demo", portal={**portal, "code_only": True,
+                       "code_reads": allowed, "automatic_all": True})
+                sid, _ = request(path, "initialize", init, key)
+                rpc("notifications/initialized", {})
+                listed = rpc("tools/list", {})["result"]["tools"]
+                assert [t["name"] for t in listed] == ["query_tools", "execute_code"], listed
+                assert "error" in call("call_tool", name="alpha_ping", arguments={})
+                assert "error" in call("alpha_ping")
+                hits = call("query_tools", query="ping")
+                assert "alpha_ping" in str(hits)
+                joined = call("execute_code", code=code)["result"]
+                if "beta" in allowed:
+                    assert "outputSchema" not in str(call("query_tools", query="beta_ping", exact=True))
+                    detail = call("query_tools", query="beta_ping", exact=True, includeOutputSchema=True)
+                    assert "outputSchema" in str(detail) and "label" in str(detail), detail
+                    result = call("execute_code", code='return call("beta_ping").label')
+                    assert json.loads(result["result"]["content"][0]["text"]) == "beta"
+                    assert json.loads(joined["content"][0]["text"]) == "alpha+beta"
+                else:
+                    assert "beta_ping" not in str(hits)
+                    assert joined["isError"]
+            print("Two-tool portal, filtered discovery and blocked direct calls passed")
+            manage("manage.portal", id="demo", portal={**portal, "code_only": True, "code_writes": {"alpha":["ping"]},
+                   "automatic_all": True})
+            sid, _ = request(path, "initialize", init, key)
+            rpc("notifications/initialized", {})
+            assert call("execute_code", code=code)["result"]["isError"]
+            with ThreadPoolExecutor(1) as pool:
+                denied = pool.submit(call, "execute_code", code='return call("alpha_ping",{value:42})')
+                for _ in range(60):
+                    pending = manage("manage.approvals")["requests"]
+                    if pending:
+                        break
+                    time.sleep(.05)
+                assert pending and pending[0]["payload"]["tool_name"] == tool["name"], pending
+                manage("manage.respond", id=pending[0]["request_id"], decision="deny")
+                assert denied.result()["result"]["isError"]
+                approved = pool.submit(call, "execute_code", code='return call("alpha_ping",{value:43})')
+                for _ in range(60):
+                    pending = manage("manage.approvals")["requests"]
+                    if pending:
+                        break
+                    time.sleep(.05)
+                assert pending and pending[0]["payload"]["raw_args"] == {"value":43}, pending
+                manage("manage.respond", id=pending[0]["request_id"], decision="allow_once")
+                assert json.loads(approved.result()["result"]["content"][0]["text"]) == "alpha"
+            print("Code Mode discovery, scoped denial, cross-server batch and forced approval passed")
+            manage("manage.limits", id=client_id, servers=["alpha"])
             manage("manage.portal", id="demo", portal={**portal, "automatic": [], "mode":"minimal"})
             sid, response = request(path, "initialize", init, key)
             rpc("notifications/initialized", {})

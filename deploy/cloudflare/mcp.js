@@ -1,3 +1,4 @@
+import { definition, execute, operations } from './code-mode.js';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -14,8 +15,7 @@ const identity = { name: 'beacongw', version: '1.0.0' };
 
 async function upstream(env, id, run) {
   const url = new URL(env.SERVERS[id]);
-  if (url.protocol !== 'https:' || url.username || url.password || url.hash)
-    throw Error();
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw Error();
   const token = env['UPSTREAM_' + id];
   const headerName = env.UPSTREAM_HEADERS?.[id];
   if (
@@ -46,8 +46,9 @@ async function upstream(env, id, run) {
 }
 
 export async function mcp(request, env, ids, record = async () => {}) {
+  const allowed = new URL(request.url).pathname === '/mcp' ? operations(env, ids) : new Map();
   const server = new Server(identity, { capabilities: { tools: {} } });
-  server.setRequestHandler(ListToolsRequestSchema, async () => {
+  async function list() {
     const groups = await Promise.all(
       ids.map(async (id) => {
         try {
@@ -59,7 +60,10 @@ export async function mcp(request, env, ids, record = async () => {}) {
               for (const tool of result.tools) {
                 const name = id + '.' + tool.name;
                 if (!/^[a-zA-Z0-9_.-]{1,128}$/.test(name)) throw Error();
-                tools.push({ ...tool, name });
+                const meta = { ...tool._meta };
+                delete meta['beacongw.dev/codeMode'];
+                if (allowed.has(name)) meta['beacongw.dev/codeMode'] = 'read';
+                tools.push({ ...tool, name, _meta: Object.keys(meta).length ? meta : undefined });
               }
               cursor = result.nextCursor;
               if (!cursor) return tools;
@@ -71,28 +75,85 @@ export async function mcp(request, env, ids, record = async () => {}) {
         }
       })
     );
-    return { tools: groups.flat() };
+    return groups.flat();
+  }
+  server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const tools = await list();
+    if (!allowed.size) return { tools };
+    return {
+      tools: [
+        ...tools.filter((t) => !allowed.has(t.name)),
+        {
+          name: 'query_tools',
+          description:
+            'Search Code Mode reads by name or description. Use exact=true for the schema.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              query: { type: 'string' },
+              exact: { type: 'boolean' },
+              offset: { type: 'integer', minimum: 0 },
+            },
+            required: ['query'],
+          },
+        },
+        definition,
+      ],
+    };
   });
-  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
-    const id = ids.find((key) => params.name.startsWith(key + '.'));
-    if (!id || !/^[a-zA-Z0-9_.-]{1,128}$/.test(params.name)) {
-      await record('—', 'denied');
-      throw new McpError(ErrorCode.InvalidParams, 'Unknown tool');
-    }
+  async function invoke(id, name, args) {
     let result;
     try {
-      result = await upstream(env, id, (client) =>
-        client.callTool({
-          name: params.name.slice(id.length + 1),
-          arguments: params.arguments ?? {},
-        })
-      );
+      result = await upstream(env, id, (client) => client.callTool({ name, arguments: args }));
     } catch {
       await record(id, 'failed').catch(() => {});
       throw new McpError(ErrorCode.InternalError, 'Upstream call failed');
     }
     await record(id, result.isError ? 'failed' : 'ok').catch(() => {});
     return result;
+  }
+  server.setRequestHandler(CallToolRequestSchema, async ({ params }) => {
+    if (params.name === 'query_tools' && allowed.size) {
+      const { query, exact, offset = 0 } = params.arguments ?? {};
+      if (
+        typeof query !== 'string' ||
+        query.length > 256 ||
+        !Number.isSafeInteger(offset) ||
+        offset < 0
+      )
+        throw new McpError(ErrorCode.InvalidParams, 'Invalid query or offset');
+      const tools = (await list()).filter((t) => allowed.has(t.name));
+      const words = query.toLowerCase().split(/\s+/);
+      const matches = tools.filter((t) =>
+        words.every((w) => (t.name + ' ' + (t.description ?? '')).toLowerCase().includes(w))
+      );
+      const data = exact
+        ? tools.find((t) => t.name === query)
+        : {
+            total: matches.length,
+            matches: matches
+              .slice(offset, offset + 5)
+              .map((t) => ({ name: t.name, summary: t.description?.slice(0, 180) })),
+          };
+      if (!data) throw new McpError(ErrorCode.InvalidParams, 'Unknown tool');
+      return { content: [{ type: 'text', text: JSON.stringify(data) }] };
+    }
+    if (params.name === definition.name && allowed.size) {
+      try {
+        return await execute(env.CODE_LOADER, allowed, params.arguments?.code, invoke);
+      } catch {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: 'Workflow denied, failed or exceeded limits' }],
+        };
+      }
+    }
+    const id = ids.find((key) => params.name.startsWith(key + '.'));
+    if (!id || !/^[a-zA-Z0-9_.-]{1,128}$/.test(params.name)) {
+      await record('—', 'denied');
+      throw new McpError(ErrorCode.InvalidParams, 'Unknown tool');
+    }
+    return invoke(id, params.name.slice(id.length + 1), params.arguments ?? {});
   });
   const transport = new WebStandardStreamableHTTPServerTransport({
     enableJsonResponse: true,

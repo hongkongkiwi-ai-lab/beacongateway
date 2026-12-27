@@ -1,9 +1,11 @@
 //! A portal is a projection of the caller's resolved tools, never a grant.
+use super::code_mode;
 use super::handler::BeaconGwGatewayHandler;
 use crate::services::ApprovalPayload;
 use rmcp::{model::*, ErrorData as Error};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -34,6 +36,14 @@ pub struct Portal {
     /// Skip operator approval for all authorized tools in this portal.
     #[serde(default)]
     pub automatic_all: bool,
+    /// Restrict discovery and invocation to the Code Mode catalog.
+    #[serde(default)]
+    pub code_only: bool,
+    /// Server IDs mapped to original backend tool names, never aliases.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub code_reads: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub code_writes: BTreeMap<String, Vec<String>>,
     #[serde(default)]
     pub web_search: bool,
     #[serde(default)]
@@ -50,6 +60,7 @@ fn query_tool() -> Tool {
         "properties":{
             "query":{"type":"string","maxLength":256},
             "exact":{"type":"boolean"},
+            "includeOutputSchema":{"type":"boolean","description":"With exact=true, include the declared structured result schema if available."},
             "offset":{"type":"integer","minimum":0}
         },
         "required":["query"], "additionalProperties":false
@@ -97,6 +108,34 @@ impl Portal {
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
+        if self.code_only {
+            anyhow::ensure!(
+                (!self.code_reads.is_empty() || !self.code_writes.is_empty())
+                    && self.eager_tools.is_empty()
+                    && !self.web_search,
+                "code_only requires Code Mode operations and excludes eager_tools and web_search"
+            );
+        }
+        for (id, names) in self.code_reads.iter().chain(&self.code_writes) {
+            anyhow::ensure!(
+                self.mode == Mode::Compact
+                    && !id.is_empty()
+                    && id != "*"
+                    && (self.is_wildcard() || self.servers.contains(id))
+                    && !names.is_empty()
+                    && names.iter().all(|n| !n.is_empty() && n != "*"),
+                "Code Mode requires compact mode and exact server/tool names"
+            );
+        }
+        for (id, names) in &self.code_reads {
+            anyhow::ensure!(
+                !self
+                    .code_writes
+                    .get(id)
+                    .is_some_and(|writes| names.iter().any(|n| writes.contains(n))),
+                "A Code Mode operation cannot be both read and write"
+            );
+        }
         if let Some(selected) = &self.search_sources {
             anyhow::ensure!(
                 !selected.is_empty()
@@ -129,8 +168,69 @@ impl Portal {
         tools.retain(|t| self.allows(&t.name));
         project_tools(self.mode, &self.eager_tools, tools)
     }
-    fn search(&self, tools: &[(String, Tool)], args: &JsonObject) -> Result<CallToolResult, Error> {
-        search_tools(tools, args)
+    fn catalog(
+        &self,
+        features: Vec<beacongw_core::ServerFeature>,
+        scope: Option<&[String]>,
+    ) -> (Vec<(String, Tool)>, Catalog) {
+        let mut catalog = Catalog::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut ambiguous = std::collections::HashSet::new();
+        let tools: Vec<_> = features
+            .into_iter()
+            .filter(|f| {
+                scope.is_none_or(|ids| ids.contains(&f.server_id))
+                    && f.is_available
+                    && self.allows(&f.qualified_name())
+            })
+            .filter_map(|f| {
+                let name = f.qualified_name();
+                if !seen.insert(name.clone()) {
+                    ambiguous.insert(name.clone());
+                }
+                let mut t: Tool = serde_json::from_value(f.raw_json?).ok()?;
+                if let Some(access) = self.code_access(&f.server_id, &f.feature_name, &name) {
+                    catalog.insert(name.clone(), (f.server_id.clone(), f.feature_name, access));
+                }
+                t.name = name.into();
+                Some((f.server_id, t))
+            })
+            .collect();
+        catalog.retain(|name, _| !ambiguous.contains(name));
+        if self.code_only {
+            let mut tools = tools;
+            tools.retain(|(_, tool)| catalog.contains_key(tool.name.as_ref()));
+            return (tools, catalog);
+        }
+        (tools, catalog)
+    }
+
+    pub(super) fn code_only_tools(
+        &self,
+        features: Vec<beacongw_core::ServerFeature>,
+        scope: Option<&[String]>,
+    ) -> Vec<Tool> {
+        if self.catalog(features, scope).1.is_empty() {
+            vec![]
+        } else {
+            vec![query_tool(), code_mode::definition()]
+        }
+    }
+
+    pub(super) fn code_access(&self, server: &str, raw: &str, name: &str) -> Option<&'static str> {
+        if self.mode != Mode::Compact || !self.allows(name) {
+            return None;
+        }
+        let has = |map: &BTreeMap<String, Vec<String>>| {
+            map.get(server).is_some_and(|v| v.iter().any(|n| n == raw))
+        };
+        if has(&self.code_writes) {
+            Some("write")
+        } else if has(&self.code_reads) {
+            Some("read")
+        } else {
+            None
+        }
     }
 }
 
@@ -173,6 +273,25 @@ pub(super) fn search_tools(
     tools: &[(String, Tool)],
     args: &JsonObject,
 ) -> Result<CallToolResult, Error> {
+    search_with_code(tools, args, &BTreeMap::new())
+}
+
+type Catalog = BTreeMap<String, (String, String, &'static str)>;
+
+fn search_with_code(
+    tools: &[(String, Tool)],
+    args: &JsonObject,
+    catalog: &Catalog,
+) -> Result<CallToolResult, Error> {
+    let annotate = |mut v: Value| {
+        if let Some((_, _, access)) = v["name"].as_str().and_then(|n| catalog.get(n)) {
+            v["codeMode"] = json!(access);
+            if v.get("inputSchema").is_some() {
+                v["signature"] = json!(code_mode::signature(&v["name"], &v["inputSchema"]));
+            }
+        }
+        v
+    };
     let q = args
         .get("query")
         .and_then(Value::as_str)
@@ -183,9 +302,16 @@ pub(super) fn search_tools(
             .iter()
             .find(|(_, t)| t.name == q)
             .ok_or_else(|| invalid("Unknown tool"))?;
-        return Ok(answer(
-            json!({"name":t.name,"description":t.description,"inputSchema":t.input_schema,"annotations":t.annotations}),
-        ));
+        let mut detail = json!({
+            "name":t.name, "description":t.description,
+            "inputSchema":t.input_schema, "annotations":t.annotations
+        });
+        if args.get("includeOutputSchema") == Some(&Value::Bool(true)) {
+            if let Some(schema) = &t.output_schema {
+                detail["outputSchema"] = json!(schema);
+            }
+        }
+        return Ok(answer(annotate(detail)));
     }
     let q = q.trim().to_lowercase();
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
@@ -204,7 +330,7 @@ pub(super) fn search_tools(
         .skip(offset)
         .take(5)
         .map(|(_, _, name, server, desc)| {
-            json!({"server":server,"name":name,"summary":desc.chars().take(180).collect::<String>()})
+            annotate(json!({"server":server,"name":name,"summary":desc.chars().take(180).collect::<String>()}))
         })
         .collect();
     Ok(answer(json!({"matches":hits,"total":found.len()})))
@@ -214,11 +340,12 @@ impl BeaconGwGatewayHandler {
     pub(super) async fn portal_call(
         &self,
         client: &str,
+        session: Option<&str>,
         grants: &[String],
         scope: Option<&[String]>,
         params: &mut CallToolRequestParams,
     ) -> Result<Option<CallToolResult>, Error> {
-        let Some((id, portal)) = &self.portal else {
+        let Some((_, portal)) = &self.portal else {
             return Ok(None);
         };
         let features = self
@@ -242,18 +369,84 @@ impl BeaconGwGatewayHandler {
                 .await
                 .map(Some);
         }
-        let tools: Vec<_> = features
-            .into_iter()
-            .filter(|f| in_scope(&f.server_id) && f.is_available && portal.allows(&f.qualified_name()))
-            .filter_map(|f| {
-                let name = f.qualified_name();
-                let mut t: Tool = serde_json::from_value(f.raw_json?).ok()?;
-                t.name = name.into();
-                Some((f.server_id, t))
-            })
-            .collect();
+        let (tools, catalog) = portal.catalog(features, scope);
         if portal.mode != Mode::Standard && params.name == QUERY {
-            return portal.search(&tools, &args).map(Some);
+            return search_with_code(&tools, &args, &catalog).map(Some);
+        }
+        if params.name == code_mode::EXECUTE && !catalog.is_empty() {
+            let code = args
+                .get("code")
+                .and_then(Value::as_str)
+                .ok_or_else(|| invalid("Expected code"))?;
+            let catalog = &catalog;
+            let result = code_mode::execute(code, |call, parallel| async move {
+                let (server, raw, access) = catalog
+                    .get(&call.name)
+                    .ok_or("Operation outside Code Mode")?;
+                let write = *access == "write";
+                if write && parallel {
+                    return Err("Writes must run individually");
+                }
+                let arguments = Value::Object(call.args);
+                self.approve_operation(client, server, &call.name, &arguments, write)
+                    .await
+                    .map_err(|_| "Approval or scope denied")?;
+                let (_, current_grants) = self
+                    .resolve_routing(session, client)
+                    .await
+                    .map_err(|_| "Routing changed")?;
+                let pinned = self
+                    .policy
+                    .read()
+                    .expect("gateway policy")
+                    .pinned_remote_servers
+                    .clone();
+                let pool = &self.services.pool_services;
+                let result = pool
+                    .routing_service
+                    .call_tool_scoped(
+                        Some(&self.services.startup_orchestrator),
+                        Some(std::slice::from_ref(server)),
+                        Some(&pinned),
+                        portal.space_id,
+                        &current_grants,
+                        &call.name,
+                        arguments,
+                        Some(raw),
+                    )
+                    .await;
+                if let Some(tx) = pool.pool_service.usage.get() {
+                    let _ = tx.try_send((
+                        client.to_owned(),
+                        server.clone(),
+                        result.as_ref().map_or(true, |r| r.is_error),
+                    ));
+                }
+                let r = result.map_err(|_| "Backend call failed")?;
+                if r.is_error {
+                    return Err("Tool returned an error");
+                }
+                let data = r.structured_content.unwrap_or_else(|| {
+                    if let [item] = r.content.as_slice() {
+                        if let Some(text) = item["text"].as_str() {
+                            return serde_json::from_str(text).unwrap_or_else(|_| json!(text));
+                        }
+                    }
+                    Value::Array(r.content)
+                });
+                if portal
+                    .max_result_bytes
+                    .is_some_and(|max| data.to_string().len() > max)
+                {
+                    return Err("Portal result limit exceeded");
+                }
+                Ok(data)
+            })
+            .await;
+            return Ok(Some(result));
+        }
+        if portal.code_only {
+            return Err(invalid("Use query_tools and execute_code"));
         }
         if portal.mode == Mode::Compact {
             let is_eager = portal.eager_tools.iter().any(|e| e == params.name.as_ref());
@@ -279,27 +472,55 @@ impl BeaconGwGatewayHandler {
             .iter()
             .find(|(_, t)| t.name == params.name)
             .ok_or_else(|| invalid("Unknown tool"))?;
-        if !portal.automatic_all && !portal.automatic.iter().any(|name| name == &params.name) {
+        self.approve_operation(
+            client,
+            server,
+            &params.name,
+            &json!(params.arguments),
+            catalog
+                .get(params.name.as_ref())
+                .is_some_and(|(_, _, access)| *access == "write"),
+        )
+        .await?;
+        Ok(None)
+    }
+
+    async fn approve_operation(
+        &self,
+        client: &str,
+        server: &str,
+        name: &str,
+        arguments: &Value,
+        write: bool,
+    ) -> Result<(), Error> {
+        let (id, portal) = self
+            .portal
+            .as_ref()
+            .ok_or_else(|| invalid("Portal required"))?;
+        if write || (!portal.automatic_all && !portal.automatic.iter().any(|n| n == name)) {
             let payload = ApprovalPayload {
-                tool_name: params.name.to_string(),
-                summary: format!("Run {} on {} via portal {}", params.name, server, id),
+                tool_name: name.to_string(),
+                summary: format!("Run {} on {} via portal {}", name, server, id),
                 space_id: Some(portal.space_id),
                 space_name: None,
                 diff: None,
                 action: Some(id.clone()),
                 allow_always: false,
-                raw_args: json!(params.arguments),
+                raw_args: arguments.clone(),
                 affects_other_clients: false,
             };
             self.services
                 .approval_broker
-                .request_approval(client, &params.name, payload)
+                .request_with_policy(client, name, payload, write)
                 .await
                 .map_err(|_| invalid("Operation needs administrator approval"))?;
         }
-        if !self.scope(client).is_none_or(|ids| ids.contains(server)) {
+        if !self
+            .scope(client)
+            .is_none_or(|ids| ids.iter().any(|id| id == server))
+        {
             return Err(invalid("Portal permissions changed"));
         }
-        Ok(None)
+        Ok(())
     }
 }

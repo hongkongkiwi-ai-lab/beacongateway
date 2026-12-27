@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { mcp } from './mcp.js';
 
 const url = 'https://server.example/mcp';
-async function rpc(method, params = {}, endpoint = url, record, extraEnv = {}) {
-  const request = new Request('https://gateway.example/mcp', {
+async function rpc(method, params = {}, endpoint = url, record, extraEnv = {}, path = '/mcp') {
+  const request = new Request('https://gateway.example' + path, {
     method: 'POST',
     headers: {
       authorization: 'Bearer downstream',
@@ -69,6 +69,39 @@ test('lists qualified tools and strips only the server prefix on calls', async (
   assert.equal((await rpc('tools/list')).result.tools[0].name, 'docs.search.v1');
   assert.equal((await rpc('tools/call', { name: 'docs.search.v1' })).result.content[0].text, 'ok');
   assert.deepEqual(seen, ['search.v1']);
+  const env = { CODE_LOADER: {}, CODE_READS: { docs: ['search.v1'], other: ['hidden'] } };
+  const publicList = await rpc('tools/list', {}, url, undefined, env, '/public/mcp');
+  assert.deepEqual(
+    publicList.result.tools.map((t) => t.name),
+    ['docs.search.v1']
+  );
+  const denied = await rpc(
+    'tools/call',
+    { name: 'execute_code', arguments: { code: 'return 1' } },
+    url,
+    undefined,
+    env,
+    '/public/mcp'
+  );
+  assert.equal(denied.error.code, -32602);
+  const compact = await rpc('tools/list', {}, url, undefined, env);
+  assert.deepEqual(
+    compact.result.tools.map((t) => t.name),
+    ['query_tools', 'execute_code']
+  );
+  const query = (query) =>
+    rpc(
+      'tools/call',
+      { name: 'query_tools', arguments: { query, exact: true } },
+      url,
+      undefined,
+      env
+    );
+  assert.equal(
+    JSON.parse((await query('docs.search.v1')).result.content[0].text).inputSchema.type,
+    'object'
+  );
+  assert.equal((await query('other.hidden')).error.code, -32602);
   const events = [];
   await rpc(
     'tools/call',

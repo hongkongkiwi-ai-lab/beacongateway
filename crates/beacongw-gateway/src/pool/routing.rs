@@ -230,6 +230,7 @@ impl RoutingService {
             feature_set_ids,
             tool_name,
             arguments,
+            None,
         )
         .await
     }
@@ -347,6 +348,7 @@ impl RoutingService {
         feature_set_ids: &[String],
         tool_name: &str,
         arguments: Value,
+        expected_raw_name: Option<&str>,
     ) -> Result<ToolCallResult> {
         let space_id_str = space_id.to_string();
 
@@ -371,6 +373,12 @@ impl RoutingService {
                 e
             })?;
 
+        if let Some(expected) = expected_raw_name {
+            anyhow::ensure!(
+                feature.is_some_and(|f| f.feature_name == expected),
+                "Operation changed"
+            );
+        }
         // Whether the tool says calling it twice is harmless; only then is a
         // call whose result was an auth error run again after reconnecting.
         let retry_safe = feature.is_some_and(Self::tool_is_retry_safe);

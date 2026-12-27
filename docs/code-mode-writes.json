@@ -1,0 +1,12 @@
+{
+  "amazon-mcp": ["add_to_cart"],
+  "audible-mcp": ["add_to_wishlist"],
+  "carousell-mcp": ["watch_search"],
+  "hktvmall-mcp": ["hktv_update_cart"],
+  "iherb-mcp": ["watch_price"],
+  "lumen-mcp": ["create_note", "update_note"],
+  "lumen-notes-mcp": ["create_note", "update_note"],
+  "namecheap-domain-tools-mcp": ["domains", "dns"],
+  "openform-mcp": ["update_form"],
+  "teaforthree": ["tea_update", "tea_widgets", "tea_request"]
+}

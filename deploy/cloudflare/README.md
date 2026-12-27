@@ -1,5 +1,7 @@
 # Beacon Gateway on Cloudflare Workers
 
+See [Code Mode](../../docs/code-mode.md#cloudflare-worker) for optional read-only workflows with Dynamic Workers.
+
 This deployment runs a stateless Streamable HTTP **tools** gateway
 at `/mcp` and a console at `/` with a member portal at `/account`. A SQLite-backed Durable
 Object holds client grants, key hashes, sessions and TOTP replay state. D1 stores usage and access history.

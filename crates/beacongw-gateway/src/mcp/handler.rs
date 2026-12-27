@@ -198,7 +198,7 @@ impl BeaconGwGatewayHandler {
     /// `space_id` to every `feature_service.get_*_for_grants` /
     /// `routing_service.call_tool` invocation; otherwise the lookup queries
     /// the wrong space and returns 0 matches.
-    async fn resolve_routing(
+    pub(super) async fn resolve_routing(
         &self,
         session_id: Option<&str>,
         client_id: &str,
@@ -256,7 +256,9 @@ impl BeaconGwGatewayHandler {
         link.query_pairs_mut()
             .append_pair("space", &space.to_string());
         Some((
-            format!("Sign in to {id} through Beacon Gateway, then refresh the tool list. Open {link}"),
+            format!(
+                "Sign in to {id} through Beacon Gateway, then refresh the tool list. Open {link}"
+            ),
             link.to_string(),
         ))
     }
@@ -931,6 +933,14 @@ impl ServerHandler for BeaconGwGatewayHandler {
             .await
             .map_err(|e| McpError::internal_error(format!("Failed to get tools: {}", e), None))?;
 
+        if let Some((_, portal)) = &self.portal {
+            if portal.code_only {
+                return Ok(ListToolsResult::with_all_items(
+                    portal.code_only_tools(tools, scope.as_deref()),
+                ));
+            }
+        }
+
         // Convert to MCP Tool types with qualified names (prefix.tool_name)
         let mut mcp_tools: Vec<Tool> = tools
             .iter()
@@ -956,6 +966,17 @@ impl ServerHandler for BeaconGwGatewayHandler {
                     .map(|f| (f.server_id.as_str(), f.qualified_name())),
             );
             let mut projected = p.list(mcp_tools);
+            if tools.iter().any(|f| {
+                f.is_available
+                    && scope.as_ref().is_none_or(|ids| ids.contains(&f.server_id))
+                    && p.code_access(&f.server_id, &f.feature_name, &f.qualified_name())
+                        .is_some()
+                    && f.raw_json
+                        .as_ref()
+                        .is_some_and(|raw| serde_json::from_value::<Tool>(raw.clone()).is_ok())
+            }) {
+                projected.push(super::code_mode::definition());
+            }
             if !sources.is_empty() {
                 projected.push(super::web_search::definition(&sources));
             }
@@ -979,7 +1000,8 @@ impl ServerHandler for BeaconGwGatewayHandler {
                 (p.unified_mode, p.unified_eager_tools.clone())
             };
             if unified_mode != super::portal::Mode::Standard {
-                let projected = super::portal::project_tools(unified_mode, &unified_eager, mcp_tools);
+                let projected =
+                    super::portal::project_tools(unified_mode, &unified_eager, mcp_tools);
                 return Ok(ListToolsResult::with_all_items(projected));
             }
         }
@@ -1038,6 +1060,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
         if let Some(reply) = self
             .portal_call(
                 &oauth_ctx.client_id,
+                session_id,
                 &feature_set_ids,
                 scope.as_deref(),
                 &mut params,
@@ -1149,6 +1172,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
                 &feature_set_ids,
                 &params.name,
                 serde_json::to_value(params.arguments.unwrap_or_default()).unwrap_or_default(),
+                None,
             )
             .await;
         if let Some(tx) = self.services.pool_services.pool_service.usage.get() {
