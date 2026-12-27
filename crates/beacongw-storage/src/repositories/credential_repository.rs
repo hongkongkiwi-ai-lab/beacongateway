@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use beacongw_core::{Credential, CredentialRepository, CredentialType};
+use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension};
 use tokio::sync::Mutex;
 use uuid::Uuid;

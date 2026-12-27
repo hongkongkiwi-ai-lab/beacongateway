@@ -8,12 +8,12 @@
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
-use clap::Parser;
 use beacongw_gateway::GatewayConfig;
 use beacongw_runtime::{
     init_tracing, shutdown_gateway_runtime, wait_for_health, wait_for_shutdown, HealthCheckConfig,
     HealthStatus, KeyProviderPolicy, LogSink, RuntimeBuilder, TracingConfig,
 };
+use clap::Parser;
 use tokio::time::Duration;
 use tracing::error;
 use tracing::{info, warn};
@@ -121,12 +121,10 @@ async fn run(args: Args) -> anyhow::Result<()> {
         .transpose()?;
     if args.disable_stdio
         || (args.cloud_mode
-            && !std::env::var("BEACONGW_ALLOW_STDIO")
-                .ok()
-                .is_some_and(|v| {
-                    let s = v.trim();
-                    s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
-                }))
+            && !std::env::var("BEACONGW_ALLOW_STDIO").ok().is_some_and(|v| {
+                let s = v.trim();
+                s == "1" || s.eq_ignore_ascii_case("true") || s.eq_ignore_ascii_case("yes")
+            }))
     {
         beacongw_gateway::pool::transport::set_stdio_disabled(true);
     }
@@ -264,7 +262,8 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // Bridge gateway events into the shared EventBus. Phase 3 forwards
     // these to the control socket; the daemon itself does not need them.
     let _event_bridge =
-        beacongw_runtime::spawn_event_bridge(runtime.event_bus.clone(), gateway_state.clone()).await;
+        beacongw_runtime::spawn_event_bridge(runtime.event_bus.clone(), gateway_state.clone())
+            .await;
 
     let mut handle = server.spawn();
 
@@ -316,8 +315,9 @@ async fn run(args: Args) -> anyhow::Result<()> {
     // Start the local control socket now that the gateway is confirmed up.
     // The CLI refuses to run without it, so a bind failure (e.g. another
     // daemon on the same data dir) is fatal rather than silent.
-    let gateway_events =
-        beacongw_core::EventSender::from_broadcast(gateway_state.read().await.domain_event_sender());
+    let gateway_events = beacongw_core::EventSender::from_broadcast(
+        gateway_state.read().await.domain_event_sender(),
+    );
     let control_state = std::sync::Arc::new(control::ControlState {
         runtime: runtime.clone(),
         gateway_state: gateway_state.clone(),
@@ -433,7 +433,12 @@ mod tests {
         let args = Args::parse_from(["beacongw-server", "--auth-disabled", "--host", "0.0.0.0"]);
         assert!(check_args(&args).is_err());
 
-        let args = Args::parse_from(["beacongw-server", "--auth-disabled", "--host", "192.168.1.10"]);
+        let args = Args::parse_from([
+            "beacongw-server",
+            "--auth-disabled",
+            "--host",
+            "192.168.1.10",
+        ]);
         assert!(check_args(&args).is_err());
 
         assert!(check_args(&Args::parse_from(["beacongw-server", "--auth-disabled"])).is_ok());

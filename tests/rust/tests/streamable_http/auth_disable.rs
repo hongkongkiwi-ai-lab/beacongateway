@@ -413,7 +413,8 @@ async fn oversized_bodies_on_other_routes_are_refused() {
         axum::serve(listener, router).await.unwrap();
     });
 
-    let big = vec![b'a'; beacongw_gateway::server::logging_middleware::MAX_NON_MCP_REQUEST_BODY + 1];
+    let big =
+        vec![b'a'; beacongw_gateway::server::logging_middleware::MAX_NON_MCP_REQUEST_BODY + 1];
     let status = reqwest::Client::new()
         .post(&url)
         .body(big)

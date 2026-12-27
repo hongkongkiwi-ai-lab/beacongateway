@@ -23,7 +23,9 @@ use beacongw_core::{
     MemberType, ServerFeature, ServerFeatureRepository, SpaceRepository, WorkspaceBinding,
     WorkspaceBindingRepository,
 };
-use beacongw_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
+use beacongw_gateway::services::{
+    FeatureSetResolverService, ResolutionSource, SessionRootsRegistry,
+};
 use beacongw_gateway::{FeatureService, PrefixCacheService};
 use beacongw_storage::{
     Database, InboundClientRepository, SqliteFeatureSetRepository, SqliteServerFeatureRepository,

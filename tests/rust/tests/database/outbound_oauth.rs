@@ -3,7 +3,6 @@
 //! Tests for OUTBOUND flow: Beacon Gateway connecting TO backend MCP servers.
 //! Handles OAuth client registrations (DCR with servers) and token storage.
 
-use chrono::{Duration, Utc};
 use beacongw_core::domain::{Credential, CredentialType, OutboundOAuthRegistration};
 use beacongw_core::repository::{
     CredentialRepository, InstalledServerRepository, OutboundOAuthRepository, SpaceRepository,
@@ -13,6 +12,7 @@ use beacongw_storage::{
     generate_master_key, FieldEncryptor, SqliteCredentialRepository,
     SqliteInstalledServerRepository, SqliteOutboundOAuthRepository, SqliteSpaceRepository,
 };
+use chrono::{Duration, Utc};
 use std::sync::Arc;
 use tests::{db::TestDatabase, fixtures};
 use tokio::sync::Mutex;
