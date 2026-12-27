@@ -288,7 +288,7 @@ mod tests {
     fn control_pipe_path_format_and_stability() {
         let a = control_pipe_path(Path::new(r"C:\beacongw\data"));
         let b = control_pipe_path(Path::new(r"C:\beacongw\data\"));
-        let c = control_pipe_path(Path::new(r"c:\Beacon Gateway\Data"));
+        let c = control_pipe_path(Path::new(r"c:\BeaconGW\Data"));
         assert_eq!(
             a, b,
             "trailing slashes must normalize to the same pipe name"
@@ -296,6 +296,11 @@ mod tests {
         assert_eq!(
             a, c,
             "Windows paths differing only by case must normalize to the same pipe name"
+        );
+        assert_ne!(
+            a,
+            control_pipe_path(Path::new(r"C:\Beacon Gateway\data")),
+            "distinct data directories must use distinct pipes"
         );
         let path_str = a.to_str().unwrap();
         assert!(
