@@ -204,7 +204,9 @@ fn merge_json(
 ) -> Result<String, String> {
     let mut root: serde_json::Value = match existing {
         Some(s) => serde_json::from_str(s).map_err(|e| {
-            format!("existing config is not plain JSON ({e}); edit it by hand to add Beacon Gateway")
+            format!(
+                "existing config is not plain JSON ({e}); edit it by hand to add Beacon Gateway"
+            )
         })?,
         None => json!({}),
     };
@@ -239,7 +241,9 @@ fn merge_toml(
 
     let mut doc: DocumentMut = match existing {
         Some(s) => s.parse().map_err(|e| {
-            format!("existing config is not valid TOML ({e}); edit it by hand to add Beacon Gateway")
+            format!(
+                "existing config is not valid TOML ({e}); edit it by hand to add Beacon Gateway"
+            )
         })?,
         None => DocumentMut::new(),
     };
@@ -357,7 +361,10 @@ mod tests {
         let content = snippet(spec("antigravity"), "http://x/mcp", "/p").unwrap();
         let v: Value = serde_json::from_str(&content).unwrap();
         assert_eq!(v["mcpServers"]["beacongw"]["serverUrl"], "http://x/mcp");
-        assert_eq!(v["mcpServers"]["beacongw"]["headers"][WORKSPACE_HEADER], "/p");
+        assert_eq!(
+            v["mcpServers"]["beacongw"]["headers"][WORKSPACE_HEADER],
+            "/p"
+        );
         assert!(v["mcpServers"]["beacongw"].get("type").is_none());
     }
 

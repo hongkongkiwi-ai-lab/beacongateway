@@ -26,9 +26,8 @@ async fn a_server_without_a_stored_definition_is_not_started() {
         .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
         .with_feature_repo(Arc::new(MockServerFeatureRepository::new())
             as Arc<dyn beacongw_core::ServerFeatureRepository>)
-        .with_feature_set_repo(
-            Arc::new(MockFeatureSetRepository::new()) as Arc<dyn beacongw_core::FeatureSetRepository>
-        )
+        .with_feature_set_repo(Arc::new(MockFeatureSetRepository::new())
+            as Arc<dyn beacongw_core::FeatureSetRepository>)
         .with_server_discovery(Arc::new(ServerDiscoveryService::new(
             std::path::PathBuf::from("test-data"),
             std::path::PathBuf::from("test-spaces"),

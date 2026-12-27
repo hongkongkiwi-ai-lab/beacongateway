@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use dashmap::DashMap;
 use beacongw_core::{DiscoveredCapabilities, DomainEvent};
+use dashmap::DashMap;
 use tokio::sync::{broadcast, Mutex, OwnedMutexGuard, RwLock};
 use tokio::task::JoinHandle;
 use tracing::{debug, error, info, trace, warn};
