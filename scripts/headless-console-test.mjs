@@ -25,6 +25,7 @@ let status = "authenticating",
   submitted,
   response,
   allowSession = true,
+  clients = null,
   audible,
   extra = [],
   account,
@@ -62,7 +63,8 @@ w.fetch = async (path, opts) => {
     "manage.account": { ...target, server_id: "demo--personal" },
     status: { gateway_url: "loopback", version: "test" },
     "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
-    policy: { servers: { demo: target.space_id }, managed: [] },
+    "clients.list": [{ id: "mcp_test", name: "Test client" }],
+    policy: { servers: { demo: target.space_id }, managed: [], clients, bindings: {}, limits: {} },
     stats: {
       events: [{
         actor: "Test client", credential: "Test client", server: "demo",
@@ -101,6 +103,11 @@ try {
     await node.onclick();
   };
   assert.match(find("#rows").textContent, /Demo · Default/);
+  await click("Clients");
+  assert.match(find("#rows").textContent, /mcp_test · inherited access/);
+  clients = { mcp_test: ["demo"] };
+  await click("Clients");
+  assert.match(find("#rows").textContent, /mcp_test · configured: demo/);
   await click("Review approvals (1)");
   for (const [label, decision] of [
     ["Allow once", "allow_once"],

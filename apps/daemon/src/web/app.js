@@ -1212,7 +1212,7 @@ async function render(ticket) {
     }
   } else if (page === 'Clients') {
     const bound = data.filter((c) => policy.bindings[c.id]).length;
-    const customLimits = data.filter((c) => policy.clients[c.id]).length;
+    const customLimits = data.filter((c) => policy.clients?.[c.id]).length;
     stats({
       Clients: data.length,
       'Bound to portal': bound,
@@ -1236,7 +1236,7 @@ async function render(ticket) {
     for (const c of data) {
       const id = c.id,
         limit = policy.limits[id],
-        configured = policy.clients[id];
+        configured = policy.clients?.[id];
       const desc = [
         id,
         policy.bindings[id] ? 'portal: ' + policy.bindings[id] : null,
