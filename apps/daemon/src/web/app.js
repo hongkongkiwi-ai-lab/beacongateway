@@ -1465,7 +1465,7 @@ async function render(ticket) {
               bar.append(
                 button('Allow once', () => decide('allow_once'), 'primary'),
                 button('Allow session', () =>
-                  decide('allow_always_for_this_session_and_client')
+                  decide('always_for_this_session_and_client')
                 ),
                 button('Deny', () => decide('deny'), 'danger')
               );

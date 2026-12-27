@@ -1,68 +1,83 @@
 // Run with node scripts/headless-console-test.mjs after pnpm install.
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { JSDOM } from 'jsdom';
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 
 const asset = (name) =>
-  readFileSync(new URL('../apps/daemon/src/web/' + name, import.meta.url), 'utf8');
-const { window: w } = new JSDOM(asset('index.html'), {
-  url: 'http://localhost:45820/',
-  runScripts: 'outside-only',
+  readFileSync(
+    new URL("../apps/daemon/src/web/" + name, import.meta.url),
+    "utf8",
+  );
+const { window: w } = new JSDOM(asset("index.html"), {
+  url: "http://localhost:45820/",
+  runScripts: "outside-only",
 });
 const find = (selector) => w.document.querySelector(selector);
-const dialog = find('dialog');
+const dialog = find("dialog");
 dialog.showModal = () => {
   dialog.open = true;
 };
 dialog.close = () => {
   dialog.open = false;
-  dialog.dispatchEvent(new w.Event('close'));
+  dialog.dispatchEvent(new w.Event("close"));
 };
 let template = { fields: [] },
   created,
   enabled,
   authenticated;
-let status = 'authenticating',
+let status = "authenticating",
   submitted,
+  response,
   account,
   checks = 0;
-const target = { server_id: 'demo', space_id: 'test-space' };
-const redirect = w.location.origin + '/oauth2redirect';
+const target = { server_id: "demo", space_id: "test-space" };
+const redirect = w.location.origin + "/oauth2redirect";
 const auth = {
   ...target,
   authorization_url:
-    'https://provider.test/auth?' + new URLSearchParams({ redirect_uri: redirect, state: 'abc' }),
+    "https://provider.test/auth?" +
+    new URLSearchParams({ redirect_uri: redirect, state: "abc" }),
 };
 w.fetch = async (path, opts) => {
   const p = JSON.parse(opts.body);
   const routes = {
-    'servers.authenticate': { ...auth, ...p },
-    'servers.auth-status': { status },
-    'servers.callback': { accepted: true },
-    'servers.list': [{ ...target, name: 'Demo', status, enabled: true }],
-    'manage.rename-account': {},
-    'manage.add-alias': {},
-    'manage.account-template': template,
-    'servers.create': { ...target, server_id: 'audible' },
-    'servers.add': { ...target, server_id: 'music' },
-    'servers.enable': { ...p, status: 'auth_required' },
-    'registry.list': [
-      { id: 'demo', name: 'Demo', transport: 'http' },
-      { id: 'music', name: 'Music', transport: 'stdio', installed: true },
+    "servers.authenticate": { ...auth, ...p },
+    "servers.auth-status": { status },
+    "servers.callback": { accepted: true },
+    "servers.list": [{ ...target, name: "Demo", status, enabled: true }],
+    "manage.approvals": {
+      requests: [
+        {
+          request_id: "request-1",
+          client_id: "client-1",
+          payload: { summary: "Read history", allow_always: true },
+        },
+      ],
+    },
+    "manage.respond": {},
+    "manage.rename-account": {},
+    "manage.add-alias": {},
+    "manage.account-template": template,
+    "servers.create": { ...target, server_id: "audible" },
+    "servers.add": { ...target, server_id: "music" },
+    "servers.enable": { ...p, status: "auth_required" },
+    "registry.list": [
+      { id: "demo", name: "Demo", transport: "http" },
+      { id: "music", name: "Music", transport: "stdio", installed: true },
     ],
-    'manage.account': { ...target, server_id: 'demo--personal' },
-    status: { gateway_url: 'loopback', version: 'test' },
-    'spaces.list': [{ id: target.space_id, name: 'test', is_default: true }],
+    "manage.account": { ...target, server_id: "demo--personal" },
+    status: { gateway_url: "loopback", version: "test" },
+    "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
     policy: { servers: { demo: target.space_id }, managed: [] },
     stats: {
       events: [
         {
-          actor: 'Test client',
-          credential: 'Test client',
-          server: 'demo',
+          actor: "Test client",
+          credential: "Test client",
+          server: "demo",
           at: Date.now(),
-          outcome: 'ok',
-          action: 'Tool call',
+          outcome: "ok",
+          action: "Tool call",
         },
       ],
     },
@@ -70,168 +85,190 @@ w.fetch = async (path, opts) => {
   };
   const method = path.slice(5);
   assert.ok(method in routes, method);
-  if (method === 'servers.create' || method === 'servers.add') created = p;
-  if (method === 'servers.enable') enabled = p;
-  if (method === 'servers.authenticate') authenticated = p;
-  if (method === 'servers.auth-status') {
+  if (method === "servers.create" || method === "servers.add") created = p;
+  if (method === "servers.enable") enabled = p;
+  if (method === "servers.authenticate") authenticated = p;
+  if (method === "servers.auth-status") {
     checks++;
     assert.deepEqual(p, authenticated);
   }
-  if (method === 'servers.callback') submitted = p;
-  if (['manage.account', 'manage.rename-account', 'manage.add-alias'].includes(method)) account = p;
+  if (method === "manage.respond") response = p;
+  if (method === "servers.callback") submitted = p;
+  if (
+    ["manage.account", "manage.rename-account", "manage.add-alias"].includes(
+      method,
+    )
+  )
+    account = p;
   return { ok: true, status: 200, json: async () => routes[method] };
 };
-w.eval(asset('common.js') + '\n' + asset('app.js') + '\nwindow.start=signInServer;');
+w.eval(
+  asset("common.js") + "\n" + asset("app.js") + "\nwindow.start=signInServer;",
+);
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 try {
-  find('#token').value = 'test';
-  await find('#signin').onsubmit(new w.Event('submit'));
+  find("#token").value = "test";
+  await find("#signin").onsubmit(new w.Event("submit"));
   const click = async (text) => {
-    const node = [...w.document.querySelectorAll('button')].find((b) => b.textContent === text);
+    const node = [...w.document.querySelectorAll("button")].find(
+      (b) => b.textContent === text,
+    );
     assert.ok(node, text);
     await node.onclick();
   };
-  assert.match(find('#rows').textContent, /Demo · Default/);
-  await click('Stats');
-  assert.match(find('#rows').textContent, /Test client/);
-  assert.equal(w.document.querySelectorAll('.bars button').length, 24);
-  await click('Details');
-  assert.match(find('#detail').textContent, /Tool call/);
+  assert.match(find("#rows").textContent, /Demo · Default/);
+  await click("Approvals");
+  for (const [label, decision] of [
+    ["Allow once", "allow_once"],
+    ["Allow session", "always_for_this_session_and_client"],
+    ["Deny", "deny"],
+  ]) {
+    await click("Review");
+    await click(label);
+    assert.deepEqual(response, { id: "request-1", decision });
+  }
+  await click("Stats");
+  assert.match(find("#rows").textContent, /Test client/);
+  assert.equal(w.document.querySelectorAll(".bars button").length, 24);
+  await click("Details");
+  assert.match(find("#detail").textContent, /Tool call/);
   dialog.close();
-  await click('Servers');
-  assert.equal(find('.scope-note'), null);
-  await click('Add server');
-  const field = (key) => find('dialog [name=' + key + ']');
-  const submit = () => find('dialog form').onsubmit(new w.Event('submit'));
-  assert.equal(field('account_name').required, false);
-  assert.ok(field('command').disabled);
-  field('server_id').value = 'audible';
-  field('url').value = 'https://audible.example/mcp';
-  await click('Add header');
-  find('[aria-label="header name"]').value = 'Authorization';
-  find('[aria-label="header value"]').value = 'test-value';
+  await click("Servers");
+  assert.equal(find(".scope-note"), null);
+  await click("Add server");
+  const field = (key) => find("dialog [name=" + key + "]");
+  const submit = () => find("dialog form").onsubmit(new w.Event("submit"));
+  assert.equal(field("account_name").required, false);
+  assert.ok(field("command").disabled);
+  field("server_id").value = "audible";
+  field("url").value = "https://audible.example/mcp";
+  await click("Add header");
+  find('[aria-label="header name"]').value = "Authorization";
+  find('[aria-label="header value"]').value = "test-value";
   await submit();
   assert.deepEqual(created, {
     space_id: target.space_id,
-    server_id: 'audible',
+    server_id: "audible",
     enable: false,
-    url: 'https://audible.example/mcp',
-    headers: { Authorization: 'test-value' },
+    url: "https://audible.example/mcp",
+    headers: { Authorization: "test-value" },
     inputs: {},
   });
-  assert.deepEqual(enabled, { ...target, server_id: 'audible' });
+  assert.deepEqual(enabled, { ...target, server_id: "audible" });
   assert.deepEqual(authenticated, enabled);
   dialog.close();
-  await click('Add server');
-  field('server_id').value = 'local';
-  field('url').value = 'https://unused.example';
-  field('transport').value = 'stdio';
-  field('transport').onchange();
-  assert.ok(field('url').disabled);
-  field('command').value = 'helper';
-  await click('Add argument');
-  find('[aria-label="argument value"]').value = 'two words';
-  field('start').value = 'disabled';
+  await click("Add server");
+  field("server_id").value = "local";
+  field("url").value = "https://unused.example";
+  field("transport").value = "stdio";
+  field("transport").onchange();
+  assert.ok(field("url").disabled);
+  field("command").value = "helper";
+  await click("Add argument");
+  find('[aria-label="argument value"]').value = "two words";
+  field("start").value = "disabled";
   await submit();
-  assert.deepEqual(created.args, ['two words']);
+  assert.deepEqual(created.args, ["two words"]);
   assert.equal(created.url, undefined);
-  assert.equal(created.command, 'helper');
+  assert.equal(created.command, "helper");
   assert.ok(!dialog.open);
   for (const [action, field, value] of [
-    ['Rename account', 'name', 'Work'],
-    ['Add alias', 'alias', 'mailbox'],
+    ["Rename account", "name", "Work"],
+    ["Add alias", "alias", "mailbox"],
   ]) {
-    await click('Manage');
-    await click('Account name and aliases');
+    await click("Manage");
+    await click("Account name and aliases");
     await click(action);
-    find('[name=' + field + ']').value = value;
-    await find('dialog form').onsubmit(new w.Event('submit'));
+    find("[name=" + field + "]").value = value;
+    await find("dialog form").onsubmit(new w.Event("submit"));
     assert.equal(account[field], value);
   }
-  await click('Add account');
-  assert.ok(field('account_name').required);
-  assert.ok(field('server_id').readOnly);
-  assert.ok(field('transport').disabled);
-  field('account_name').value = 'Personal';
-  find('[name=start]').value = 'disabled';
-  await find('dialog form').onsubmit(new w.Event('submit'));
-  assert.equal(account.name, 'Personal');
+  await click("Add account");
+  assert.ok(field("account_name").required);
+  assert.ok(field("server_id").readOnly);
+  assert.ok(field("transport").disabled);
+  field("account_name").value = "Personal";
+  find("[name=start]").value = "disabled";
+  await find("dialog form").onsubmit(new w.Event("submit"));
+  assert.equal(account.name, "Personal");
   assert.ok(!dialog.open);
-  assert.equal(enabled.server_id, 'audible');
-  await click('Catalog');
-  await click('Install');
-  assert.equal(field('server_id').value, 'music');
-  field('start').value = 'disabled';
+  assert.equal(enabled.server_id, "audible");
+  await click("Catalog");
+  await click("Install");
+  assert.equal(field("server_id").value, "music");
+  field("start").value = "disabled";
   await submit();
-  assert.equal(created.server_id, 'music');
-  template = { fields: ['Authorization'], needs_url: true };
-  await click('Add account');
-  field('account_name').value = 'Personal';
-  field('url').value = 'https://new.example/mcp';
-  assert.equal(field('v_Authorization').value, '');
-  field('v_Authorization').value = 'new-token';
+  assert.equal(created.server_id, "music");
+  template = { fields: ["Authorization"], needs_url: true };
+  await click("Add account");
+  field("account_name").value = "Personal";
+  field("url").value = "https://new.example/mcp";
+  assert.equal(field("v_Authorization").value, "");
+  field("v_Authorization").value = "new-token";
   await submit();
-  assert.deepEqual(account.values, { Authorization: 'new-token' });
-  assert.deepEqual(enabled, { ...target, server_id: 'demo--personal' });
+  assert.deepEqual(account.values, { Authorization: "new-token" });
+  assert.deepEqual(enabled, { ...target, server_id: "demo--personal" });
   assert.deepEqual(authenticated, enabled);
   dialog.close();
-  await click('Servers');
+  await click("Servers");
   template = {
     stdio: true,
     needs_args: true,
     registration: true,
-    fields: ['GOOGLE_MCP_CLIENT_ID', 'GOOGLE_MCP_CLIENT_SECRET', 'TOKEN'],
+    fields: ["GOOGLE_MCP_CLIENT_ID", "GOOGLE_MCP_CLIENT_SECRET", "TOKEN"],
   };
-  await click('Add account');
-  field('account_name').value = 'Work';
-  assert.ok(field('v_GOOGLE_MCP_CLIENT_SECRET').disabled);
-  field('registration').value = 'new';
-  field('registration').onchange();
-  assert.ok(field('v_GOOGLE_MCP_CLIENT_SECRET').required);
-  field('v_GOOGLE_MCP_CLIENT_SECRET').value = 'unused';
-  field('registration').value = 'shared';
-  field('registration').onchange();
-  field('v_TOKEN').value = 'fresh';
-  find('[aria-label="argument value"]').value = '--stdio';
-  field('start').value = 'disabled';
+  await click("Add account");
+  field("account_name").value = "Work";
+  assert.ok(field("v_GOOGLE_MCP_CLIENT_SECRET").disabled);
+  field("registration").value = "new";
+  field("registration").onchange();
+  assert.ok(field("v_GOOGLE_MCP_CLIENT_SECRET").required);
+  field("v_GOOGLE_MCP_CLIENT_SECRET").value = "unused";
+  field("registration").value = "shared";
+  field("registration").onchange();
+  field("v_TOKEN").value = "fresh";
+  find('[aria-label="argument value"]').value = "--stdio";
+  field("start").value = "disabled";
   await submit();
-  assert.deepEqual(account.args, ['--stdio']);
-  assert.deepEqual(account.values, { TOKEN: 'fresh' });
+  assert.deepEqual(account.args, ["--stdio"]);
+  assert.deepEqual(account.values, { TOKEN: "fresh" });
   assert.equal(account.reuse_registration, true);
   await w.start(target);
   await settle();
-  const input = find('details input');
+  const input = find("details input");
   for (const link of [
-    'https://wrong.test/oauth2redirect?state=abc&code=x',
-    redirect + '?state=invalid&code=x',
-    redirect + '?state=abc&code=x&code=y',
+    "https://wrong.test/oauth2redirect?state=abc&code=x",
+    redirect + "?state=invalid&code=x",
+    redirect + "?state=abc&code=x&code=y",
   ]) {
     input.value = link;
-    await click('Complete sign-in');
+    await click("Complete sign-in");
     assert.equal(submitted, undefined);
-    assert.ok(find('#dialogError').textContent);
+    assert.ok(find("#dialogError").textContent);
   }
-  input.value = redirect + '?state=abc&code=a%2Bb&iss=issuer';
-  await click('Complete sign-in');
+  input.value = redirect + "?state=abc&code=a%2Bb&iss=issuer";
+  await click("Complete sign-in");
   assert.deepEqual(submitted, {
     ...target,
-    callback: { state: 'abc', code: 'a+b', iss: 'issuer' },
+    callback: { state: "abc", code: "a+b", iss: "issuer" },
   });
-  assert.equal(input.value, '');
+  assert.equal(input.value, "");
   assert.ok(dialog.open);
-  status = 'connected';
+  status = "connected";
   await new Promise((resolve) => setTimeout(resolve, 2100));
   assert.ok(!dialog.open);
-  assert.match(find('#notice').textContent, /demo connected/);
-  status = 'authenticating';
+  assert.match(find("#notice").textContent, /demo connected/);
+  status = "authenticating";
   await w.start(target);
   await settle();
   dialog.close();
   const before = checks;
-  w.dispatchEvent(new w.Event('focus'));
+  w.dispatchEvent(new w.Event("focus"));
   await settle();
   assert.equal(checks, before);
-  console.log('Console account, manual callback, polling and cancellation passed');
+  console.log(
+    "Console account, manual callback, polling and cancellation passed",
+  );
 } finally {
   w.close();
 }

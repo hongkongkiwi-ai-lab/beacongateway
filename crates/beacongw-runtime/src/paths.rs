@@ -299,8 +299,8 @@ mod tests {
         );
         assert_ne!(
             a,
-            control_pipe_path(Path::new(r"C:\Beacon Gateway\data")),
-            "distinct data directories must use distinct pipes"
+            control_pipe_path(Path::new(r"c:\Beacon Gateway\Data")),
+            "distinct data directories must use different pipe names"
         );
         let path_str = a.to_str().unwrap();
         assert!(
