@@ -288,7 +288,7 @@ mod tests {
     fn control_pipe_path_format_and_stability() {
         let a = control_pipe_path(Path::new(r"C:\beacongw\data"));
         let b = control_pipe_path(Path::new(r"C:\beacongw\data\"));
-        let c = control_pipe_path(Path::new(r"c:\Beacon Gateway\Data"));
+        let c = control_pipe_path(Path::new(r"c:\BeaconGW\Data"));
         assert_eq!(
             a, b,
             "trailing slashes must normalize to the same pipe name"
