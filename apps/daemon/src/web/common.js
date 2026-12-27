@@ -145,16 +145,17 @@ function setNavBadge(title, count, kind = '') {
 }
 
 function setFilters(items = [], predicate = null) {
-  activeFilter = '';
+  activeFilter = page === 'Servers' && items.length ? libraryView().status : '';
   filterPredicate = predicate;
   if (!filtersEl) return;
   filtersEl.replaceChildren();
   for (const item of items) {
     const [label, value] = Array.isArray(item) ? item : [item, item];
-    const chip = el('button', label, 'chip' + (value === '' ? ' active' : ''));
+    const chip = el('button', label, 'chip' + (value === activeFilter ? ' active' : ''));
     chip.type = 'button';
     chip.onclick = () => {
       activeFilter = value;
+      if (page === 'Servers') libraryView().status = value;
       for (const c of filtersEl.children) c.classList.toggle('active', c === chip);
       filter();
     };
@@ -274,7 +275,9 @@ function filter() {
       continue;
     }
     total++;
-    const matchesText = !q || r.textContent.toLowerCase().includes(q);
+    const matchesText = r.server
+      ? matchesServer(r.server, q, libraryView())
+      : !q || r.textContent.toLowerCase().includes(q);
     const matchesChip =
       !activeFilter ||
       (filterPredicate ? filterPredicate(r, activeFilter) : r.dataset.status === activeFilter);
@@ -295,7 +298,7 @@ function filter() {
     resultCountEl.textContent =
       total === 0
         ? ''
-        : q || activeFilter
+        : q || activeFilter || shown !== total
           ? shown + ' of ' + total
           : total + (total === 1 ? ' item' : ' items');
   }

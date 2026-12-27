@@ -53,6 +53,12 @@ pub struct Portal {
     /// Server IDs mapped to original backend tool names, never aliases.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub code_reads: BTreeMap<String, Vec<String>>,
+    /// Explicitly public, repeatable results only, never private account data.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub cache_reads: BTreeMap<String, Vec<String>>,
+    /// Named JavaScript bodies use exactly the caller's grants and limits.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub workflows: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub code_writes: BTreeMap<String, Vec<String>>,
     #[serde(default)]
@@ -151,6 +157,26 @@ impl Portal {
                 "Code Mode requires compact mode and exact server/tool names"
             );
         }
+        anyhow::ensure!(
+            self.workflows.len() <= 64
+                && self.workflows.iter().all(|(id, code)| self.code_only
+                    && !id.is_empty()
+                    && id.len() <= 64
+                    && id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+                    && !code.trim().is_empty()
+                    && code.len() <= 16384),
+            "Invalid workflow name, mode or size"
+        );
+        for (id, names) in &self.cache_reads {
+            anyhow::ensure!(
+                self.code_reads
+                    .get(id)
+                    .is_some_and(|reads| names.iter().all(|n| reads.contains(n))),
+                "Only reviewed reads may be cached"
+            );
+        }
         for (id, names) in &self.code_reads {
             anyhow::ensure!(
                 !self
@@ -218,6 +244,16 @@ impl Portal {
                 let mut t: Tool = serde_json::from_value(f.raw_json?).ok()?;
                 let access = self
                     .code_access(&f.server_id, &f.feature_name, &name)
+                    .map(|access| {
+                        // Never reuse read approval after an upstream tool changes to a write.
+                        if t.annotations.as_ref().is_some_and(|a| {
+                            a.destructive_hint == Some(true) || a.read_only_hint == Some(false)
+                        }) {
+                            "write"
+                        } else {
+                            access
+                        }
+                    })
                     .or_else(|| {
                         self.discover_all.then(|| match t.annotations.as_ref() {
                             Some(a)
@@ -369,13 +405,36 @@ fn search_with_code(
     }
     let q = q.trim().to_lowercase();
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
+    let terms: Vec<_> = q
+        .split_whitespace()
+        .filter(|s| {
+            !matches!(
+                *s,
+                "please" | "the" | "a" | "an" | "for" | "my" | "to" | "can" | "you"
+            )
+        })
+        .collect();
     let mut found = vec![];
     for (server, t) in tools {
         let name = t.name.to_lowercase();
         let desc = t.description.as_deref().unwrap_or_default();
         let haystack = format!("{} {} {}", server, name, desc.to_lowercase());
-        if q.split_whitespace().all(|word| haystack.contains(word)) {
-            found.push((name != q, !name.contains(&q), &t.name, server, desc));
+        let matches = |text: &str, word: &str| {
+            let synonyms: &[&str] = match word {
+                "find" | "search" | "lookup" => &["find", "search", "lookup", "query"],
+                "show" | "list" | "get" => &["list", "get", "read", "fetch"],
+                "docs" | "documentation" => &["docs", "documentation"],
+                "books" | "book" | "audiobooks" => &["book", "audible"],
+                "buy" | "shop" | "shopping" => &["product", "listing", "shopping"],
+                "repos" | "repository" => &["repo"],
+                "ping" | "heartbeat" => &["ping", "heartbeat"],
+                _ => &[],
+            };
+            text.contains(word) || synonyms.iter().any(|s| text.contains(s))
+        };
+        if terms.iter().all(|word| matches(&haystack, word)) {
+            let misses = terms.iter().filter(|word| !matches(&name, word)).count();
+            found.push((name != q, !name.contains(&q), misses, &t.name, server, desc));
         }
     }
     found.sort_unstable();
@@ -383,7 +442,7 @@ fn search_with_code(
         .iter()
         .skip(offset)
         .take(5)
-        .map(|(_, _, name, server, desc)| {
+        .map(|(_, _, _, name, server, desc)| {
             annotate(json!({"server":server,"name":name,"summary":desc.chars().take(180).collect::<String>()}))
         })
         .collect();
@@ -426,6 +485,11 @@ impl BeaconGwGatewayHandler {
         }
         let (tools, catalog) = portal.catalog(features, scope);
         if portal.mode != Mode::Standard && params.name == QUERY {
+            if !catalog.is_empty() && args["query"] == "@workflows" {
+                return Ok(Some(answer(
+                    json!({"workflows":portal.workflows.keys().collect::<Vec<_>>()}),
+                )));
+            }
             let reply = search_with_code(&tools, &args, &catalog)?;
             if portal.code_only {
                 super::metrics::discovery(&reply);
@@ -481,6 +545,60 @@ impl BeaconGwGatewayHandler {
                     .pinned_remote_servers
                     .clone();
                 let pool = &self.services.pool_services;
+                let cache_key = (!pin
+                    && !write
+                    && !pinned.contains_key(server)
+                    && portal
+                        .cache_reads
+                        .get(server)
+                        .is_some_and(|names| names.contains(raw)))
+                .then(|| {
+                    json!([
+                        "code",
+                        portal.space_id,
+                        client,
+                        session,
+                        current_grants,
+                        server,
+                        raw,
+                        call.name,
+                        arguments
+                    ])
+                    .to_string()
+                })
+                .filter(|key| key.len() <= 4096);
+                if let Some(mut hit) = cache_key
+                    .as_deref()
+                    .and_then(|key| self.search_cache.read(key))
+                {
+                    // A grant can lose members while an earlier call is running.
+                    let granted = pool
+                        .feature_service
+                        .get_tools_for_grants(&current_space.to_string(), &current_grants)
+                        .await
+                        .map_err(|_| "Unable to resolve cached operation")?;
+                    if !granted.iter().any(|f| {
+                        f.is_available
+                            && f.server_id == *server
+                            && f.feature_name == *raw
+                            && f.qualified_name() == call.name
+                    }) {
+                        return Err("Routing changed");
+                    }
+                    if !self
+                        .services
+                        .dependencies
+                        .installed_server_repo
+                        .get_by_server_id(&current_space.to_string(), server)
+                        .await
+                        .map_err(|_| "Unable to verify installation")?
+                        .is_some_and(|s| s.enabled)
+                    {
+                        return Err("Server disabled");
+                    }
+                    return Ok((None, hit.pop(), None));
+                }
+                let started = std::time::Instant::now();
                 let result = pool
                     .routing_service
                     .call_tool_scoped(
@@ -512,13 +630,27 @@ impl BeaconGwGatewayHandler {
                 if let Some(tx) = pool.pool_service.usage.get() {
                     let _ = tx.try_send((client.to_owned(), server.clone(), reason.is_some()));
                 }
+                let bytes = result
+                    .as_ref()
+                    .ok()
+                    .and_then(|r| serde_json::to_vec(&(&r.content, &r.structured_content)).ok())
+                    .map_or(0, |b| b.len());
+                super::metrics::record(
+                    portal.space_id,
+                    server,
+                    reason.is_some(),
+                    started.elapsed(),
+                    bytes,
+                );
                 let entry = reason.map(issue);
                 observe(portal.space_id, server, &call.name, entry.as_ref());
                 if let Some(entry) = entry {
                     let _ = failure.set(entry);
                     return Err("Backend call failed");
                 }
-                result.map_err(|_| "Backend call failed")
+                result
+                    .map(|r| (Some(r), None, cache_key))
+                    .map_err(|_| "Backend call failed")
             };
             let result = if pin {
                 let call = code_mode::Call {
@@ -526,7 +658,8 @@ impl BeaconGwGatewayHandler {
                     args,
                 };
                 match invoke(call, false).await {
-                    Ok(reply) => reply.into_mcp_result(),
+                    Ok((Some(reply), _, _)) => reply.into_mcp_result(),
+                    Ok(_) => return Err(invalid("Unexpected cache result")),
                     Err(msg) if failure.get().is_none() => return Err(invalid(msg)),
                     Err(msg) => CallToolResult::error(vec![ContentBlock::text(msg)]),
                 }
@@ -535,21 +668,41 @@ impl BeaconGwGatewayHandler {
                     .get("code")
                     .and_then(Value::as_str)
                     .ok_or_else(|| invalid("Expected code"))?;
+                let code = if let Some(id) = code.strip_prefix('@') {
+                    portal
+                        .workflows
+                        .get(id)
+                        .ok_or_else(|| invalid("Unknown workflow"))?
+                        .as_str()
+                } else {
+                    code
+                };
                 code_mode::execute(code, |call, parallel| async move {
-                    let r = invoke(call, parallel).await?;
-                    let data = r.structured_content.unwrap_or_else(|| {
-                        if let [item] = r.content.as_slice() {
-                            if let Some(text) = item["text"].as_str() {
-                                return serde_json::from_str(text).unwrap_or_else(|_| json!(text));
+                    let (result, cached, key) = invoke(call, parallel).await?;
+                    let data = if let Some(data) = cached {
+                        data
+                    } else {
+                        let r = result.ok_or("Missing call result")?;
+                        r.structured_content.unwrap_or_else(|| {
+                            if let [item] = r.content.as_slice() {
+                                if let Some(text) = item["text"].as_str() {
+                                    return serde_json::from_str(text)
+                                        .unwrap_or_else(|_| json!(text));
+                                }
                             }
-                        }
-                        Value::Array(r.content)
-                    });
+                            Value::Array(r.content)
+                        })
+                    };
                     if portal
                         .max_result_bytes
                         .is_some_and(|max| data.to_string().len() > max)
                     {
                         return Err("Portal result limit exceeded");
+                    }
+                    if let Some(key) = key {
+                        if data.to_string().len() <= 65536 {
+                            self.search_cache.insert(key, vec![data.clone()]);
+                        }
                     }
                     Ok(data)
                 })
