@@ -369,7 +369,10 @@ with (
     try:
         wait_for(lambda: api("servers.list") == [])
         inbound()
-        assert api("stats") == {"events": []}
+        assert api("stats") == {"events": [], "code_usage": {
+            "lists": 0, "full_bytes": 0, "sent_bytes": 0, "discovery_bytes": 0,
+            "workflows": 0, "code_bytes": 0, "intermediate_bytes": 0, "output_bytes": 0,
+        }}
         space = api("spaces.list")[0]["id"]
         preview = api(
             "manage.import",
