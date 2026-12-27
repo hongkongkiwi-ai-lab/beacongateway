@@ -26,3 +26,4 @@ mod code_mode;
 mod web_search;
 
 pub mod metrics;
+pub mod recovery;

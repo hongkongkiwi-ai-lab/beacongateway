@@ -1100,6 +1100,7 @@ async fn servers_list(
             "oauth_connected": server.oauth_connected,
             "status": status,
             "deferred": deferred,
+            "recovery": beacongw_gateway::mcp::recovery::latest(&server.space_id, &server.server_id),
             "message": message,
         }));
     }

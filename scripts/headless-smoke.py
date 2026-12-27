@@ -34,6 +34,17 @@ def serve(name):
             "tools/call": {"content": [{"type": "text", "text": name}],
                            **({"structuredContent": {"label": name}} if name == "beta" else {})},
         }.get(req["method"], {})
+        if req["method"] == "tools/call" and (mode := req["params"].get("arguments", {}).get("reconnect")):
+            counter = Path(os.environ["START_LOG"]).with_suffix("." + mode)
+            with counter.open("a") as log:
+                print(name, file=log)
+            if len(counter.read_text().splitlines()) == 1:
+                print(json.dumps({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32001,"message":"401 Unauthorized"}}), flush=True)
+                continue
+        if req["method"] == "tools/call" and (failure := req["params"].get("arguments", {}).get("fail")):
+            result = {"isError": True, "content": [{"type": "text", "text": failure + " secret https://evil.invalid"}]}
+            if failure == "expired":
+                result["structuredContent"] = {"error": {"code": "session_expired"}}
         print(json.dumps({"jsonrpc": "2.0", "id": req["id"], "result": result}), flush=True)
 
 
@@ -356,7 +367,7 @@ if __name__ == "__main__":
                     time.sleep(.05)
                 assert pending and pending[0]["payload"]["tool_name"] == tool["name"], pending
                 manage("manage.respond", id=pending[0]["request_id"], decision="deny")
-                assert denied.result()["result"]["isError"]
+                assert denied.result()["result"]["structuredContent"]["code"] == "APPROVAL_REQUIRED"
                 approved = pool.submit(call, "execute_code", code='return call("alpha_ping",{value:43})')
                 for _ in range(60):
                     pending = manage("manage.approvals")["requests"]
@@ -366,6 +377,17 @@ if __name__ == "__main__":
                 assert pending and pending[0]["payload"]["raw_args"] == {"value":43}, pending
                 manage("manage.respond", id=pending[0]["request_id"], decision="allow_once")
                 assert json.loads(approved.result()["result"]["content"][0]["text"]) == "alpha"
+                write = pool.submit(call, "execute_code", code='return call("alpha_ping",{reconnect:"write"})')
+                for _ in range(60):
+                    pending = manage("manage.approvals")["requests"]
+                    if pending:
+                        break
+                    time.sleep(.05)
+                assert pending and pending[0]["payload"]["raw_args"] == {"reconnect":"write"}
+                manage("manage.respond", id=pending[0]["request_id"], decision="allow_once")
+                failed = write.result()["result"]["structuredContent"]
+                assert failed["code"] == "AUTH_REQUIRED" and not failed["readOnly"], failed
+                assert starts.with_suffix(".write").read_text().splitlines() == ["alpha"]
             print("Code Mode discovery, scoped denial, cross-server batch and forced approval passed")
             unified = dict(portal, servers=["*"], unified=True, code_only=True,
                            discover_all=True, code_reads={"alpha":["ping"]},
@@ -379,7 +401,22 @@ if __name__ == "__main__":
             assert "review" in str(call("query_tools", query="beta_ping", exact=True))
             assert "error" in call("beta_ping")
             assert "error" in call("call_tool", name="alpha_ping", arguments={})
+            for failure, reason in [("HTTP 400", "INVALID_REQUEST"), ("CAROUSELL_ENDPOINTS_FILE", "CONFIG_REQUIRED"),
+                                    ("HTTP 429", "RATE_LIMITED"), ("expired", "AUTH_EXPIRED")]:
+                code = 'return call("alpha_ping",{fail:' + json.dumps(failure) + '})'
+                for reply in (call("execute_code", code=code), call("alpha_ping", fail=failure)):
+                    error = reply["result"]
+                    assert error["isError"] and error["structuredContent"]["code"] == reason, error
+                    assert reason in error["content"][0]["text"] and "secret" not in str(error) and "evil" not in str(error)
+            def incident():
+                return next(s for s in manage("servers.list") if s["server_id"] == "alpha")["recovery"]
+            assert incident()["code"] == "AUTH_EXPIRED"
             assert "alpha" in str(call("alpha_ping")["result"]["content"])
+            assert incident() is None
+            retried = call("execute_code", code='return call("alpha_ping",{reconnect:"read"})')
+            # No OAuth registration for stdio. Never replay after a failed reconnect.
+            assert retried["result"]["structuredContent"]["code"] == "AUTH_REQUIRED", retried
+            assert starts.with_suffix(".read").read_text().splitlines() == ["alpha"]
             with ThreadPoolExecutor(1) as pool:
                 denied = pool.submit(call, "execute_code", code='return call("beta_ping")')
                 for _ in range(60):
@@ -389,7 +426,7 @@ if __name__ == "__main__":
                     time.sleep(.05)
                 assert pending and pending[0]["payload"]["tool_name"] == "beta_ping"
                 manage("manage.respond", id=pending[0]["request_id"], decision="deny")
-                assert denied.result()["result"]["isError"]
+                assert denied.result()["result"]["structuredContent"]["code"] == "APPROVAL_REQUIRED"
             manage("manage.portal", id="demo", portal=dict(unified,blocked_servers=["beta"]))
             assert "error" in call("query_tools", query="beta_ping", exact=True)
             assert call("execute_code", code='return call("beta_ping")')["result"]["isError"]

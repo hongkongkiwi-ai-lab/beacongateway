@@ -236,9 +236,17 @@ impl BeaconGwGatewayHandler {
         if !self.scope(client)?.contains(id) {
             return None;
         }
+        self.pending_login(*space, id).await
+    }
+
+    pub(super) async fn pending_login(
+        &self,
+        space: uuid::Uuid,
+        id: &str,
+    ) -> Option<(String, String)> {
         let pool = &self.services.pool_services;
         let callback = pool.oauth_manager.web_redirect.get()?;
-        let key = crate::ServerKey::new(*space, id);
+        let key = crate::ServerKey::new(space, id);
         let pending = pool
             .server_manager
             .get_status(&key)
@@ -246,7 +254,7 @@ impl BeaconGwGatewayHandler {
             .is_some_and(|s| s.0 == crate::ConnectionStatus::AuthRequired)
             || pool
                 .pool_service
-                .get_instance(*space, id)
+                .get_instance(space, id)
                 .is_some_and(|i| i.state() == crate::InstanceState::OAuthPending);
         if !pending {
             return None;
@@ -263,7 +271,7 @@ impl BeaconGwGatewayHandler {
         ))
     }
 
-    fn sign_in_response(
+    pub(super) fn sign_in_response(
         peer: &rmcp::Peer<RoleServer>,
         (message, url): (String, String),
     ) -> Result<CallToolResponse, McpError> {
@@ -1087,6 +1095,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
                 &feature_set_ids,
                 scope.as_deref(),
                 &mut params,
+                &context.peer,
             )
             .await?
         {
