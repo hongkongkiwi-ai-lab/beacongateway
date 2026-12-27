@@ -496,7 +496,8 @@ async function finishSetup({ space_id, server_id, enabled }, start) {
       throw error;
     });
     if (!dialog.open || !detail.contains(progress)) return;
-    if (result.status === 'auth_required') await signInServer(target);
+    if (result.audible_login) audibleLogin(target);
+    else if (result.status === 'auth_required') await signInServer(target);
     else {
       dialog.close();
       report(server_id + ' connected');
@@ -746,7 +747,7 @@ function audibleLogin(p) {
   const label = el('label', 'Audible marketplace');
   label.append(market);
   modal('Sign in to Audible', label,
-    el('p', 'This updates the default Audible profile on the gateway host. Other spaces using that profile will share this login.'),
+    el('p', p.server_id !== 'audible' ? 'Sign in for ' + p.server_id + '. This account has its own Audible profile.' : 'This updates the default Audible profile on the gateway host. Other spaces using that profile will share this login.'),
     button('Start sign-in', async () => {
       const { id, url } = await api('manage.audible-start', { ...p, locale: market.value });
       const target = { ...p, id };

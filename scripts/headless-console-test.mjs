@@ -74,12 +74,14 @@ w.fetch = async (path, opts) => {
     "manage.account-template": template,
     "servers.create": { ...target, server_id: "audible" },
     "servers.add": { ...target, server_id: "music" },
-    "servers.enable": { ...p, status: "auth_required" },
+    "servers.enable": p.server_id === "audible--work"
+      ? { ...p, status: "connected", audible_login: true }
+      : { ...p, status: "auth_required" },
     "registry.list": [
       { id: "demo", name: "Demo", transport: "http" },
       { id: "music", name: "Music", transport: "stdio", installed: true },
     ],
-    "manage.account": { ...target, server_id: "demo--personal" },
+    "manage.account": { ...target, server_id: p.server_id + "--" + p.name?.toLowerCase() },
     status: { gateway_url: "loopback", version: "test" },
     "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
     "clients.list": [{ id: "mcp_test", name: "Test client" }],
@@ -200,6 +202,18 @@ try {
   assert.equal(audible.method, "manage.audible-finish");
   assert.equal(audible.id, "flow");
   assert.equal(secret.value, "");
+  template = { fields: [], stdio: true };
+  const row = [...w.document.querySelectorAll("#rows .row")].find(
+    (item) => item.server.server_id === "audible"
+  );
+  await [...row.querySelectorAll("button")].find((b) => b.textContent === "Add account").onclick();
+  find("[name=account_name]").value = "Work";
+  await find("dialog form").onsubmit(new w.Event("submit"));
+  assert.match(find("#detail").textContent, /audible--work/);
+  await click("Start sign-in");
+  assert.equal(audible.server_id, "audible--work");
+  dialog.close();
+  template = { fields: [] };
   extra = [];
   await click("Stats");
   assert.match(find("#rows").textContent, /Test client/);

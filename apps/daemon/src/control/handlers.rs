@@ -1110,7 +1110,7 @@ async fn servers_list(
             "oauth_connected": server.oauth_connected,
             "status": status,
             "deferred": deferred,
-            "audible_login": crate::web::audible::supported(&server),
+            "audible_login": server.enabled && crate::web::audible::supported(&server, &state.runtime.data_dir),
             "http": server.get_definition().is_some_and(|d| matches!(d.transport,beacongw_core::TransportConfig::Http{..})),
             "recovery": beacongw_gateway::mcp::recovery::latest(&server.space_id, &server.server_id),
             "message": message,
@@ -1982,6 +1982,7 @@ async fn servers_enable(
         "space_id": space,
         "server_id": p.server_id,
         "enabled": true,
+        "audible_login": crate::web::audible::supported(&installed, &state.runtime.data_dir),
         "status": status,
     }))
 }

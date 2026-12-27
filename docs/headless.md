@@ -153,6 +153,11 @@ route is `/servers/gmail--work/mcp`. Give clients a separate key limited to
 that ID. Existing unrestricted aggregate clients may see the new account
 after it connects. Review their permissions before enabling it.
 
+For the standard local `audible` installation, choose **Connect now** to
+open the same marketplace and Amazon sign-in dialog for each account.
+New accounts store their Audible profile in a private directory. The
+original installation continues to use the host’s default profile.
+
 Under **Manage → Account name and aliases**, rename an account or add
 another path. For example, renaming Personal to Work makes
 `/servers/gmail--work/mcp` the preferred path while the previous path still
