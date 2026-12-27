@@ -631,7 +631,8 @@ async fn stored_redirect_outside_the_policy_is_refused_at_authorize() {
 }
 
 /// The JWT secret the harness configures (see `Harness::start`).
-const JWT_SECRET: [u8; beacongw_storage::JWT_SECRET_SIZE] = [7u8; beacongw_storage::JWT_SECRET_SIZE];
+const JWT_SECRET: [u8; beacongw_storage::JWT_SECRET_SIZE] =
+    [7u8; beacongw_storage::JWT_SECRET_SIZE];
 
 /// Register, authorize, approve and exchange: returns (client_id, access, refresh).
 async fn signed_in_client(

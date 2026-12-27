@@ -505,7 +505,9 @@ mod tests {
         assert_eq!(d, ApprovalDecision::AllowOnce);
 
         assert!(matches!(
-            broker.request_with_policy("client", "write", make_payload(), true).await,
+            broker
+                .request_with_policy("client", "write", make_payload(), true)
+                .await,
             Err(MetaToolError::ApprovalRequiredNoDesktop)
         ));
 

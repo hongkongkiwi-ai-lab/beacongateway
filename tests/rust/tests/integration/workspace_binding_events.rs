@@ -20,7 +20,9 @@ use beacongw_core::{
     normalize_workspace_root, DomainEvent, FeatureSet, FeatureSetRepository, SpaceRepository,
     WorkspaceBinding, WorkspaceBindingRepository,
 };
-use beacongw_gateway::services::{FeatureSetResolverService, ResolutionSource, SessionRootsRegistry};
+use beacongw_gateway::services::{
+    FeatureSetResolverService, ResolutionSource, SessionRootsRegistry,
+};
 use beacongw_storage::{
     Database, InboundClientRepository, SqliteFeatureSetRepository, SqliteSpaceBaseDirRepository,
     SqliteSpaceRepository, SqliteWorkspaceBindingRepository,

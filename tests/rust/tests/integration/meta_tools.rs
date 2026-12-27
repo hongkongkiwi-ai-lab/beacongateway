@@ -9,7 +9,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures::FutureExt;
 use beacongw_core::{
     normalize_workspace_root, Client, DomainEvent, FeatureSet, FeatureSetRepository,
     InboundMcpClientRepository, ServerFeature, ServerFeatureRepository, SpaceRepository,
@@ -26,6 +25,7 @@ use beacongw_storage::{
     SqliteInboundMcpClientRepository, SqliteServerFeatureRepository, SqliteSpaceBaseDirRepository,
     SqliteSpaceBuiltinConfigRepository, SqliteSpaceRepository, SqliteWorkspaceBindingRepository,
 };
+use futures::FutureExt;
 use serde_json::{json, Value};
 use tokio::sync::{broadcast, Mutex};
 use uuid::Uuid;
@@ -1086,7 +1086,10 @@ async fn registry_advertises_every_default_tool_with_annotations() {
         "create_feature_set should be gone (folded into manage): {names:?}"
     );
     // Both describe_* tools were removed — they must NOT be advertised.
-    for removed in ["beacongw_describe_resolution", "beacongw_describe_workspace"] {
+    for removed in [
+        "beacongw_describe_resolution",
+        "beacongw_describe_workspace",
+    ] {
         assert!(
             !names.iter().any(|n| n == removed),
             "{removed} should be removed; got {names:?}"

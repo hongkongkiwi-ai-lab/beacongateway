@@ -121,7 +121,10 @@ fn write_replacing(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
-    let tmp = dir.join(format!(".{name}.{}-{nanos}.beacongw-tmp", std::process::id()));
+    let tmp = dir.join(format!(
+        ".{name}.{}-{nanos}.beacongw-tmp",
+        std::process::id()
+    ));
     let result = (|| {
         let mut options = std::fs::OpenOptions::new();
         options.write(true).create_new(true);
@@ -419,7 +422,8 @@ mod tests {
 
     #[test]
     fn install_refuses_to_clobber_unparseable_config() {
-        let tmp = std::env::temp_dir().join(format!("beacongw-wsinstall-bad-{}", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("beacongw-wsinstall-bad-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let path = config_path(spec("codex"), &tmp);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -552,8 +556,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn junctioned_config_directory_is_refused() {
-        let tmp =
-            std::env::temp_dir().join(format!("beacongw-wsinstall-junction-{}", std::process::id()));
+        let tmp = std::env::temp_dir().join(format!(
+            "beacongw-wsinstall-junction-{}",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&tmp);
         let ws = tmp.join("ws");
         let outside = tmp.join("outside");

@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command as ProcessCommand;
 
 use anyhow::{bail, Context, Result};
-use chrono::Utc;
 use beacongw_control::Method;
+use chrono::Utc;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde::{Deserialize, Serialize};
@@ -120,7 +120,10 @@ fn load_key(path: &Path) -> Result<[u8; 32]> {
 fn decode_hex_key(hex_str: &str) -> Result<[u8; 32]> {
     let bytes = hex::decode(hex_str).context("sync key must be valid 64-char hex")?;
     if bytes.len() != 32 {
-        bail!("sync key must be 32 bytes (64 hex chars), got {} bytes", bytes.len());
+        bail!(
+            "sync key must be 32 bytes (64 hex chars), got {} bytes",
+            bytes.len()
+        );
     }
     let mut out = [0u8; 32];
     out.copy_from_slice(&bytes);
@@ -157,7 +160,11 @@ fn encrypt_json(key_bytes: &[u8; 32], plaintext: &[u8]) -> Result<EncryptedEnvel
 
 fn decrypt_json(key_bytes: &[u8; 32], env: &EncryptedEnvelope) -> Result<Vec<u8>> {
     if env.v != 1 || env.alg != "aes-256-gcm" {
-        bail!("unsupported encrypted bundle format v={} alg={}", env.v, env.alg);
+        bail!(
+            "unsupported encrypted bundle format v={} alg={}",
+            env.v,
+            env.alg
+        );
     }
     let nonce_vec = hex::decode(&env.nonce).context("invalid nonce hex")?;
     if nonce_vec.len() != 12 {
@@ -191,7 +198,11 @@ fn normalize_home(val: &Value, home: &str) -> Value {
                 Value::String(s.clone())
             }
         }
-        Value::Array(arr) => Value::Array(arr.iter().map(|v| normalize_home(v, home_trimmed)).collect()),
+        Value::Array(arr) => Value::Array(
+            arr.iter()
+                .map(|v| normalize_home(v, home_trimmed))
+                .collect(),
+        ),
         Value::Object(map) => {
             let mut out = Map::new();
             for (k, v) in map {
@@ -210,7 +221,9 @@ fn expand_home(val: &Value, home: &str) -> Value {
     let home_trimmed = home.trim_end_matches('/');
     match val {
         Value::String(s) => Value::String(s.replace("${HOME}", home_trimmed)),
-        Value::Array(arr) => Value::Array(arr.iter().map(|v| expand_home(v, home_trimmed)).collect()),
+        Value::Array(arr) => {
+            Value::Array(arr.iter().map(|v| expand_home(v, home_trimmed)).collect())
+        }
         Value::Object(map) => {
             let mut out = Map::new();
             for (k, v) in map {
@@ -374,10 +387,16 @@ pub async fn run(
 
             if let Some(hex_key) = key {
                 let _ = decode_hex_key(hex_key.trim())?;
-                write_private_file(&resolved_key_file, format!("{}\n", hex_key.trim()).as_bytes())?;
+                write_private_file(
+                    &resolved_key_file,
+                    format!("{}\n", hex_key.trim()).as_bytes(),
+                )?;
             } else if *gen_key || !resolved_key_file.exists() {
                 let raw = generate_key()?;
-                write_private_file(&resolved_key_file, format!("{}\n", hex::encode(raw)).as_bytes())?;
+                write_private_file(
+                    &resolved_key_file,
+                    format!("{}\n", hex::encode(raw)).as_bytes(),
+                )?;
             } else {
                 let _ = load_key(&resolved_key_file)?;
             }
@@ -541,9 +560,8 @@ pub async fn run(
                 if hub_set.contains(id) {
                     if cfg.role == SyncRole::Hub || *include_hub_defs {
                         bundle_servers.insert(id.clone(), normalize_home(def, &home));
-                    } else if let Some(prev) = existing_bundle
-                        .as_ref()
-                        .and_then(|b| b.mcp_servers.get(id))
+                    } else if let Some(prev) =
+                        existing_bundle.as_ref().and_then(|b| b.mcp_servers.get(id))
                     {
                         bundle_servers.insert(id.clone(), prev.clone());
                     } else {
@@ -675,7 +693,8 @@ pub async fn run(
             )?;
 
             let tmp_path = dir.join(format!(".sync-import-{}.json", std::process::id()));
-            let merged_json = serde_json::to_string_pretty(&json!({ "mcpServers": merged }))? + "\n";
+            let merged_json =
+                serde_json::to_string_pretty(&json!({ "mcpServers": merged }))? + "\n";
             write_private_file(&tmp_path, merged_json.as_bytes())?;
 
             let import_res = client
@@ -815,7 +834,10 @@ mod tests {
 
         assert!(spoke.contains_key("agent-screen"));
         assert!(spoke.contains_key("custom-unmanaged"));
-        assert_eq!(spoke["brave-search"]["command"], "/Users/alice/.local/bin/brave");
+        assert_eq!(
+            spoke["brave-search"]["command"],
+            "/Users/alice/.local/bin/brave"
+        );
         assert_eq!(
             spoke["linear"]["url"],
             "https://ai-agent-mac.tail.ts.net:11443/servers/linear/mcp"

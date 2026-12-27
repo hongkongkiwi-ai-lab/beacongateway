@@ -308,7 +308,10 @@ mod tests {
             return;
         }
         assert_eq!(outbound_oauth_client_uri(), "https://beacongateway.dev");
-        assert_eq!(outbound_oauth_logo_uri(), "https://beacongateway.dev/logo.svg");
+        assert_eq!(
+            outbound_oauth_logo_uri(),
+            "https://beacongateway.dev/logo.svg"
+        );
         assert_eq!(
             outbound_oauth_client_metadata_url(),
             "https://beacongateway.dev/oauth/client-metadata.json"

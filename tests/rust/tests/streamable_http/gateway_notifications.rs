@@ -10,7 +10,9 @@
 //! bypassing OAuth via a test middleware that injects client/space headers.
 
 use axum::{body::Body, http::Request, middleware, middleware::Next, response::Response, Router};
-use beacongw_core::{DomainEvent, ServerDiscoveryService, ServerFeatureRepository, ServerLogManager};
+use beacongw_core::{
+    DomainEvent, ServerDiscoveryService, ServerFeatureRepository, ServerLogManager,
+};
 use beacongw_gateway::{
     consumers::MCPNotifier,
     mcp::{mcp_oauth_middleware, reject_server_discover, BeaconGwGatewayHandler},
@@ -115,7 +117,9 @@ impl TestGateway {
         let feature_set_repo = Arc::new(MockFeatureSetRepository::new());
 
         // Create a default space in the space repo via database
-        let space_repo = Arc::new(beacongw_storage::SqliteSpaceRepository::new(database.clone()));
+        let space_repo = Arc::new(beacongw_storage::SqliteSpaceRepository::new(
+            database.clone(),
+        ));
         let space = beacongw_core::domain::Space {
             id: space_id,
             name: "Test Space".to_string(),
@@ -166,27 +170,26 @@ impl TestGateway {
             .expect("save test client");
 
         // Build dependencies
-        let deps =
-            DependenciesBuilder::new()
-                .with_installed_server_repo(Arc::new(MockInstalledServerRepository::new()))
-                .with_credential_repo(Arc::new(MockCredentialRepository::new()))
-                .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
-                .with_feature_repo(
-                    feature_repo.clone() as Arc<dyn beacongw_core::ServerFeatureRepository>
-                )
-                .with_feature_set_repo(
-                    feature_set_repo.clone() as Arc<dyn beacongw_core::FeatureSetRepository>
-                )
-                .with_server_discovery(Arc::new(ServerDiscoveryService::new(
-                    std::path::PathBuf::from("test-data"),
-                    std::path::PathBuf::from("test-spaces"),
-                )))
-                .with_log_manager(Arc::new(ServerLogManager::new(
-                    beacongw_core::LogConfig::default(),
-                )))
-                .with_database(database)
-                .build()
-                .expect("build dependencies");
+        let deps = DependenciesBuilder::new()
+            .with_installed_server_repo(Arc::new(MockInstalledServerRepository::new()))
+            .with_credential_repo(Arc::new(MockCredentialRepository::new()))
+            .with_backend_oauth_repo(Arc::new(MockOutboundOAuthRepository::new()))
+            .with_feature_repo(
+                feature_repo.clone() as Arc<dyn beacongw_core::ServerFeatureRepository>
+            )
+            .with_feature_set_repo(
+                feature_set_repo.clone() as Arc<dyn beacongw_core::FeatureSetRepository>
+            )
+            .with_server_discovery(Arc::new(ServerDiscoveryService::new(
+                std::path::PathBuf::from("test-data"),
+                std::path::PathBuf::from("test-spaces"),
+            )))
+            .with_log_manager(Arc::new(ServerLogManager::new(
+                beacongw_core::LogConfig::default(),
+            )))
+            .with_database(database)
+            .build()
+            .expect("build dependencies");
 
         // Override space_repo and inbound_client_repo in deps
         let deps = beacongw_gateway::server::GatewayDependencies {

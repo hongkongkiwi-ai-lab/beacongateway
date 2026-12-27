@@ -302,29 +302,30 @@ pub(crate) async fn attach_approval_publisher<R: tauri::Runtime>(
         approval_broker.set_require_approval(required);
     }
 
-    let publisher: beacongw_gateway::services::meta_tools::ApprovalPublisher = Arc::new(move |req| {
-        let app_handle = app_handle.clone();
-        Box::pin(async move {
-            // Bring the window forward BEFORE emitting so the dialog
-            // animates into a visible window — otherwise it'd render
-            // behind whatever the user is currently focused on.
-            focus_main_window(&app_handle);
-            // Emit the request; the React layer owns rendering +
-            // collecting the user's decision. Failure to emit means
-            // no desktop frontend is listening — broker maps that to
-            // "approval_required" to the calling tool.
-            match app_handle.emit("meta-tool-approval-request", &req) {
-                Ok(()) => true,
-                Err(e) => {
-                    tracing::warn!(
-                        error = %e,
-                        "[meta-tool] failed to emit approval request"
-                    );
-                    false
+    let publisher: beacongw_gateway::services::meta_tools::ApprovalPublisher =
+        Arc::new(move |req| {
+            let app_handle = app_handle.clone();
+            Box::pin(async move {
+                // Bring the window forward BEFORE emitting so the dialog
+                // animates into a visible window — otherwise it'd render
+                // behind whatever the user is currently focused on.
+                focus_main_window(&app_handle);
+                // Emit the request; the React layer owns rendering +
+                // collecting the user's decision. Failure to emit means
+                // no desktop frontend is listening — broker maps that to
+                // "approval_required" to the calling tool.
+                match app_handle.emit("meta-tool-approval-request", &req) {
+                    Ok(()) => true,
+                    Err(e) => {
+                        tracing::warn!(
+                            error = %e,
+                            "[meta-tool] failed to emit approval request"
+                        );
+                        false
+                    }
                 }
-            }
-        })
-    });
+            })
+        });
     approval_broker.set_publisher(publisher).await;
 }
 
@@ -1875,19 +1876,20 @@ pub async fn connect_all_enabled_servers(
                 has_credentials,
             };
 
-            let transport = beacongw_gateway::pool::transport::resolution::resolve_transport_config(
-                &server_definition.transport,
-                &installed,
-                Some(app_state.credential_profile_repository.as_ref()),
-                Some(app_state.data_dir()),
-            )
-            .await
-            .map_err(|e| {
-                format!(
-                    "Failed to resolve transport config for {}: {}",
-                    installed.server_id, e
+            let transport =
+                beacongw_gateway::pool::transport::resolution::resolve_transport_config(
+                    &server_definition.transport,
+                    &installed,
+                    Some(app_state.credential_profile_repository.as_ref()),
+                    Some(app_state.data_dir()),
                 )
-            })?;
+                .await
+                .map_err(|e| {
+                    format!(
+                        "Failed to resolve transport config for {}: {}",
+                        installed.server_id, e
+                    )
+                })?;
 
             servers_to_connect.push((server_info, transport, server_definition, installed));
         }

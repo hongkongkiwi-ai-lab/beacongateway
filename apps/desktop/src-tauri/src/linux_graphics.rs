@@ -740,7 +740,8 @@ mod tests {
 
     #[test]
     fn cache_round_trips_and_ignores_stale_or_corrupt_entries() {
-        let dir = std::env::temp_dir().join(format!("beacongw-graphics-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("beacongw-graphics-test-{}", std::process::id()));
         let path = dir.join("nested").join("graphics-probe");
         assert_eq!(read_cache(&path, "fp"), None);
 

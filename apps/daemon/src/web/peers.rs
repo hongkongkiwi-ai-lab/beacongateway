@@ -713,7 +713,9 @@ pub(super) async fn peer_sync(
     let Some(peer) = authenticate_peer(&admin, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    if let Err(e) = apply_sync_bundle(&admin, &peer.shared_secret, peer.sync_secrets, &incoming).await {
+    if let Err(e) =
+        apply_sync_bundle(&admin, &peer.shared_secret, peer.sync_secrets, &incoming).await
+    {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"error": e.to_string()})),
@@ -909,11 +911,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
     match action {
         "peers" => {
             let identity = load_or_create_identity(admin).await?;
-            let peers: Vec<Value> = load_peers(admin)
-                .await?
-                .iter()
-                .map(redact_peer)
-                .collect();
+            let peers: Vec<Value> = load_peers(admin).await?.iter().map(redact_peer).collect();
             let placement = load_placement(admin).await?;
             let gateway_settings = {
                 let policy = admin.policy.read().expect("policy");
@@ -953,7 +951,10 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
             let mut identity = load_or_create_identity(admin).await?;
             if let Some(name) = p["node_name"].as_str() {
                 let trimmed = name.trim();
-                ensure!(!trimmed.is_empty() && trimmed.len() <= 64, "invalid node name");
+                ensure!(
+                    !trimmed.is_empty() && trimmed.len() <= 64,
+                    "invalid node name"
+                );
                 identity.node_name = trimmed.to_string();
             }
             if let Some(url) = p["advertise_url"].as_str() {
@@ -1003,7 +1004,10 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
             let identity = load_or_create_identity(admin).await?;
             let (target_url, invite_token) = if let Some(code) = p["invite_code"].as_str() {
                 let blob = decode_invite(code)?;
-                ensure!(blob.node_id != identity.node_id, "Cannot pair a node with itself");
+                ensure!(
+                    blob.node_id != identity.node_id,
+                    "Cannot pair a node with itself"
+                );
                 (blob.url, blob.token)
             } else {
                 let url = p["url"].as_str().context("missing url or invite_code")?;
@@ -1033,7 +1037,10 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 anyhow::bail!("Peer rejected pairing: {msg}");
             }
             let remote: PairResponse = resp.json().await.context("invalid peer pair response")?;
-            ensure!(remote.node_id != identity.node_id, "Cannot pair a node with itself");
+            ensure!(
+                remote.node_id != identity.node_id,
+                "Cannot pair a node with itself"
+            );
             let mut peers = load_peers(admin).await?;
             peers.retain(|existing| existing.node_id != remote.node_id);
             peers.push(PeerRecord {
@@ -1160,8 +1167,14 @@ mod tests {
 
         let enc = encrypt_secrets(&secret, &payload).unwrap();
         let dec = decrypt_secrets(&secret, &enc).unwrap();
-        assert_eq!(dec.env_overrides.get("API_KEY").unwrap(), "super-secret-value");
-        assert_eq!(dec.extra_headers.get("Authorization").unwrap(), "Bearer tok");
+        assert_eq!(
+            dec.env_overrides.get("API_KEY").unwrap(),
+            "super-secret-value"
+        );
+        assert_eq!(
+            dec.extra_headers.get("Authorization").unwrap(),
+            "Bearer tok"
+        );
         assert!(decrypt_secrets(&other, &enc).is_err());
     }
 

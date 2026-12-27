@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
 use beacongw_core::{
     CredentialProfile, CredentialProfileRepository, CredentialProfileSummary,
     CredentialProfileUsage, RepoResult,
 };
+use chrono::{DateTime, Utc};
 use rusqlite::{params, OptionalExtension};
 use tokio::sync::Mutex;
 use tracing::warn;

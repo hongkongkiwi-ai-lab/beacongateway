@@ -540,7 +540,10 @@ impl beacongw_core::ServerFeatureRepository for SqliteServerFeatureRepository {
         Ok(result.map(|f| f.into()))
     }
 
-    async fn upsert(&self, feature: &beacongw_core::ServerFeature) -> beacongw_core::RepoResult<()> {
+    async fn upsert(
+        &self,
+        feature: &beacongw_core::ServerFeature,
+    ) -> beacongw_core::RepoResult<()> {
         let storage_feature: ServerFeature = feature.clone().into();
         ServerFeatureRepository::upsert(self, &storage_feature).await
     }

@@ -271,7 +271,10 @@ pub async fn start(
             .route("/api/{method}", post(api))
             .route("/peer/v1/pair", post(peers::peer_pair))
             .route("/peer/v1/sync", post(peers::peer_sync))
-            .route("/peer/v1/proxy/{server_id}/call", post(peers::peer_proxy_call))
+            .route(
+                "/peer/v1/proxy/{server_id}/call",
+                post(peers::peer_proxy_call),
+            )
             .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024))
             .layer(axum::middleware::map_response(secure))
             .with_state(admin);
@@ -435,7 +438,10 @@ async fn api(
             .await
             .recent_gateway_events()
         {
-            Ok(events) => Json(json!({"events":events,"code_usage":beacongw_gateway::mcp::metrics::snapshot()})).into_response(),
+            Ok(events) => Json(
+                json!({"events":events,"code_usage":beacongw_gateway::mcp::metrics::snapshot()}),
+            )
+            .into_response(),
             Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         };
     }

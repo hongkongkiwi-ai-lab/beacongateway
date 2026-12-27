@@ -476,7 +476,10 @@ impl ServerInstance {
         if stats.state != InstanceState::Connected {
             return None;
         }
-        stats.last_activity.or(stats.connected_at).map(|t| t.elapsed())
+        stats
+            .last_activity
+            .or(stats.connected_at)
+            .map(|t| t.elapsed())
     }
 
     /// Explicitly close the client before this instance is released.
