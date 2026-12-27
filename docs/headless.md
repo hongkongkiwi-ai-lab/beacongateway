@@ -135,7 +135,10 @@ On **Add server** or **Install**, enter an optional account name. Leaving it
 blank uses **Default**. The server ID stays permanent for credentials,
 permissions, tool prefixes and existing client URLs.
 
-Choose **Servers → Add account** on the source row. Enter a name such as
+Choose **Add account** on the source row in **Servers** or **Catalog**.
+The same setup form keeps the server ID and connection type fixed. Enter
+each command argument in its own row, including arguments containing spaces.
+Existing access tokens are never filled in. Enter a name such as
 Personal or Work, supply any new credentials, then connect or save disabled.
 For example, adding Work to `gmail` creates `gmail--work`. Its default-space
 route is `/servers/gmail--work/mcp`. Give clients a separate key limited to

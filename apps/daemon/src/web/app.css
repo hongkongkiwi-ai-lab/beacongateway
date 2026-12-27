@@ -1523,3 +1523,14 @@ fieldset input[type='checkbox'] {
     gap: 3px;
   }
 }
+
+.setup-row {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.setup-row input {
+  flex: 1;
+  min-width: 0;
+}
