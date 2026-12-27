@@ -252,6 +252,22 @@ impl CredentialRepository for SqliteCredentialRepository {
         Ok(deleted > 0)
     }
 
+    async fn oauth_expirations(
+        &self,
+        space: &Uuid,
+    ) -> Result<std::collections::BTreeMap<String, String>> {
+        let db = self.db.lock().await;
+        let mut stmt = db.connection().prepare(
+            "SELECT server_id, CASE WHEN SUM(credential_type='refresh_token')>0
+             THEN MAX(CASE WHEN credential_type='refresh_token' THEN expires_at END)
+             ELSE MAX(expires_at) END AS expiry FROM credentials
+             WHERE space_id=?1 AND credential_type IN ('access_token','refresh_token')
+             GROUP BY server_id HAVING expiry IS NOT NULL",
+        )?;
+        let rows = stmt.query_map(params![space.to_string()], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     async fn list_for_space(&self, space_id: &Uuid) -> Result<Vec<Credential>> {
         let db = self.db.lock().await;
         let conn = db.connection();
@@ -376,7 +392,13 @@ mod tests {
         let refresh = Credential::refresh_token(space_id, "atlassian", "refresh_abc", None);
 
         repo.save(&access).await.unwrap();
+        assert!(repo
+            .oauth_expirations(&space_id)
+            .await
+            .unwrap()
+            .contains_key("atlassian"));
         repo.save(&refresh).await.unwrap();
+        assert!(repo.oauth_expirations(&space_id).await.unwrap().is_empty());
 
         // Get all for server — should return 2 rows
         let all = repo.get_all(&space_id, "atlassian").await.unwrap();

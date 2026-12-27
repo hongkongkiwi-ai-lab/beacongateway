@@ -34,6 +34,9 @@ def serve(name):
             "tools/call": {"content": [{"type": "text", "text": name}],
                            **({"structuredContent": {"label": name}} if name == "beta" else {})},
         }.get(req["method"], {})
+        if req["method"] == "tools/call" and req["params"].get("arguments", {}).get("cache_test"):
+            with Path(os.environ["START_LOG"]).with_suffix(".cached").open("a") as log:
+                print(name,file=log)
         if req["method"] == "tools/call" and (mode := req["params"].get("arguments", {}).get("reconnect")):
             counter = Path(os.environ["START_LOG"]).with_suffix("." + mode)
             with counter.open("a") as log:
@@ -283,6 +286,7 @@ if __name__ == "__main__":
             assert [t["name"] for t in rpc("tools/list", {})["result"]["tools"]] == ["query_tools", "call_tool"]
             def call(op, **args):
                 return rpc("tools/call", {"name": op, "arguments": args})
+            assert "alpha_ping" in str(call("query_tools", query="please heartbeat"))
             hits = call("query_tools", query="ping")
             assert "alpha" in str(hits) and "beta" not in str(hits), hits
             assert "inputSchema" in str(call("query_tools", query=tool["name"], exact=True))
@@ -391,6 +395,8 @@ if __name__ == "__main__":
             print("Code Mode discovery, scoped denial, cross-server batch and forced approval passed")
             unified = dict(portal, servers=["*"], unified=True, code_only=True,
                            discover_all=True, code_reads={"alpha":["ping"]},
+                           cache_reads={"alpha":["ping"]},
+                           workflows={"check":'return call("alpha_ping",{cache_test:true})'},
                            eager_tools=["alpha_ping"], automatic_all=True)
             manage("manage.portal", id="demo", portal=unified)
             path = "/mcp"
@@ -398,6 +404,11 @@ if __name__ == "__main__":
             rpc("notifications/initialized", {})
             assert [t["name"] for t in rpc("tools/list", {})["result"]["tools"]] == [
                 "query_tools", "execute_code", "alpha_ping"]
+            assert "check" in str(call("query_tools",query="@workflows"))
+            for _ in range(2):
+                assert json.loads(call("execute_code",code="@check")["result"]["content"][0]["text"]) == "alpha"
+            assert starts.with_suffix(".cached").read_text().splitlines() == ["alpha"]
+            assert "error" in call("execute_code",code="@missing")
             assert "review" in str(call("query_tools", query="beta_ping", exact=True))
             assert "error" in call("beta_ping")
             assert "error" in call("call_tool", name="alpha_ping", arguments={})

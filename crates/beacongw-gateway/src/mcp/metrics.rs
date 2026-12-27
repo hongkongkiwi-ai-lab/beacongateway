@@ -45,3 +45,49 @@ pub fn snapshot() -> Value {
         "workflows":FLOWS.load(Relaxed),"code_bytes":SOURCE.load(Relaxed),
         "intermediate_bytes":INPUT.load(Relaxed),"output_bytes":OUTPUT.load(Relaxed)})
 }
+
+// Bounded process-lifetime counters. No client names, arguments or bodies.
+#[derive(Default, serde::Serialize)]
+struct Activity {
+    calls: u64,
+    failures: u64,
+    total_ms: u64,
+    response_bytes: u64,
+    last_used: u64,
+}
+type Key = (uuid::Uuid, String);
+static ACTIVITY: std::sync::Mutex<std::collections::BTreeMap<Key, Activity>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+pub(super) fn record(
+    space: uuid::Uuid,
+    server: &str,
+    failed: bool,
+    elapsed: std::time::Duration,
+    bytes: usize,
+) {
+    let mut all = ACTIVITY.lock().expect("activity");
+    let key = (space, server.to_owned());
+    if all.len() >= 4096 && !all.contains_key(&key) {
+        if let Some(old) = all
+            .iter()
+            .min_by_key(|(_, a)| a.last_used)
+            .map(|(k, _)| k.clone())
+        {
+            all.remove(&old);
+        }
+    }
+    let a = all.entry(key).or_default();
+    a.calls += 1;
+    a.failures += u64::from(failed);
+    a.total_ms += elapsed.as_millis() as u64;
+    a.response_bytes += bytes as u64;
+    a.last_used = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+}
+pub fn activity(space: uuid::Uuid, server: &str) -> Value {
+    let all = ACTIVITY.lock().expect("activity");
+    json!(all.get(&(space, server.to_owned())))
+}
