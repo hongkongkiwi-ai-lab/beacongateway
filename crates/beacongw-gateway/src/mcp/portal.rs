@@ -1,6 +1,7 @@
 //! A portal is a projection of the caller's resolved tools, never a grant.
 use super::code_mode;
 use super::handler::BeaconGwGatewayHandler;
+use super::recovery::{observe, Failure, Reason};
 use crate::services::ApprovalPayload;
 use rmcp::{model::*, ErrorData as Error};
 use serde::{Deserialize, Serialize};
@@ -397,6 +398,7 @@ impl BeaconGwGatewayHandler {
         grants: &[String],
         scope: Option<&[String]>,
         params: &mut CallToolRequestParams,
+        peer: &rmcp::Peer<rmcp::RoleServer>,
     ) -> Result<Option<CallToolResult>, Error> {
         let Some((_, portal)) = &self.portal else {
             return Ok(None);
@@ -436,6 +438,7 @@ impl BeaconGwGatewayHandler {
             && params.name != code_mode::EXECUTE;
         if (params.name == code_mode::EXECUTE || pin) && !catalog.is_empty() {
             let catalog = &catalog;
+            let failure = &std::sync::OnceLock::new();
             let invoke = |call: code_mode::Call, parallel: bool| async move {
                 let (server, raw, access) = catalog
                     .get(&call.name)
@@ -445,9 +448,23 @@ impl BeaconGwGatewayHandler {
                     return Err("Writes and unreviewed operations must run individually");
                 }
                 let arguments = Value::Object(call.args);
+                let issue = |reason| Failure {
+                    server: server.clone(),
+                    tool: call.name.clone(),
+                    read: !write,
+                    reason,
+                };
                 self.approve_operation(client, server, &call.name, &arguments, write)
                     .await
-                    .map_err(|_| "Approval or scope denied")?;
+                    .map_err(|err| {
+                        let reason = if err.message == "Operation needs administrator approval" {
+                            Reason::ApprovalRequired
+                        } else {
+                            Reason::PermissionDenied
+                        };
+                        let _ = failure.set(issue(reason));
+                        "Approval or scope denied"
+                    })?;
                 let (current_space, current_grants) = self
                     .resolve_routing(session, client)
                     .await
@@ -474,52 +491,95 @@ impl BeaconGwGatewayHandler {
                         &current_grants,
                         &call.name,
                         arguments,
-                        Some(raw),
+                        Some((raw, !write)),
                     )
                     .await;
+                let reason = match &result {
+                    Err(err) => Some(Reason::classify(&err.to_string())),
+                    Ok(r) if r.is_error => Some(Reason::from_result(
+                        r.structured_content.as_ref(),
+                        &r.content,
+                    )),
+                    Ok(r)
+                        if crate::pool::RoutingService::result_is_auth_failure(
+                            &r.content, false,
+                        ) =>
+                    {
+                        Some(Reason::AuthRequired)
+                    }
+                    _ => None,
+                };
                 if let Some(tx) = pool.pool_service.usage.get() {
-                    let _ = tx.try_send((
-                        client.to_owned(),
-                        server.clone(),
-                        result.as_ref().map_or(true, |r| r.is_error),
-                    ));
+                    let _ = tx.try_send((client.to_owned(), server.clone(), reason.is_some()));
+                }
+                let entry = reason.map(issue);
+                observe(portal.space_id, server, &call.name, entry.as_ref());
+                if let Some(entry) = entry {
+                    let _ = failure.set(entry);
+                    return Err("Backend call failed");
                 }
                 result.map_err(|_| "Backend call failed")
             };
-            if pin {
+            let result = if pin {
                 let call = code_mode::Call {
                     name: params.name.to_string(),
                     args,
                 };
-                let reply = invoke(call, false).await.map_err(invalid)?;
-                return Ok(Some(reply.into_mcp_result()));
-            }
-            let code = args
-                .get("code")
-                .and_then(Value::as_str)
-                .ok_or_else(|| invalid("Expected code"))?;
-            let result = code_mode::execute(code, |call, parallel| async move {
-                let r = invoke(call, parallel).await?;
-                if r.is_error {
-                    return Err("Tool returned an error");
+                match invoke(call, false).await {
+                    Ok(reply) => reply.into_mcp_result(),
+                    Err(msg) if failure.get().is_none() => return Err(invalid(msg)),
+                    Err(msg) => CallToolResult::error(vec![ContentBlock::text(msg)]),
                 }
-                let data = r.structured_content.unwrap_or_else(|| {
-                    if let [item] = r.content.as_slice() {
-                        if let Some(text) = item["text"].as_str() {
-                            return serde_json::from_str(text).unwrap_or_else(|_| json!(text));
+            } else {
+                let code = args
+                    .get("code")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| invalid("Expected code"))?;
+                code_mode::execute(code, |call, parallel| async move {
+                    let r = invoke(call, parallel).await?;
+                    let data = r.structured_content.unwrap_or_else(|| {
+                        if let [item] = r.content.as_slice() {
+                            if let Some(text) = item["text"].as_str() {
+                                return serde_json::from_str(text).unwrap_or_else(|_| json!(text));
+                            }
                         }
+                        Value::Array(r.content)
+                    });
+                    if portal
+                        .max_result_bytes
+                        .is_some_and(|max| data.to_string().len() > max)
+                    {
+                        return Err("Portal result limit exceeded");
                     }
-                    Value::Array(r.content)
-                });
-                if portal
-                    .max_result_bytes
-                    .is_some_and(|max| data.to_string().len() > max)
+                    Ok(data)
+                })
+                .await
+            };
+            if let Some(f) = failure.get() {
+                if self
+                    .scope(client)
+                    .is_some_and(|ids| !ids.contains(&f.server))
                 {
-                    return Err("Portal result limit exceeded");
+                    return Err(invalid("Portal permissions changed"));
                 }
-                Ok(data)
-            })
-            .await;
+                if f.reason.auth()
+                    || matches!(f.reason, Reason::ServerOffline | Reason::ServiceUnavailable)
+                {
+                    if let Some((message, url)) =
+                        self.pending_login(portal.space_id, &f.server).await
+                    {
+                        let message = format!(
+                            "{} {message} Earlier calls may have completed. Never replay the workflow.",
+                            f.tool
+                        );
+                        Self::sign_in_response(peer, (message, url.clone()))?;
+                        let mut auth = f.clone();
+                        auth.reason = Reason::AuthRequired;
+                        return Ok(Some(auth.response(Some(url))));
+                    }
+                }
+                return Ok(Some(f.response(None)));
+            }
             return Ok(Some(result));
         }
         if portal.code_only {

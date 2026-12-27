@@ -348,7 +348,7 @@ impl RoutingService {
         feature_set_ids: &[String],
         tool_name: &str,
         arguments: Value,
-        expected_raw_name: Option<&str>,
+        reviewed_operation: Option<(&str, bool)>,
     ) -> Result<ToolCallResult> {
         let space_id_str = space_id.to_string();
 
@@ -373,15 +373,18 @@ impl RoutingService {
                 e
             })?;
 
-        if let Some(expected) = expected_raw_name {
+        if let Some((expected, _)) = reviewed_operation {
             anyhow::ensure!(
                 feature.is_some_and(|f| f.feature_name == expected),
                 "Operation changed"
             );
         }
-        // Whether the tool says calling it twice is harmless; only then is a
-        // call whose result was an auth error run again after reconnecting.
-        let retry_safe = feature.is_some_and(Self::tool_is_retry_safe);
+        // Portal review overrides upstream hints. A write or unreviewed
+        // operation must never reuse its one-time approval on reconnect.
+        let retry_safe = reviewed_operation.map_or_else(
+            || feature.is_some_and(Self::tool_is_retry_safe),
+            |(_, read)| read,
+        );
         let (server_id, actual_tool_name) = match feature {
             Some(f) => (f.server_id.clone(), f.feature_name.clone()),
             None => {
@@ -529,12 +532,12 @@ impl RoutingService {
                             .await
                         {
                             // The result may come from a call that ran: only
-                            // tools marked read-only or idempotent run again.
+                            // tools marked read-only run again.
                             // Others return the result; the next call uses the
                             // fresh connection.
                             ConnectionResult::Connected { .. } if !retry_safe => {
                                 info!(
-                                    "[RoutingService] Reconnected {}; not re-running {} (not marked read-only or idempotent)",
+                                    "[RoutingService] Reconnected {}; not re-running {} (not marked read-only)",
                                     server_id, actual_tool_name
                                 );
                                 Ok(result)
@@ -662,12 +665,12 @@ impl RoutingService {
                             .await
                         {
                             // The result may come from a call that ran: only
-                            // tools marked read-only or idempotent run again.
+                            // tools marked read-only run again.
                             // Others return the result; the next call uses the
                             // fresh connection.
                             ConnectionResult::Connected { .. } if !retry_safe => {
                                 info!(
-                                    "[RoutingService] Reconnected {}; not re-running {} (not marked read-only or idempotent)",
+                                    "[RoutingService] Reconnected {}; not re-running {} (not marked read-only)",
                                     server_id, actual_tool_name
                                 );
                                 Ok(result)
@@ -778,6 +781,7 @@ impl RoutingService {
                         .reconnect_instance(space_id, &server_id)
                         .await
                     {
+                        ConnectionResult::Connected { .. } if !retry_safe => Err(e),
                         ConnectionResult::Connected { .. } => {
                             info!(
                                 "[RoutingService] Reconnected {}, retrying tool call: {}",
@@ -924,7 +928,7 @@ impl RoutingService {
     /// is a structured 401 error, or, for `is_error` results, a short auth error
     /// message. Output that merely contains these words (an issue body, a web
     /// page, documentation) never triggers a second call.
-    fn result_is_auth_failure(content: &[Value], is_error: bool) -> bool {
+    pub(crate) fn result_is_auth_failure(content: &[Value], is_error: bool) -> bool {
         const MAX_ERROR_TEXT: usize = 512;
         let [item] = content else {
             return false;
@@ -965,7 +969,7 @@ impl RoutingService {
     }
 
     /// Whether a tool's MCP annotations say running it again is harmless
-    /// (`readOnlyHint` or `idempotentHint`).
+    /// (`readOnlyHint` without `destructiveHint`).
     fn tool_is_retry_safe(feature: &ServerFeature) -> bool {
         let hint = |name: &str| {
             feature
@@ -976,7 +980,7 @@ impl RoutingService {
                 .and_then(Value::as_bool)
                 .unwrap_or(false)
         };
-        hint("readOnlyHint") || hint("idempotentHint")
+        hint("readOnlyHint") && !hint("destructiveHint")
     }
 
     /// A JSON error object carrying a 401 status/code, or an OAuth
@@ -1150,7 +1154,7 @@ mod auth_failure_tests {
     }
 
     #[test]
-    fn only_tools_marked_read_only_or_idempotent_are_re_run() {
+    fn only_read_only_tools_are_re_run() {
         use beacongw_core::ServerFeature;
         let tool = |annotations: Value| {
             ServerFeature::tool(uuid::Uuid::nil(), "s", "t")
@@ -1159,7 +1163,7 @@ mod auth_failure_tests {
         assert!(RoutingService::tool_is_retry_safe(&tool(
             json!({ "readOnlyHint": true })
         )));
-        assert!(RoutingService::tool_is_retry_safe(&tool(
+        assert!(!RoutingService::tool_is_retry_safe(&tool(
             json!({ "idempotentHint": true })
         )));
         assert!(!RoutingService::tool_is_retry_safe(&tool(

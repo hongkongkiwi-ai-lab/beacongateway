@@ -1,4 +1,7 @@
 'use strict';
+const needsAttention = (s) =>
+  s.enabled && (s.recovery || s.status === 'auth_required' || s.status === 'error');
+let lastAttention = new Set();
 const groups = {
   Gateway: ['Servers', 'Peers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
   Access: ['Clients', 'Credentials', 'Approvals'],
@@ -753,8 +756,18 @@ async function render(ticket) {
 
   // Update sidebar attention badges in background
   if (current === 'Servers' && Array.isArray(data)) {
-    const needsAuth = data.filter((x) => x.status === 'auth_required').length;
-    setNavBadge('Servers', needsAuth, 'warn');
+    const issues = data.filter(needsAttention);
+    setNavBadge('Servers', issues.length, 'warn');
+    const key = (s) => JSON.stringify([space, s.server_id, s.status, s.recovery?.code]);
+    const added = issues.filter((s) => !lastAttention.has(key(s)));
+    if (added.length && !dialog.open) {
+      const first = added[0];
+      report(added.length > 1
+        ? added.length + ' servers need attention. Use the Needs attention filter.'
+        : first.server_id + ' · ' + (first.status === 'auth_required'
+          ? 'Sign in required' : first.recovery?.action || 'Check the connection'));
+    }
+    lastAttention = new Set(issues.map(key));
   } else if (current === 'Approvals' && data) {
     const pendingTotal =
       (data.consents?.length || 0) + (data.requests?.length || 0);
@@ -785,12 +798,13 @@ async function render(ticket) {
         ['All', ''],
         ['Connected', 'connected'],
         ['Needs sign-in', 'auth_required'],
+        ['Needs attention', 'attention'],
         ['On demand', 'on_demand'],
         ['Disabled', 'disabled'],
         ['Error', 'error'],
       ],
       (r, f) =>
-        f === 'on_demand'
+        f === 'attention' ? r.dataset.attention === 'true' : f === 'on_demand'
           ? r.dataset.status === 'on demand' || r.dataset.status === 'on_demand'
           : r.dataset.status === f
     );
@@ -857,6 +871,11 @@ async function render(ticket) {
         tools,
         statusLabel
       );
+      r.dataset.attention = String(Boolean(needsAttention(s)));
+      if (s.enabled && s.recovery && s.status !== 'auth_required') {
+        const { tool, code, action } = s.recovery;
+        r.firstElementChild.append(el('small', tool + ' · ' + code.replaceAll('_', ' ') + ' · ' + action, 'danger'));
+      }
       if (isAccount) r.classList.add('account');
     }
   } else if (page === 'Portals') {

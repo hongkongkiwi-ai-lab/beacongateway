@@ -72,6 +72,23 @@ return { warnings, trains };
 
 `call(name, args)` runs a single step. Use normal synchronous JavaScript for conditions, iteration, filtering and aggregation. Results prefer structured content, then a single text block parsed as JSON if possible, otherwise plain text or an array of content blocks. The final result is JSON text. An error stops the workflow. Parallel siblings may already have run. There is no rollback.
 
+### Recovering from a failed operation
+
+The native gateway returns a short explanation and MCP `structuredContent` for backend failures in `execute_code` and pinned operations. Look for `code`, `server`, `tool`, `action`, `readOnly` and `retry`. Only an authorized server with pending gateway OAuth can supply a gateway-generated `authUrl`. Clients advertising URL elicitation receive MCP error `-32042` with the sign-in request. Other clients can show the text and link. A session managed by a local MCP may require its own login command.
+
+| Code | Next step |
+| --- | --- |
+| `AUTH_REQUIRED`, `AUTH_EXPIRED` | Follow the trusted login instructions. Never send cookies or tokens in chat. |
+| `ACCOUNT_REQUIRED`, `PERMISSION_DENIED`, `APPROVAL_REQUIRED` | Check the profile, grants or human decision before proceeding. |
+| `CONFIG_REQUIRED`, `INVALID_REQUEST` | Check server settings or tool arguments. For example, Carousell's missing endpoint manifest needs configuration. |
+| `RATE_LIMITED`, `UPSTREAM_BLOCKED` | Wait or complete provider verification. |
+| `SERVER_OFFLINE`, `SERVICE_UNAVAILABLE` | Check connectivity and server logs. |
+
+After a successful OAuth reconnect the gateway may repeat the failed reviewed read once. It never replays a workflow. After interactive login, run only the affected read. Check the outcome of earlier writes before requesting fresh approval.
+
+In **Servers**, use **Needs attention** to find connection problems and recent service failures. The console checks for changes while the page is active. A successful call to the same operation clears its notice. The gateway keeps up to 256 notices in memory for 30 minutes. Request, permission and approval errors stay with the caller.
+
+
 ### Permissions and writes
 
 - [Read profiles](code-mode-profiles.json) are examples for reviewed operation names. Check each installed server version and configuration. The operator controls classification. Discovery hints alone never enable execution. Audible needs its full catalog for these names.

@@ -1,5 +1,6 @@
 """Local OAuth, webhook and admin isolation test. No provider accounts required."""
 
+from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 import json
 from urllib.parse import urlparse, parse_qs, urlencode
@@ -10,6 +11,7 @@ from urllib.error import HTTPError
 
 hooks = []
 grants = []
+attempts = []
 
 
 class H(BaseHTTPRequestHandler):
@@ -90,6 +92,10 @@ class H(BaseHTTPRequestHandler):
         q = json.loads(raw)
         if "id" not in q:
             return self.send({}, 202)
+        if q["method"] == "tools/call" and q["params"].get("arguments", {}).get("retry"):
+            attempts.append(q["params"]["name"])
+            if len(attempts) == 1:
+                return self.send(dict(jsonrpc="2.0", id=q["id"], error={"code":-32001,"message":"401 Unauthorized"}))
         result = {
             "initialize": dict(
                 protocolVersion="2025-11-25",
@@ -139,6 +145,12 @@ def wait_for(test, timeout=12):
 def bridge_check(signed_in, route="demo"):
     client = api("clients.create", {"name": "bridge test", "client_type": "custom"})
     api("manage.limits", {"id": client["id"], "servers": ["demo"]})
+    if route == "--unified":
+        portal = dict(space_id=api("policy")["servers"]["demo"], mode="compact",
+                      servers=["demo"], code_only=True, unified=True, automatic_all=True,
+                      code_reads={"demo":["ping"]})
+        api("manage.portal", dict(id="reconnect", portal=portal))
+        api("manage.bind_portal", dict(id=client["id"], portal="reconnect"))
     key = root / "bridge.key"
     key.touch(mode=0o600)
     key.write_text(client["api_key"])
@@ -163,6 +175,24 @@ def bridge_check(signed_in, route="demo"):
             capabilities={"elicitation":{"url":{}}}, clientInfo={"name":"bridge","version":"1"}))
         rpc(None,"notifications/initialized",{})
         listing = rpc(2, "tools/list", {})
+        if route == "--unified":
+            assert [t["name"] for t in listing["result"]["tools"]] == ["query_tools", "execute_code"], listing
+            reply = rpc(3, "tools/call", {"name":"execute_code","arguments":{"code":'return call("demo_ping",{retry:true})'}})
+            assert reply["result"]["content"][0]["text"] == '"pong"', reply
+            assert attempts == ["ping", "ping"], attempts
+            attempts.clear()
+            portal["code_writes"] = portal.pop("code_reads")
+            api("manage.portal", dict(id="reconnect", portal=portal))
+            with ThreadPoolExecutor(1) as pool:
+                call = pool.submit(rpc, 4, "tools/call", {"name":"execute_code","arguments":{"code":'return call("demo_ping",{retry:true})'}})
+                wait_for(lambda: api("manage.approvals")["requests"], 5)
+                pending, = api("manage.approvals")["requests"]
+                assert pending["payload"]["tool_name"] == "demo_ping"
+                api("manage.respond", dict(id=pending["request_id"], decision="allow_once"))
+                result = call.result()["result"]["structuredContent"]
+                assert result["code"] == "AUTH_REQUIRED" and not result["readOnly"], result
+                assert attempts == ["ping"], attempts
+            return
         tool, = listing["result"]["tools"]
         if signed_in:
             assert tool["name"] == "ping", tool
@@ -408,6 +438,7 @@ with (
         wait_for(lambda: any(r["status"] == "connected" for r in api("servers.list")))
         assert grants == ["authorization_code", "refresh_token"], grants
         bridge_check(True)
+        bridge_check(True, "--unified")
         account_checks(space)
         if os.name == "posix":
             helper_account_checks(space)
