@@ -12,8 +12,10 @@ COPY . .
 RUN mkdir -p apps/desktop/src-tauri/src \
     && [ -f apps/desktop/src-tauri/src/main.rs ] || printf 'fn main() {}\n' > apps/desktop/src-tauri/src/main.rs \
     && [ -f apps/desktop/src-tauri/src/lib.rs ] || printf 'pub fn run() {}\n' > apps/desktop/src-tauri/src/lib.rs
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/target \
+# Concurrent platform builds must not unpack crates or write artifacts together.
+ARG TARGETARCH
+RUN --mount=type=cache,id=beacongw-registry-${TARGETARCH},target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,id=beacongw-target-${TARGETARCH},target=/src/target,sharing=locked \
     cargo build --locked --release -p beacongw-server -p beacongw-cli \
     && mkdir -p /out \
     && cp target/release/beacongw-server target/release/beacongw /out/
