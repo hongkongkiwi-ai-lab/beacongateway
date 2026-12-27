@@ -635,6 +635,75 @@ function featuresView(title, data) {
   modal(title, controls, body);
 }
 
+const needsLogin = (s) => s.enabled && (
+  s.status === 'auth_required' || ['AUTH_REQUIRED', 'AUTH_EXPIRED'].includes(s.recovery?.code)
+);
+
+function audibleLogin(p) {
+  const market = el('select');
+  for (const locale of ['us', 'uk', 'de', 'fr', 'ca', 'it', 'au', 'in', 'jp', 'es', 'br'])
+    market.add(new Option(locale.toUpperCase(), locale));
+  const label = el('label', 'Audible marketplace');
+  label.append(market);
+  modal('Sign in to Audible', label,
+    el('p', 'This updates the default Audible profile on the gateway host. Other spaces using that profile will share this login.'),
+    button('Start sign-in', async () => {
+      const { id, url } = await api('manage.audible-start', { ...p, locale: market.value });
+      const target = { ...p, id };
+      const cancel = () => api('manage.audible-cancel', target).catch(() => {});
+      if (!dialog.open || !detail.contains(market)) return cancel();
+      const link = el('a', 'Continue to ' + new URL(url).host);
+      link.href = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      const input = el('input');
+      input.type = 'password';
+      input.autocomplete = 'off';
+      input.spellcheck = false;
+      const field = el('label', 'Full Amazon redirect URL');
+      field.append(input);
+      dialog.addEventListener('close', cancel, { once: true });
+      modal('Sign in to Audible', link,
+        el('p', 'Sign in on Amazon. The final page may say “Page not found”. Copy its full address and paste it here within 10 minutes. Keep this link private.'),
+        field, button('Complete sign-in', async () => {
+          const redirect = input.value.trim();
+          input.value = '';
+          await api('manage.audible-finish', { ...target, redirect });
+          dialog.removeEventListener('close', cancel);
+          if (!detail.contains(input)) return;
+          dialog.close();
+          await refresh();
+          report('Audible signed in. You can retry your request.');
+        }, 'primary'));
+    }, 'primary'));
+}
+
+function loginAction(s, p, managing = false) {
+  if (!s.enabled) return null;
+  const style = needsLogin(s) ? 'primary' : '';
+  if (s.audible_login)
+    return button('Sign in to Audible', () => audibleLogin(p), style);
+  if (s.status === 'auth_required' || (s.http && s.oauth_connected && (managing || needsLogin(s))))
+    return button('Sign in', () => signInServer(p), style);
+  const carousell = s.server_id.split('--')[0] === 'carousell';
+  if (needsLogin(s) || ['CONFIG_REQUIRED', 'ACCOUNT_REQUIRED'].includes(s.recovery?.code) ||
+      (managing && carousell)) {
+    const title = needsLogin(s) ? 'Sign-in help' : 'Setup help';
+    return button(title, () => {
+      const items = s.recovery ? [el('p', s.recovery.action)] : [];
+      if (carousell) {
+        items.push(
+          el('p', 'For listing searches without an endpoint file, use search_app_listings. The search_items tool requires an endpoint manifest.'),
+          el('p', 'Hong Kong and Singapore use separate sessions. Check login_status for the selected region. Signing in on the website alone does not connect the local server.')
+        );
+      }
+      items.push(button('Restart server', () => run('manage.restart', p)));
+      modal(title + ' · ' + s.server_id, ...items);
+    });
+  }
+  return null;
+}
+
 function serverDialog(s, p, path, managed, paths) {
   const inspectTools = el('div', null, 'tools'),
     configTools = el('div', null, 'tools'),
@@ -698,8 +767,11 @@ function serverDialog(s, p, path, managed, paths) {
       'Secrets are omitted.'
     )
   );
+  const login = loginAction(s, p, true);
+  if (login) lifeTools.append(login);
+  if (s.http && !s.oauth_connected && s.status !== 'auth_required')
+    lifeTools.append(button('Authenticate', () => signInServer(p)));
   lifeTools.append(
-    button('Authenticate', () => signInServer(p)),
     button('Restart', () => run('manage.restart', p)),
     managed
       ? el('small', 'Remove this server in gateway.toml.')
@@ -771,7 +843,7 @@ async function render(ticket) {
   } else if (current === 'Approvals' && data) {
     const pendingTotal =
       (data.consents?.length || 0) + (data.requests?.length || 0);
-    setNavBadge('Approvals', pendingTotal, 'warn');
+    showPending(pendingTotal);
   }
 
   const state = JSON.stringify([current, space, data, policy]);
@@ -785,7 +857,7 @@ async function render(ticket) {
   search.hidden = !Array.isArray(data);
 
   if (page === 'Servers') {
-    const needsAuth = data.filter((x) => x.status === 'auth_required').length;
+    const needsAuth = data.filter(needsLogin).length;
     const connected = data.filter((x) => x.status === 'connected').length;
     stats({
       Installed: data.length,
@@ -804,7 +876,7 @@ async function render(ticket) {
         ['Error', 'error'],
       ],
       (r, f) =>
-        f === 'attention' ? r.dataset.attention === 'true' : f === 'on_demand'
+        f === 'auth_required' ? r.dataset.login === 'true' : f === 'attention' ? r.dataset.attention === 'true' : f === 'on_demand'
           ? r.dataset.status === 'on demand' || r.dataset.status === 'on_demand'
           : r.dataset.status === f
     );
@@ -858,8 +930,8 @@ async function render(ticket) {
           0,
           button('Add account', () => addAccount(s, p))
         );
-      if (s.status === 'auth_required')
-        tools.unshift(button('Sign in', () => signInServer(p), 'primary'));
+      const login = loginAction(s, p);
+      if (login) tools.unshift(login);
       const statusLabel = !s.enabled
         ? 'disabled'
         : s.deferred
@@ -871,10 +943,12 @@ async function render(ticket) {
         tools,
         statusLabel
       );
+      r.dataset.login = String(needsLogin(s));
       r.dataset.attention = String(Boolean(needsAttention(s)));
       if (s.enabled && s.recovery && s.status !== 'auth_required') {
         const { tool, code, action } = s.recovery;
-        r.firstElementChild.append(el('small', tool + ' · ' + code.replaceAll('_', ' ') + ' · ' + action, 'danger'));
+        const hint = s.audible_login && needsLogin(s) ? 'Use Sign in to Audible to connect your account.' : action;
+        r.firstElementChild.append(el('small', tool + ' · ' + code.replaceAll('_', ' ') + ' · ' + hint, 'danger'));
       }
       if (isAccount) r.classList.add('account');
     }
@@ -1378,9 +1452,9 @@ async function render(ticket) {
               const bar = el('div', null, 'dialog-actions');
               bar.append(
                 button('Allow once', () => decide('allow_once'), 'primary'),
-                button('Allow session', () =>
-                  decide('always_for_this_session_and_client')
-                ),
+                ...(r.payload.allow_always ? [
+                  button('Allow session', () => decide('always_for_this_session_and_client')),
+                ] : []),
                 button('Deny', () => decide('deny'), 'danger')
               );
               modal(
@@ -1705,8 +1779,24 @@ async function render(ticket) {
   filter();
 }
 
+const review = button('Review approvals', () => openPage('Approvals'), 'primary');
+review.hidden = true;
+$('#refresh').before(review);
+
+function showPending(count) {
+  setNavBadge('Approvals', count, 'warn');
+  review.hidden = !count || page === 'Approvals';
+  review.textContent = 'Review approvals (' + count + ')';
+}
+
+async function updatePending(ticket) {
+  const count = await api('manage.pending-count');
+  if (token && ticket === epoch) showPending(count);
+}
+
 async function refresh() {
   const ticket = ++epoch;
+  if (page !== 'Approvals') updatePending(ticket).catch(report);
   const refreshBtn = $('#refresh');
   refreshBtn?.classList.add('loading');
   try {
@@ -1883,4 +1973,5 @@ setInterval(() => {
     ['Servers', 'Peers', 'Approvals'].includes(page)
   )
     refresh().catch(report);
+  else if (token && !dialog.open && !document.hidden) updatePending(epoch).catch(report);
 }, 5000);
