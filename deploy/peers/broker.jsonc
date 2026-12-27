@@ -1,0 +1,8 @@
+{
+  "name": "beacongw-linear",
+  "main": "broker.mjs",
+  "compatibility_date": "2026-09-01",
+  "preview_urls": false,
+  "durable_objects": { "bindings": [{ "name": "ACCOUNT", "class_name": "LinearAccount" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LinearAccount"] }],
+}
