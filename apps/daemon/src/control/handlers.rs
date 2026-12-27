@@ -1068,10 +1068,15 @@ async fn servers_list(
             Ok(space) => {
                 let key = ServerKey::new(space, server.server_id.clone());
                 let status = state.server_manager.get_status(&key).await;
-                deferred = server.enabled && status.is_none() && state.startup.is_deferred(&key);
+                let evicted = status.as_ref().is_some_and(|s| s.0 == ConnectionStatus::Connected)
+                    && state.pool_service.get_instance(space, &server.server_id).is_none();
+                deferred = server.enabled
+                    && (evicted || (status.is_none() && state.startup.is_deferred(&key)));
                 // A failed refresh during a tool call updates the pool before
                 // the manager. Keep an active browser flow distinguishable.
-                if status
+                if evicted {
+                    None
+                } else if status
                     .as_ref()
                     .is_some_and(|s| s.0 == ConnectionStatus::Connected)
                     && state

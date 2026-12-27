@@ -97,6 +97,10 @@ Desktop tray, native file dialogs, OS integration and desktop updates remain
 in Tauri. Manage process startup, deployment secrets and listener settings
 on the host. This is a single-operator console with no per-admin roles.
 
+### Idle connections
+
+With `idle_timeout_secs` set to a positive value, the daemon checks every 30 seconds for idle transports. An idle server appears as **On demand**. Its OAuth credentials and cached tools remain available. The next authorized tool call opens the connection again. Explicit logout still clears credentials and removes the tools from discovery.
+
 ### Browser sign-in and notifications
 
 Select **Authenticate** or open `/auth/linear` on the console. With
