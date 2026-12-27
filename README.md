@@ -1,10 +1,26 @@
-# Beacon Gateway headless
+![Infrastructure  /  MCP · One gateway](.github/readme.svg)
 
-Manage upstream MCP servers, OAuth, clients and permissions from the [embedded local web console](docs/headless.md#local-web-console). No desktop runtime is required.
+# Beacon Gateway
 
-[**Run the Rust gateway with Docker Compose or Cargo**](docs/headless.md) · [Example TOML](gateway.example.toml)
+**Connect several AI clients to the same MCP servers. Give each client its own key and decide which tools it can reach.**
 
-This fork adds per-server HTTP endpoints, declarative server configuration and an optional registry to the upstream daemon. The desktop app is unchanged. The badges and downloads below refer to upstream.
+[Native setup](docs/headless.md#native-installation) · [Local console](docs/headless.md#local-web-console) · [Example TOML](gateway.example.toml) · [Workers](deploy/cloudflare/README.md)
+
+## Choose where to run it
+
+| You need                              | Start here                                       | What runs there                                                                                 |
+| ------------------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Local commands and remote MCP servers | [Headless Rust gateway](docs/headless.md)        | `beacongw-server` runs the gateway. Use `beacongw` or the optional web console to manage it.    |
+| Hosted access to remote HTTP tools    | [Cloudflare Worker](deploy/cloudflare/README.md) | The Worker has its own keys, grants and configuration. Local processes stay on the daemon host. |
+| A graphical desktop app               | [Upstream desktop guide](#upstream-desktop-app)  | The desktop downloads and badges in that section refer to upstream.                             |
+
+The lab maintains the headless gateway with per-server HTTP endpoints, declarative configuration and an optional registry. Build the local daemon and CLI from this checkout.
+
+```sh
+cargo build --release --locked -p beacongw-server -p beacongw-cli
+```
+
+Use `/mcp` for a combined tool list or `/s/<id>/mcp` for one server. The optional admin console listens separately on `127.0.0.1:45820`.
 
 ## Hosting Modes
 
@@ -64,7 +80,7 @@ docker run -d --name beacongateway \
 
 ---
 
-# Beacon Gateway
+## Upstream desktop app
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![GitHub release](https://img.shields.io/github/v/release/beacongw/mcp-mux)](https://github.com/beacongw/mcp-mux/releases)
@@ -73,7 +89,7 @@ docker run -d --name beacongateway \
 ![macOS](https://img.shields.io/badge/macOS-000000?logo=apple&logoColor=white)
 ![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
 
-### One app to manage all your MCP servers across every AI client.
+**One app to manage all your MCP servers across every AI client.**
 
 **[Website](https://beacongateway.dev)** · **[Download](https://beacongateway.dev/download)** · **[Discover Servers](https://beacongateway.dev)** · **[Features](https://beacongateway.dev/features)** · **[Discord](https://discord.gg/b4RDmwAHAN)**
 
