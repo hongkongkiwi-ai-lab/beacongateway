@@ -23,6 +23,7 @@ dialog.close = () => {
 };
 let status = "authenticating",
   submitted,
+  response,
   account,
   checks = 0;
 const target = { server_id: "demo", space_id: "test-space" };
@@ -40,6 +41,14 @@ w.fetch = async (path, opts) => {
     "servers.auth-status": { status },
     "servers.callback": { accepted: true },
     "servers.list": [{ ...target, name: "Demo", status, enabled: true }],
+    "manage.approvals": {
+      requests: [{
+        request_id: "request-1",
+        client_id: "client-1",
+        payload: { summary: "Read history", allow_always: true },
+      }],
+    },
+    "manage.respond": {},
     "manage.rename-account": {},
     "manage.add-alias": {},
     "manage.account-template": { fields: [] },
@@ -61,6 +70,7 @@ w.fetch = async (path, opts) => {
     checks++;
     assert.deepEqual(p, target);
   }
+  if (method === "manage.respond") response = p;
   if (method === "servers.callback") submitted = p;
   if (
     ["manage.account", "manage.rename-account", "manage.add-alias"].includes(
@@ -83,6 +93,16 @@ try {
     await node.onclick();
   };
   assert.match(find("#rows").textContent, /Demo · Default/);
+  await click("Approvals");
+  for (const [label, decision] of [
+    ["Allow once", "allow_once"],
+    ["Allow session", "always_for_this_session_and_client"],
+    ["Deny", "deny"],
+  ]) {
+    await click("Review");
+    await click(label);
+    assert.deepEqual(response, { id: "request-1", decision });
+  }
   await click("Stats");
   assert.match(find("#rows").textContent, /Test client/);
   assert.equal(w.document.querySelectorAll(".bars button").length, 24);
