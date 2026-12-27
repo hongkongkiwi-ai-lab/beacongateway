@@ -73,8 +73,12 @@ impl StartupOrchestrator {
     /// Called only after grants and endpoint restrictions have been checked.
     /// PoolService serializes concurrent connections for the same key.
     pub async fn wake(&self, space: uuid::Uuid, id: &str) -> Result<()> {
-        if self.pool_service.is_connected(space, id) {
-            return Ok(());
+        if let Some(instance) = self.pool_service.get_instance(space, id) {
+            if instance.is_healthy() {
+                // Protect the handoff between this check and the pool lookup.
+                instance.touch();
+                return Ok(());
+            }
         }
         let server = self
             .dependencies

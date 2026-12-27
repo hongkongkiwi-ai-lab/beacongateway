@@ -677,8 +677,26 @@ impl PoolService {
             })
             .collect();
         let mut disconnected = 0;
-        for (space_id, server_id) in stale {
-            if self.disconnect_server(space_id, &server_id).await.is_ok() {
+        for key in stale {
+            // Idle eviction closes only the transport. disconnect_server is
+            // explicit logout and would revoke tokens and hide cached tools.
+            let Some(lock) = self.connect_locks.get(&key).map(|entry| entry.clone()) else {
+                continue;
+            };
+            let Ok(_guard) = lock.try_lock() else {
+                continue;
+            };
+            // Recheck while holding the shard. Active requests keep an Arc
+            // until their response arrives, even for long-running tools.
+            if let Some(((space_id, server_id), instance)) =
+                self.instances.remove_if(&key, |_, instance| {
+                    Arc::strong_count(instance) == 1
+                        && instance
+                            .idle_duration()
+                            .is_some_and(|elapsed| elapsed >= idle_timeout)
+                })
+            {
+                instance.shutdown().await;
                 info!(
                     space_id = %space_id,
                     server_id = %server_id,

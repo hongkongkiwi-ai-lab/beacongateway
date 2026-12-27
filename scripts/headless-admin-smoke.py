@@ -420,7 +420,7 @@ with (
                 assert e.code == 401
             else:
                 raise AssertionError("unauthorized access")
-        config.write_text(f'[servers.demo]\nurl="{base}/mcp"\n')
+        config.write_text(f'idle_timeout_secs=2\n[servers.demo]\nurl="{base}/mcp"\n')
         wait_for(lambda: hooks, 35)
         assert hooks[0]["url"].startswith(admin + "/auth/demo?space=")
         assert token not in str(hooks)
@@ -438,7 +438,13 @@ with (
         wait_for(lambda: any(r["status"] == "connected" for r in api("servers.list")))
         assert grants == ["authorization_code", "refresh_token"], grants
         bridge_check(True)
+        # The idle sweep runs every 30s. Listing must stay available and a
+        # subsequent workflow must wake the transport without another login.
+        wait_for(lambda: any(s["deferred"] for s in api("servers.list")), 40)
+        assert len(hooks) == 1
         bridge_check(True, "--unified")
+        assert grants.count("authorization_code") == 1
+        assert not api("servers.list")[0]["deferred"]
         account_checks(space)
         if os.name == "posix":
             helper_account_checks(space)
