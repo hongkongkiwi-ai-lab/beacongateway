@@ -494,15 +494,22 @@ impl HttpTransport {
         &self,
         header_map: reqwest::header::HeaderMap,
     ) -> Result<reqwest::Client, String> {
-        reqwest::Client::builder()
-            .default_headers(header_map)
-            .redirect(same_origin_redirects())
-            .build()
-            .map_err(|e| {
-                let err = format!("Failed to build HTTP client: {}", e);
-                error!(server_id = %self.server_id, "{}", err);
-                err
-            })
+        beacongw_core::proxy::apply_proxy(
+            reqwest::Client::builder()
+                .default_headers(header_map)
+                .redirect(same_origin_redirects()),
+        )
+        .map_err(|e| {
+            let err = format!("Failed to configure HTTP proxy: {}", e);
+            error!(server_id = %self.server_id, "{}", err);
+            err
+        })?
+        .build()
+        .map_err(|e| {
+            let err = format!("Failed to build HTTP client: {}", e);
+            error!(server_id = %self.server_id, "{}", err);
+            err
+        })
     }
 
     /// Try connecting without authentication (but with definition headers if any)

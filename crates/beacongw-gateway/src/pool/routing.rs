@@ -275,10 +275,12 @@ impl RoutingService {
             proxy.peer_url.trim_end_matches('/'),
             urlencoding::encode(server_id)
         );
-        let client = reqwest::Client::builder()
-            .timeout(TOOL_CALL_TIMEOUT)
-            .build()
-            .map_err(|e| anyhow!("Failed to build peer proxy HTTP client: {}", e))?;
+        let client = beacongw_core::proxy::apply_proxy(
+            reqwest::Client::builder().timeout(TOOL_CALL_TIMEOUT),
+        )
+        .map_err(|e| anyhow!("Failed to configure peer proxy HTTP client: {}", e))?
+        .build()
+        .map_err(|e| anyhow!("Failed to build peer proxy HTTP client: {}", e))?;
         let resp = client
             .post(&endpoint)
             .header("X-Beacon-Node-Id", &proxy.local_node_id)

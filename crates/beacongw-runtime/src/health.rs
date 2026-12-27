@@ -70,6 +70,7 @@ struct HealthResponse {
 pub async fn wait_for_health(config: &HealthCheckConfig) -> HealthStatus {
     let client = match reqwest::Client::builder()
         .timeout(Duration::from_secs(1))
+        .no_proxy()
         .build()
     {
         Ok(c) => c,

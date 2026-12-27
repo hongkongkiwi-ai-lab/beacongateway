@@ -222,6 +222,7 @@ fn expand_home(val: &Value, home: &str) -> Value {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_merged_space(
     role: SyncRole,
     local_servers: &BTreeMap<String, Value>,

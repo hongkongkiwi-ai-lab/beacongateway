@@ -18,6 +18,7 @@ path = "src/lib.rs"
 rmcp.workspace = true
 reqwest.workspace = true
 beacongw-control.workspace = true
+beacongw-core.workspace = true
 beacongw-runtime.workspace = true
 # Only for configure_child_process_platform (already a transitive dependency
 # through beacongw-runtime).

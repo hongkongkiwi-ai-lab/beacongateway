@@ -29,6 +29,7 @@ use args::{Args, Command, KeyProviderArg, ServiceCommand};
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() -> ExitCode {
     let args = Args::parse();
+    beacongw_core::proxy::set_cli_overrides(args.proxy.clone(), args.no_proxy.clone());
 
     if let Err(e) = run(args).await {
         error!(error = %e, "[beacongw-server] exited with error");

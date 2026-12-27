@@ -62,18 +62,13 @@ fn default_paired() -> String {
     "paired".to_string()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum PlacementMode {
+    #[default]
     Everywhere,
     Pinned,
     LocalOnly,
-}
-
-impl Default for PlacementMode {
-    fn default() -> Self {
-        Self::Everywhere
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -110,10 +105,17 @@ pub(super) struct PeerRuntime {
 
 impl PeerRuntime {
     pub fn new() -> Self {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(20))
-            .build()
-            .unwrap_or_default();
+        let http = beacongw_core::proxy::apply_proxy(
+            reqwest::Client::builder().timeout(Duration::from_secs(20)),
+        )
+        .and_then(|b| b.build().map_err(|e| e.to_string()))
+        .unwrap_or_else(|e| {
+            tracing::warn!(
+                error = %e,
+                "Failed to build peer HTTP client with proxy; falling back to default"
+            );
+            reqwest::Client::default()
+        });
         Self {
             invites: Mutex::new(Vec::new()),
             http,
@@ -267,9 +269,9 @@ fn decode_invite(raw: &str) -> Result<InviteBlob> {
     let trimmed = raw.trim();
     if let Some(hex_part) = trimmed.strip_prefix("beacon-pair://") {
         let bytes = hex::decode(hex_part).context("invalid invite hex")?;
-        return Ok(serde_json::from_slice(&bytes).context("invalid invite payload")?);
+        return serde_json::from_slice(&bytes).context("invalid invite payload");
     }
-    Ok(serde_json::from_str(trimmed).context("invalid invite JSON")?)
+    serde_json::from_str(trimmed).context("invalid invite JSON")
 }
 
 fn default_hostname() -> String {

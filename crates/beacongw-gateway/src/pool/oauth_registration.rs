@@ -198,11 +198,14 @@ pub async fn register_client(
 ) -> Result<RegisteredClient, AuthError> {
     // No redirects, like rmcp's token requests: the registration endpoint comes from
     // the server's metadata and is the one place the request goes.
-    let http = reqwest::Client::builder()
-        .timeout(REGISTRATION_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|e| AuthError::RegistrationFailed(format!("HTTP client error: {}", e)))?;
+    let http = beacongw_core::proxy::apply_proxy(
+        reqwest::Client::builder()
+            .timeout(REGISTRATION_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::none()),
+    )
+    .map_err(|e| AuthError::RegistrationFailed(format!("HTTP proxy error: {}", e)))?
+    .build()
+    .map_err(|e| AuthError::RegistrationFailed(format!("HTTP client error: {}", e)))?;
 
     let branded = RegistrationRequest::branded(client_name, redirect_uri, scopes);
     match post_registration(&http, registration_endpoint, &branded).await {

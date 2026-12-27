@@ -22,6 +22,8 @@ use client::ControlClient;
 
 /// Run the CLI, returning the process exit code.
 pub async fn run(cli: Cli) -> Result<ExitCode> {
+    beacongw_core::proxy::set_cli_overrides(cli.proxy.clone(), cli.no_proxy.clone());
+
     if let Command::Bridge {
         server,
         unified,
