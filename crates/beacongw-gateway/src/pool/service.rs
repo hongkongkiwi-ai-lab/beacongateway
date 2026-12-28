@@ -321,6 +321,7 @@ impl PoolService {
         let transport_type = match &ctx.transport {
             ResolvedTransport::Stdio { .. } => TransportType::Stdio,
             ResolvedTransport::Http { .. } => TransportType::Http,
+            ResolvedTransport::Wasm { .. } => TransportType::Wasm,
         };
 
         // Use proper InstanceKey constructors that include the URL
@@ -331,6 +332,7 @@ impl PoolService {
             ResolvedTransport::Http { url, headers, .. } => {
                 InstanceKey::http(ctx.space_id, url, headers)
             }
+            ResolvedTransport::Wasm { path, .. } => InstanceKey::wasm(ctx.space_id, path),
         };
 
         let instance = Arc::new(ServerInstance::new(

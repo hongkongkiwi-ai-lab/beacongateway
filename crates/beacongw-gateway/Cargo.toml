@@ -69,6 +69,7 @@ oauth2 = "5"
 # Internal crates (path-only, no version needed)
 beacongw-core.workspace = true
 beacongw-storage.workspace = true
+beacongw-wasm.workspace = true
 
 # Windows-only: stdio child-process containment.
 # Must stay after every shared dependency: in TOML, keys below a table

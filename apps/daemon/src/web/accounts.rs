@@ -133,6 +133,10 @@ pub(super) async fn run(admin: &Admin, p: Value, preview: bool) -> Result<Value>
                 fields.remove(key);
             }
         }
+        TransportConfig::Wasm { env, .. } => {
+            fields.extend(env.into_keys());
+            fields.extend(source.env_overrides.keys().cloned());
+        }
     }
     let audible = audible::supported(&source, &admin.control.runtime.data_dir);
     if audible {

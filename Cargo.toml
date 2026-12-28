@@ -10,6 +10,7 @@ members = [
     "crates/beacongw-mcp",
     "crates/beacongw-runtime",
     "crates/beacongw-storage",
+    "crates/beacongw-wasm",
     "tests/rust",
 ]
 
@@ -86,6 +87,20 @@ reqwest = { version = "0.13", features = ["json", "form", "rustls", "socks"] }
 axum = { version = "0.8", features = ["macros"] }
 http-body-util = "0.1"
 
+# WASM plugin runtime (Wasmtime + Component Model + WASI Preview 2)
+wasmtime = { version = "38", default-features = false, features = [
+    "runtime",
+    "cranelift",
+    "async",
+    "component-model",
+    "component-model-async",
+    "cache",
+    "wat",
+    "std",
+] }
+wasmtime-wasi = "38"
+wasmtime-wasi-http = "38"
+
 # Internal crates (path-only for workspace)
 beacongw-control = { path = "crates/beacongw-control" }
 beacongw-core = { path = "crates/beacongw-core" }
@@ -93,6 +108,7 @@ beacongw-gateway = { path = "crates/beacongw-gateway" }
 beacongw-mcp = { path = "crates/beacongw-mcp" }
 beacongw-runtime = { path = "crates/beacongw-runtime" }
 beacongw-storage = { path = "crates/beacongw-storage" }
+beacongw-wasm = { path = "crates/beacongw-wasm" }
 
 [profile.release]
 lto = true

@@ -572,6 +572,30 @@ impl ServerAppService {
                     );
                 }
             }
+            TransportConfig::Wasm {
+                path,
+                sha256,
+                env,
+                capabilities,
+                metadata,
+            } => {
+                entry.insert("wasm".into(), serde_json::json!(path));
+                if let Some(hash) = sha256 {
+                    entry.insert("sha256".into(), serde_json::json!(hash));
+                }
+                if !env.is_empty() {
+                    entry.insert("env".into(), serde_json::json!(env));
+                }
+                if *capabilities != crate::domain::WasmCapabilities::default() {
+                    entry.insert("capabilities".into(), serde_json::to_value(capabilities)?);
+                }
+                if !metadata.inputs.is_empty() {
+                    entry.insert(
+                        "metadata".into(),
+                        serde_json::json!({ "inputs": metadata.inputs }),
+                    );
+                }
+            }
         }
 
         servers_map.insert(server_id.to_string(), serde_json::Value::Object(entry));

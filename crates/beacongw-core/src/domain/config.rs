@@ -1,6 +1,6 @@
 use crate::domain::server::{
     AuthConfig, HostingType, InputDefinition, PublisherInfo, ServerDefinition, ServerSource,
-    TransportConfig, TransportMetadata,
+    TransportConfig, TransportMetadata, WasmCapabilities,
 };
 use lazy_static::lazy_static;
 use regex::Regex;
@@ -23,7 +23,7 @@ pub struct UserSpaceConfig {
 /// **IMPORTANT**: This follows the Standard MCP Format used by VS Code, Cursor, Claude Desktop.
 /// Transport fields (command/args/env OR url/headers) go at the TOP LEVEL.
 /// There is NO `transport: {}` wrapper - users copy the CONTENTS of registry transport blocks.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 pub struct UserServerEntry {
     // --- Stdio Transport (command-based) ---
     pub command: Option<String>,
@@ -33,6 +33,14 @@ pub struct UserServerEntry {
     // --- HTTP Transport (URL-based) ---
     pub url: Option<String>,
     pub headers: Option<HashMap<String, String>>,
+
+    // --- WASM Plugin Transport (path-based) ---
+    #[serde(default)]
+    pub wasm: Option<std::path::PathBuf>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub capabilities: Option<WasmCapabilities>,
 
     // --- Common Metadata ---
     pub name: Option<String>,
@@ -172,7 +180,16 @@ impl UserServerEntry {
     fn resolve_transport_and_inputs(&self) -> (TransportConfig, Vec<InputDefinition>) {
         // Determine transport type from top-level fields
         // Standard MCP format: command/args/env for stdio, url/headers for http
-        let mut transport = if let Some(url) = &self.url {
+        let mut transport = if let Some(wasm_path) = &self.wasm {
+            // WASM plugin transport (path-based)
+            TransportConfig::Wasm {
+                path: wasm_path.clone(),
+                sha256: self.sha256.clone(),
+                env: self.env.clone().unwrap_or_default(),
+                capabilities: self.capabilities.clone().unwrap_or_default(),
+                metadata: TransportMetadata::default(),
+            }
+        } else if let Some(url) = &self.url {
             // HTTP transport (URL-based)
             TransportConfig::Http {
                 url: url.clone(),
@@ -224,7 +241,9 @@ impl UserServerEntry {
     ) -> TransportConfig {
         // Update the transport's metadata with the consolidated inputs
         match &mut transport {
-            TransportConfig::Stdio { metadata, .. } | TransportConfig::Http { metadata, .. } => {
+            TransportConfig::Stdio { metadata, .. }
+            | TransportConfig::Http { metadata, .. }
+            | TransportConfig::Wasm { metadata, .. } => {
                 metadata.inputs = inputs;
             }
         }
@@ -253,6 +272,21 @@ pub fn discover_transport_inputs(transport: &mut TransportConfig) {
         }
         TransportConfig::Http { url, headers, .. } => {
             for value in std::iter::once(url.as_str()).chain(headers.values().map(String::as_str)) {
+                for cap in INPUT_REGEX.captures_iter(value) {
+                    discovered_ids.insert(cap[1].to_string());
+                }
+            }
+        }
+        TransportConfig::Wasm {
+            env, capabilities, ..
+        } => {
+            for value in env.values().map(String::as_str).chain(
+                capabilities
+                    .host_headers
+                    .values()
+                    .flat_map(|h| h.values())
+                    .map(String::as_str),
+            ) {
                 for cap in INPUT_REGEX.captures_iter(value) {
                     discovered_ids.insert(cap[1].to_string());
                 }
@@ -385,11 +419,26 @@ pub fn move_definition_literals_to_inputs(def: &mut ServerDefinition) -> BTreeMa
                 }
             }
         }
+        TransportConfig::Wasm {
+            env, capabilities, ..
+        } => {
+            for val in env.values().map(String::as_str).chain(
+                capabilities
+                    .host_headers
+                    .values()
+                    .flat_map(|h| h.values())
+                    .map(String::as_str),
+            ) {
+                for cap in INPUT_REGEX.captures_iter(val) {
+                    taken.insert(cap[1].to_string());
+                }
+            }
+        }
     }
 
     let mut moved = BTreeMap::new();
     let map = match &mut def.transport {
-        TransportConfig::Stdio { env, .. } => env,
+        TransportConfig::Stdio { env, .. } | TransportConfig::Wasm { env, .. } => env,
         TransportConfig::Http { headers, .. } => headers,
     };
 
@@ -574,6 +623,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();
@@ -599,6 +649,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();
@@ -625,6 +676,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();
@@ -653,6 +705,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();
@@ -685,6 +738,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();
@@ -725,6 +779,7 @@ mod tests {
                 }]),
                 publisher: None,
             }),
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();
@@ -826,6 +881,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (transport, _) = entry.resolve_transport_and_inputs();
@@ -859,6 +915,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (transport, _) = entry.resolve_transport_and_inputs();
@@ -892,6 +949,7 @@ mod tests {
             alias: None,
             auth: None, // No explicit auth
             metadata: None,
+            ..Default::default()
         };
 
         let def = entry.to_server_definition("test", "space", PathBuf::from("/test"));
@@ -917,6 +975,7 @@ mod tests {
             alias: None,
             auth: Some(AuthConfig::Oauth),
             metadata: None,
+            ..Default::default()
         };
 
         let def = entry.to_server_definition("test", "space", PathBuf::from("/test"));
@@ -993,6 +1052,7 @@ mod tests {
                 }]),
                 publisher: None,
             }),
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();
@@ -1023,6 +1083,7 @@ mod tests {
             alias: None,
             auth: None,
             metadata: None,
+            ..Default::default()
         };
 
         let (_, inputs) = entry.resolve_transport_and_inputs();

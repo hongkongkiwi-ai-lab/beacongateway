@@ -1,0 +1,36 @@
+[package]
+name = "beacongw-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Wasmtime + WASI Preview 2 / Component Model plugin runtime for Beacon Gateway"
+
+[dependencies]
+beacongw-core = { workspace = true }
+wasmtime = { workspace = true }
+wasmtime-wasi = { workspace = true }
+wasmtime-wasi-http = { workspace = true }
+rmcp = { workspace = true }
+
+tokio = { workspace = true }
+futures = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+ring = { workspace = true }
+hex = { workspace = true }
+url = { workspace = true }
+reqwest = { workspace = true }
+http = "1"
+bytes = "1"
+http-body-util = { workspace = true }
+parking_lot = "0.12"
+
+[dev-dependencies]
+tempfile = "3"

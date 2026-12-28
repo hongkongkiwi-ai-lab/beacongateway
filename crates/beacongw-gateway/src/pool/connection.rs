@@ -184,6 +184,7 @@ impl ConnectionService {
         let transport_name = match &final_config {
             ResolvedTransport::Stdio { .. } => "STDIO",
             ResolvedTransport::Http { .. } => "HTTP",
+            ResolvedTransport::Wasm { .. } => "WASM",
         };
         self.log_connection_event(
             &space_id,
@@ -389,6 +390,7 @@ impl ConnectionService {
                 let connection = match config.transport_type() {
                     TransportType::Stdio => McpClientConnection::Stdio { client },
                     TransportType::Http => McpClientConnection::Http { client },
+                    TransportType::Wasm => McpClientConnection::Wasm { client },
                 };
 
                 instance.mark_connected(discovered_features, connection);
@@ -496,9 +498,9 @@ impl ConnectionService {
                 url: server_url.clone(),
                 headers: std::collections::HashMap::new(),
             },
-            TransportType::Stdio => {
+            TransportType::Stdio | TransportType::Wasm => {
                 // Should not happen for OAuth, but fallback to Http if somehow we got here
-                warn!("[ConnectionService] Unexpected STDIO transport for OAuth reconnection, defaulting to HTTP");
+                warn!("[ConnectionService] Unexpected non-HTTP transport for OAuth reconnection, defaulting to HTTP");
                 ResolvedTransport::Http {
                     url: server_url.clone(),
                     headers: std::collections::HashMap::new(),
@@ -558,6 +560,7 @@ impl ConnectionService {
                 let connection = match config.transport_type() {
                     TransportType::Stdio => McpClientConnection::Stdio { client },
                     TransportType::Http => McpClientConnection::Http { client },
+                    TransportType::Wasm => McpClientConnection::Wasm { client },
                 };
 
                 instance.mark_connected(discovered_features, connection);

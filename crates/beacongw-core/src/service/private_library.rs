@@ -553,6 +553,20 @@ impl PrivateLibraryService {
                     def.hosting_type = HostingType::Remote;
                 }
             }
+            TransportConfig::Wasm { path, sha256, .. } => {
+                if path.as_os_str().is_empty() {
+                    return Err(anyhow!("WASM plugin path cannot be empty"));
+                }
+                if let Some(hash) = sha256 {
+                    let trimmed = hash.trim().to_ascii_lowercase();
+                    if !trimmed.is_empty()
+                        && (trimmed.len() != 64 || !trimmed.bytes().all(|b| b.is_ascii_hexdigit()))
+                    {
+                        return Err(anyhow!("WASM sha256 must be a 64-character hex digest"));
+                    }
+                    *hash = trimmed;
+                }
+            }
         }
 
         discover_transport_inputs(&mut def.transport);

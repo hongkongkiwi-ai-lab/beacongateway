@@ -115,6 +115,72 @@ pub enum ServerSource {
 pub enum TransportType {
     Stdio,
     Http,
+    Wasm,
+}
+
+/// Default memory limit for a WASM plugin instance in MiB (64 MiB).
+pub const DEFAULT_WASM_MAX_MEMORY_MB: u32 = 64;
+
+/// Default execution timeout for a WASM plugin invocation in milliseconds (10s).
+pub const DEFAULT_WASM_TIMEOUT_MS: u64 = 10_000;
+
+fn default_wasm_max_memory_mb() -> u32 {
+    DEFAULT_WASM_MAX_MEMORY_MB
+}
+
+fn default_wasm_timeout_ms() -> u64 {
+    DEFAULT_WASM_TIMEOUT_MS
+}
+
+/// A host directory explicitly preopened into a WASM plugin's WASI filesystem.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WasmPreopenedDir {
+    /// Absolute path on the host filesystem.
+    pub host_path: PathBuf,
+    /// Virtual path exposed to the guest (e.g., "/data").
+    pub guest_path: String,
+    /// When false (default), the directory is mounted read-only.
+    #[serde(default)]
+    pub writable: bool,
+}
+
+/// Deny-by-default capability policy for a WASM plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WasmCapabilities {
+    /// Hostnames (or `host:port`) the plugin may contact via `wasi:http/outgoing-handler`.
+    /// Empty by default (no network access). Loopback, RFC1918, and link-local addresses
+    /// are always blocked to prevent SSRF.
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
+    /// Maximum linear memory in MiB enforced via Wasmtime `StoreLimits`.
+    #[serde(default = "default_wasm_max_memory_mb")]
+    pub max_memory_mb: u32,
+    /// Per-call wall-clock timeout in milliseconds (enforced via epoch interruption).
+    #[serde(default = "default_wasm_timeout_ms")]
+    pub timeout_ms: u64,
+    /// Optional CPU fuel limit per invocation.
+    #[serde(default)]
+    pub max_fuel: Option<u64>,
+    /// Explicit preopened directories. Empty by default (zero filesystem access).
+    #[serde(default)]
+    pub preopened_dirs: Vec<WasmPreopenedDir>,
+    /// Host-side secret injection: map of `host -> { header_name -> header_value }`
+    /// injected by the host on outgoing HTTP requests so the plugin never sees raw secrets.
+    #[serde(default)]
+    pub host_headers: HashMap<String, HashMap<String, String>>,
+}
+
+impl Default for WasmCapabilities {
+    fn default() -> Self {
+        Self {
+            allowed_hosts: Vec::new(),
+            max_memory_mb: DEFAULT_WASM_MAX_MEMORY_MB,
+            timeout_ms: DEFAULT_WASM_TIMEOUT_MS,
+            max_fuel: None,
+            preopened_dirs: Vec::new(),
+            host_headers: HashMap::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,6 +202,21 @@ pub enum TransportConfig {
         #[serde(default)]
         metadata: TransportMetadata,
     },
+    Wasm {
+        /// Path to the `.wasm` component or WASI module on disk.
+        path: PathBuf,
+        /// Optional expected lowercase hex SHA-256 digest of the `.wasm` bytes.
+        #[serde(default)]
+        sha256: Option<String>,
+        /// Explicit environment variables passed to the WASM guest (never inherits host env).
+        #[serde(default)]
+        env: HashMap<String, String>,
+        /// Deny-by-default capability policy for the plugin.
+        #[serde(default)]
+        capabilities: WasmCapabilities,
+        #[serde(default)]
+        metadata: TransportMetadata,
+    },
 }
 
 impl TransportConfig {
@@ -144,6 +225,7 @@ impl TransportConfig {
         match self {
             TransportConfig::Stdio { metadata, .. } => metadata,
             TransportConfig::Http { metadata, .. } => metadata,
+            TransportConfig::Wasm { metadata, .. } => metadata,
         }
     }
 
@@ -152,6 +234,7 @@ impl TransportConfig {
         match self {
             TransportConfig::Stdio { metadata, .. } => metadata,
             TransportConfig::Http { metadata, .. } => metadata,
+            TransportConfig::Wasm { metadata, .. } => metadata,
         }
     }
 }

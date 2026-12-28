@@ -18,6 +18,7 @@ beacongw-core.workspace = true
 beacongw-gateway.workspace = true
 beacongw-runtime.workspace = true
 beacongw-storage.workspace = true
+beacongw-wasm.workspace = true
 
 tokio = { workspace = true, features = ["full", "signal", "macros", "rt-multi-thread"] }
 async-trait.workspace = true

@@ -313,6 +313,14 @@ impl InstanceKey {
             description: format!("http:{}", url),
         }
     }
+
+    /// Create instance key for WASM transport.
+    pub fn wasm(space_id: Uuid, path: &std::path::Path) -> Self {
+        Self {
+            space_id,
+            description: format!("wasm:{}", path.display()),
+        }
+    }
 }
 
 /// Connection state for a server instance.
@@ -397,14 +405,15 @@ pub enum McpClientConnection {
     Stdio { client: McpClient },
     /// HTTP transport - streamable HTTP
     Http { client: McpClient },
+    /// WASM transport - in-process Wasmtime sandbox
+    Wasm { client: McpClient },
 }
 
 impl McpClientConnection {
     /// Get the MCP client for issuing requests.
     pub fn client(&self) -> Option<&McpClient> {
         match self {
-            Self::Stdio { client } => Some(client),
-            Self::Http { client } => Some(client),
+            Self::Stdio { client } | Self::Http { client } | Self::Wasm { client } => Some(client),
         }
     }
 
@@ -416,7 +425,7 @@ impl McpClientConnection {
     /// process tree down when the transport (or Beacon Gateway itself) goes away.
     pub async fn shutdown(self) {
         let mut client = match self {
-            Self::Stdio { client } | Self::Http { client } => client,
+            Self::Stdio { client } | Self::Http { client } | Self::Wasm { client } => client,
         };
 
         match client.close_with_timeout(CLIENT_SHUTDOWN_TIMEOUT).await {

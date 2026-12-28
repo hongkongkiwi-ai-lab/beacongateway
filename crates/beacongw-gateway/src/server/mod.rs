@@ -289,6 +289,8 @@ pub struct GatewayPolicy {
     pub clients: Option<std::collections::BTreeMap<String, Vec<String>>>,
     /// Servers pinned to a remote peer node: tool calls are forwarded to that peer's `/peer/v1/proxy/{server_id}/call`.
     pub pinned_remote_servers: std::collections::BTreeMap<String, RemotePeerProxy>,
+    /// Ordered chain of WASM request/response middleware hooks (`beacongw:gateway/hook@0.1.0`).
+    pub wasm_hooks: Arc<beacongw_wasm::WasmHookChain>,
 }
 
 pub type LivePolicy = Arc<std::sync::RwLock<GatewayPolicy>>;

@@ -1149,6 +1149,7 @@ async fn servers_inspect(
                 let transport = match &def.transport {
                     TransportConfig::Stdio { .. } => "stdio",
                     TransportConfig::Http { .. } => "http",
+                    TransportConfig::Wasm { .. } => "wasm",
                 };
                 let inputs: Vec<&str> = def
                     .transport
@@ -1283,6 +1284,7 @@ async fn registry_catalog(
             let transport = match &s.transport {
                 TransportConfig::Stdio { .. } => "stdio",
                 TransportConfig::Http { .. } => "http",
+                TransportConfig::Wasm { .. } => "wasm",
             };
             let auth = match &s.auth {
                 None => "none",
@@ -2543,6 +2545,11 @@ fn resolved_server(
                 headers: resolved_headers,
             }
         }
+        TransportConfig::Wasm { .. } => {
+            // External MCP clients (Cursor, Claude Desktop, VS Code) cannot run
+            // Beacon Gateway's in-process WASM plugins directly.
+            return None;
+        }
     };
     Some(ResolvedServer {
         server_id: installed.server_id.clone(),
@@ -2640,6 +2647,26 @@ async fn config_export_space(
                 entry.insert("url".into(), json!(url));
                 if !headers.is_empty() {
                     entry.insert("headers".into(), json!(headers));
+                }
+                entry
+            }
+            TransportConfig::Wasm {
+                path,
+                sha256,
+                env,
+                capabilities,
+                ..
+            } => {
+                let mut entry = serde_json::Map::new();
+                entry.insert("wasm".into(), json!(path));
+                if let Some(hash) = sha256 {
+                    entry.insert("sha256".into(), json!(hash));
+                }
+                if !env.is_empty() {
+                    entry.insert("env".into(), json!(env));
+                }
+                if *capabilities != beacongw_core::WasmCapabilities::default() {
+                    entry.insert("capabilities".into(), json!(capabilities));
                 }
                 entry
             }
