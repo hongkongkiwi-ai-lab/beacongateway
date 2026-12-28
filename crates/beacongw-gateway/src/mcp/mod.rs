@@ -11,6 +11,7 @@
 //!
 //! Note: MCPNotifier (notification bridge) is now in `consumers/` module.
 
+pub mod capabilities;
 pub mod context;
 pub mod discover_guard;
 pub mod handler;

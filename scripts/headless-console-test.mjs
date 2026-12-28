@@ -26,7 +26,7 @@ let template = { fields: [] },
   enabled,
   authenticated;
 
-let tags = ["books"];
+let tags = ["books"], comparing = false, savedPortal;
 let status = "authenticating",
   submitted,
   response,
@@ -56,7 +56,8 @@ w.fetch = async (path, opts) => {
     "manage.audible-cancel": {},
     "manage.pending-count": 1,
     "manage.server-index": {
-      one: { tags, tools: ["search_books"], transport: "http", source: "registry",
+      two: { capabilities: ["book search"], missing_inputs: ["API_KEY"] },
+      one: { capabilities: comparing ? ["book search"] : [], tags, tools: ["search_books"], transport: "http", source: "registry",
         created: "2026-01-01", updated: "2026-02-01" },
     },
     "manage.tags": { saved: true },
@@ -85,7 +86,8 @@ w.fetch = async (path, opts) => {
     status: { gateway_url: "loopback", version: "test" },
     "spaces.list": [{ id: target.space_id, name: "test", is_default: true }],
     "clients.list": [{ id: "mcp_test", name: "Test client" }],
-    policy: { servers: { demo: target.space_id }, managed: [], clients, bindings: {}, limits: {} },
+    "manage.portal": {},
+    policy: { portals: { unified: {space_id: target.space_id, servers: ["*"], mode: "compact", automatic: ["demo_read"]} }, servers: { demo: target.space_id }, managed: [], clients, bindings: {}, limits: {} },
     stats: {
       events: [
         {
@@ -103,6 +105,7 @@ w.fetch = async (path, opts) => {
   const method = path.slice(5);
   assert.ok(method in routes, method);
   if (method === "servers.create" || method === "servers.add") created = p;
+  if (method === "manage.portal") savedPortal = p.portal;
   if (method === "servers.enable") enabled = p;
   if (method === "servers.authenticate") authenticated = p;
   if (method === "servers.auth-status") {
@@ -153,6 +156,20 @@ try {
   assert.equal(find("#rows .row").hidden, true);
   await click("Reset");
   assert.equal(find("#rows .row").hidden, false);
+  comparing = true;
+  extra = [{...target, id: "two", server_id: "other", name: "Other", enabled: true, status: "connected"}];
+  await click("Servers");
+  await click("Supply credentials");
+  assert.equal(find('#detail input').type, "password");
+  dialog.close();
+  await click("Compare providers");
+  await click("unified · book search · Automatic");
+  find("#detail select").value = "other";
+  await find("#detail form").onsubmit(new w.Event("submit"));
+  assert.deepEqual(savedPortal.preferred_providers, {"book search": "other"});
+  assert.deepEqual(savedPortal.automatic, ["demo_read"]);
+  extra = [];
+  comparing = false;
   await click("Clients");
   assert.match(find("#rows").textContent, /mcp_test · inherited access/);
   clients = { mcp_test: ["demo"] };

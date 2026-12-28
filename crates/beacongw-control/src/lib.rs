@@ -371,6 +371,9 @@ pub struct FeatureSetsGetParams {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FeatureSetsCreateParams {
+    /// Explicit opt-in for a new set only. Existing sets retain their grants.
+    #[serde(default)]
+    pub auto_include: bool,
     pub space_id: String,
     pub name: String,
     #[serde(default)]

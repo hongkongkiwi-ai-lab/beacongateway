@@ -854,7 +854,13 @@ async fn feature_sets_create(
     let space = resolve_space(state, Some(&p.space_id)).await?;
     let set = state
         .permission_app_service()
-        .create_feature_set(&space.to_string(), &p.name, p.description, p.icon)
+        .create_feature_set_with_mode(
+            &space.to_string(),
+            &p.name,
+            p.description,
+            p.icon,
+            p.auto_include,
+        )
         .await?;
     Ok(serde_json::to_value(set).expect("FeatureSet is serializable"))
 }

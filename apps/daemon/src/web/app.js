@@ -1,6 +1,6 @@
 'use strict';
 const needsAttention = (s) =>
-  s.enabled && (s.expiring || s.recovery || s.status === 'auth_required' || s.status === 'error');
+  s.enabled && (s.missing_inputs?.length || s.expiring || s.recovery || s.status === 'auth_required' || s.status === 'error');
 let lastAttention = new Set();
 const groups = {
   Gateway: ['Servers', 'Peers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
@@ -937,6 +937,7 @@ async function render(ticket) {
     for (const s of data) {
       const info = index[s.id] || {};
       Object.assign(s, info);
+      s.capabilities ||= [];
       s.tags ||= [];
       s.tools ||= [];
       s.categories ||= [];
@@ -944,8 +945,22 @@ async function render(ticket) {
       s.transport ||= 'unknown';
       s.aliases = policy.accounts?.[s.server_id]?.aliases || [];
       s.expiring = Boolean(s.expires && Date.parse(s.expires) < Date.now() + 86400000);
-      s.searchText = [s.name,s.server_id,...s.aliases,...s.tags,...s.categories,...s.tools,
+      s.searchText = [s.name,s.server_id,...s.capabilities,...s.aliases,...s.tags,...s.categories,...s.tools,
         s.source,s.transport,serverStatus(s),s.recovery?.code].join(' ').toLowerCase();
+    }
+  }
+
+  if (current === 'Servers') {
+    const providers = new Map();
+    for (const s of data) {
+      for (const label of s.capabilities) {
+        if (!providers.has(label)) providers.set(label, []);
+        providers.get(label).push(s.server_id);
+      }
+    }
+    for (const s of data) {
+      s.overlap = s.capabilities.filter(label => providers.get(label).length > 1);
+      s.alternatives = s.overlap.map(label => label + ' · ' + providers.get(label).join(', '));
     }
   }
 
@@ -997,6 +1012,7 @@ async function render(ticket) {
         ['Connecting', 'connecting'],
         ['Authenticating', 'authenticating'],
         ['Refreshing', 'refreshing'],
+        ['Overlapping providers', 'overlap'],
         ['OAuth expiring', 'expiring'],
         ['Needs sign-in', 'auth_required'],
         ['Needs attention', 'attention'],
@@ -1006,6 +1022,7 @@ async function render(ticket) {
       ],
       (r, f) => {
         if (f === 'enabled') return r.server.enabled;
+        if (f === 'overlap') return r.server.overlap.length > 0;
         if (f === 'expiring') return r.server.expiring;
         if (f === 'auth_required') return needsLogin(r.server);
         if (f === 'attention') return r.dataset.attention === 'true';
@@ -1034,6 +1051,31 @@ async function render(ticket) {
           serverDialog(s, p, path, policy.managed.includes(s.server_id), paths)
         ),
       ];
+      if (s.overlap.length) tools.push(button('Compare providers', () => {
+        const choices = s.alternatives.map(text => el('p', text));
+        for (const [id, portal] of Object.entries(policy.portals)) {
+          if (portal.space_id !== space || portal.mode === 'standard') continue;
+          const eligible = data.filter(item => item.enabled &&
+            (portal.servers.includes('*') || portal.servers.includes(item.server_id)) &&
+            !portal.blocked_servers?.includes(item.server_id));
+          for (const label of s.overlap) {
+            const ids = eligible.filter(item => item.capabilities.includes(label)).map(item => item.server_id);
+            if (!ids.length) continue;
+            const selected = portal.preferred_providers?.[label];
+            choices.push(button(id + ' · ' + label + ' · ' + (selected || 'Automatic'), () =>
+              form('Preferred provider · ' + id, [['provider', label,
+                [['Automatic', ''], ...ids.map(name => [name, name])], true]], async ({provider}) => {
+                const latest = (await api('policy')).portals[id];
+                if (!latest || latest.space_id !== space) throw Error('Reload the portal');
+                const preferred = {...latest.preferred_providers};
+                if (provider) preferred[label] = provider;
+                else delete preferred[label];
+                await run('manage.portal', {id, portal: {...latest, preferred_providers: preferred}});
+              }, {provider: selected || ''}, 'Changes search ranking only. Client permissions and approvals still apply.')));
+          }
+        }
+        modal('Overlapping capabilities', ...choices);
+      }));
       const isAccount = parent(s.server_id) !== s.server_id;
       if (!isAccount)
         tools.splice(
@@ -1041,6 +1083,16 @@ async function render(ticket) {
           0,
           button('Add account', () => serverSetup(sp, { id: s.server_id }, true))
         );
+      if (s.missing_inputs?.length) {
+        tools.unshift(button('Supply credentials', () => form('Required inputs · ' + s.name,
+          s.missing_inputs.map((label,i) => ['field' + i, label, 'password']),
+          async values => {
+            const inputs = Object.fromEntries(s.missing_inputs.map((label,i) => [label, values['field' + i]]));
+            await api('servers.configure', {...p, inputs});
+            if (s.enabled) await run('manage.restart', p);
+            else { dialog.close(); await refresh(); }
+          }, {}, 'Save encrypted inputs for this installation. Enabled servers will restart.')));
+      }
       const login = loginAction(s, p);
       if (login) tools.unshift(login);
       const statusLabel = !s.enabled
@@ -1060,6 +1112,10 @@ async function render(ticket) {
         const hint = s.audible_login && needsLogin(s) ? 'Use Sign in to Audible to connect your account.' : action;
         r.firstElementChild.append(el('small', tool + ' · ' + code.replaceAll('_', ' ') + ' · ' + hint, 'danger'));
       }
+      if (s.missing_inputs?.length)
+        r.firstElementChild.append(el('small', 'Required inputs · ' + s.missing_inputs.join(', '), 'danger'));
+      if (s.enabled && s.expires && !s.expiring)
+        r.firstElementChild.append(el('small', 'OAuth expires ' + new Date(s.expires).toLocaleString()));
       if (s.expiring && s.enabled) r.firstElementChild.append(el('small',
         Date.parse(s.expires) <= Date.now() ? 'OAuth credential expired' : 'OAuth credential expires within 24 hours','danger'));
       s.row = r;
@@ -1672,9 +1728,12 @@ async function render(ticket) {
       'Feature sets': data.length,
     });
     add(edit('New feature set', 'feature-sets.create', [nameField], sp, {}, '', 'primary'));
+    add(button('New automatic feature set', () => form('Include all current and future features',
+      [nameField], d => run('feature-sets.create', {...sp, ...d, auto_include: true}), {},
+      'Only assign this set to clients that should see every available feature in this space. Manual changes freeze membership.')));
     for (const f of data) {
       const p = { ...sp, feature_set_id: f.id };
-      row(f.name, f.id, [
+      row(f.name, (f.auto_include ? "Automatic · " : "") + f.id, [
         button('Members', async () =>
           view('Members · ' + f.name, await api('feature-sets.get', { id: f.id }))
         ),

@@ -9,6 +9,22 @@ type Tags = BTreeMap<Uuid, BTreeSet<String>>;
 fn suggested(id: &str) -> &'static [&'static str] {
     let base = id.split("--").next().unwrap_or(id);
     match base {
+        "google-docs" | "google-sheets" | "drive-google-local" | "calendar-google-local" => {
+            &["google", "productivity"]
+        }
+        "google-analytics" | "search-console" | "posthog" => &["analytics", "marketing"],
+        "revenuecat" | "stripe" => &["payments", "subscriptions"],
+        "expo" | "app-store-connect" | "google-play" => &["mobile", "releases"],
+        "github-actions" => &["development", "ci"],
+        "slack" | "whatsapp" => &["messaging", "communication"],
+        "notion" | "lumen" => &["knowledge", "notes"],
+        "supabase" => &["database", "cloud"],
+        "youtube" => &["video", "research"],
+        "hk-powerbank" | "hk-property" => &["hong-kong", "location"],
+        "google-maps" => &["google", "location"],
+        "openform" => &["forms", "productivity"],
+        "home-assistant" => &["home", "automation"],
+        "password-manager" => &["security", "secrets"],
         "agent-screen" | "com.trycua-driver" => &["automation", "desktop"],
         "amazon" | "carousell" | "hktvmall" | "iherb" => &["shopping", "search"],
         "audible" | "audible-official" => &["books", "audio"],
@@ -84,9 +100,17 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
             .await?
             .unwrap_or_else(|| "{}".into()),
     )?;
-    if action == "auto-tags" {
+    if matches!(action, "auto-tags" | "onboard") {
+        let target = if action == "onboard" {
+            Some(serde_json::from_value::<Uuid>(p["id"].clone())?)
+        } else {
+            None
+        };
         let mut changed = 0;
         for server in &servers {
+            if target.is_some_and(|id| id != server.id) {
+                continue;
+            }
             let values = tags.entry(server.id).or_default();
             let before = values.len();
             for tag in suggested(&server.server_id) {
@@ -149,12 +173,37 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         });
         let mut names = tools.remove(&s.server_id).unwrap_or_default();
         names.sort();
+        let capabilities: BTreeSet<_> = names
+            .iter()
+            .flat_map(|name| {
+                let op = name.to_lowercase();
+                beacongw_gateway::mcp::capabilities::labels(&s.server_id, Some(&op))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut configured: BTreeSet<_> = s
+            .input_values
+            .iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, _)| k.clone())
+            .collect();
+        if let Some(id) = s.credential_profile_id {
+            if let Some(profile) = repos.credential_profile.get_summary(&id).await? {
+                configured.extend(profile.input_keys);
+            }
+        }
+        let missing: Vec<_> = definition
+            .iter()
+            .flat_map(|d| &d.transport.metadata().inputs)
+            .filter(|i| i.required && i.default.is_none() && !configured.contains(&i.id))
+            .map(|i| &i.id)
+            .collect();
         let categories = definition.as_ref().map(|d| &d.categories);
         out.insert(
             s.id,
             json!({
                 "tags":tags.get(&s.id).cloned().unwrap_or_default(),
-                "categories":categories,"transport":transport,"source":json!(s.source)["type"],
+                "missing_inputs":missing,"capabilities":capabilities,"categories":categories,"transport":transport,"source":json!(s.source)["type"],
                 "created":s.created_at,"updated":s.updated_at,"tools":names,
                 "expires":expiry.get(&s.server_id),
                 "activity":beacongw_gateway::mcp::metrics::activity(space,&s.server_id),

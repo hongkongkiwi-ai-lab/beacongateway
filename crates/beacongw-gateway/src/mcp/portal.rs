@@ -59,6 +59,9 @@ pub struct Portal {
     /// Named JavaScript bodies use exactly the caller's grants and limits.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub workflows: BTreeMap<String, String>,
+    /// Capability label to preferred installation. Does not grant access.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub preferred_providers: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub code_writes: BTreeMap<String, Vec<String>>,
     #[serde(default)]
@@ -83,7 +86,7 @@ fn query_tool() -> Tool {
         "required":["query"], "additionalProperties":false
     });
     Tool::new(QUERY,
-        "Find authorized tools by task, service or name. Use exact=true with a qualified name for its input schema. Use offset to page.",
+        "Find authorized tools by task, service or name. @workflows lists saved workflows. Use exact=true with a qualified name for its input schema. Use offset to page.",
         Arc::new(schema.as_object().unwrap().clone()))
 }
 fn call_tool() -> Tool {
@@ -128,6 +131,12 @@ impl Portal {
         anyhow::ensure!(
             !(self.unified || self.discover_all) || self.code_only,
             "unified and discover_all require code_only"
+        );
+        anyhow::ensure!(
+            self.preferred_providers
+                .iter()
+                .all(|(label, id)| super::capabilities::labels(id, None).any(|l| l == label)),
+            "Unknown capability or provider"
         );
         if self.code_only {
             anyhow::ensure!(
@@ -363,7 +372,7 @@ pub(super) fn search_tools(
     tools: &[(String, Tool)],
     args: &JsonObject,
 ) -> Result<CallToolResult, Error> {
-    search_with_code(tools, args, &BTreeMap::new())
+    search_with_code(tools, args, &BTreeMap::new(), &BTreeMap::new())
 }
 
 type Catalog = BTreeMap<String, (String, String, &'static str)>;
@@ -372,6 +381,7 @@ fn search_with_code(
     tools: &[(String, Tool)],
     args: &JsonObject,
     catalog: &Catalog,
+    preferences: &BTreeMap<String, String>,
 ) -> Result<CallToolResult, Error> {
     let annotate = |mut v: Value| {
         if let Some((_, _, access)) = v["name"].as_str().and_then(|n| catalog.get(n)) {
@@ -418,7 +428,24 @@ fn search_with_code(
     for (server, t) in tools {
         let name = t.name.to_lowercase();
         let desc = t.description.as_deref().unwrap_or_default();
-        let haystack = format!("{} {} {}", server, name, desc.to_lowercase());
+        let raw = catalog
+            .get(t.name.as_ref())
+            .map(|(_, raw, _)| raw.to_lowercase())
+            .unwrap_or_else(|| name.clone());
+        let labels: Vec<_> = super::capabilities::labels(server, Some(&raw)).collect();
+        let preferred = labels.iter().any(|label| {
+            preferences.get(*label) == Some(server)
+                && terms
+                    .iter()
+                    .any(|term| label.split_whitespace().any(|w| w == *term))
+        });
+        let haystack = format!(
+            "{} {} {} {}",
+            server,
+            name,
+            desc.to_lowercase(),
+            labels.join(" ")
+        );
         let matches = |text: &str, word: &str| {
             let synonyms: &[&str] = match word {
                 "find" | "search" | "lookup" => &["find", "search", "lookup", "query"],
@@ -434,7 +461,15 @@ fn search_with_code(
         };
         if terms.iter().all(|word| matches(&haystack, word)) {
             let misses = terms.iter().filter(|word| !matches(&name, word)).count();
-            found.push((name != q, !name.contains(&q), misses, &t.name, server, desc));
+            found.push((
+                name != q,
+                !preferred,
+                !name.contains(&q),
+                misses,
+                &t.name,
+                server,
+                desc,
+            ));
         }
     }
     found.sort_unstable();
@@ -442,7 +477,7 @@ fn search_with_code(
         .iter()
         .skip(offset)
         .take(5)
-        .map(|(_, _, _, name, server, desc)| {
+        .map(|(_, _, _, _, name, server, desc)| {
             annotate(json!({"server":server,"name":name,"summary":desc.chars().take(180).collect::<String>()}))
         })
         .collect();
@@ -490,7 +525,7 @@ impl BeaconGwGatewayHandler {
                     json!({"workflows":portal.workflows.keys().collect::<Vec<_>>()}),
                 )));
             }
-            let reply = search_with_code(&tools, &args, &catalog)?;
+            let reply = search_with_code(&tools, &args, &catalog, &portal.preferred_providers)?;
             if portal.code_only {
                 super::metrics::discovery(&reply);
             }
@@ -669,15 +704,25 @@ impl BeaconGwGatewayHandler {
                     .and_then(Value::as_str)
                     .ok_or_else(|| invalid("Expected code"))?;
                 let code = if let Some(id) = code.strip_prefix('@') {
-                    portal
+                    let body = portal
                         .workflows
                         .get(id)
                         .ok_or_else(|| invalid("Unknown workflow"))?
-                        .as_str()
+                        .as_str();
+                    // Serialize data twice so object keys (including __proto__) remain data.
+                    match args.get("input") {
+                        None => body.to_owned(),
+                        Some(data @ Value::Object(_)) => format!(
+                            "return ((input)=>{{\n{}\n}})(JSON.parse({}));",
+                            body,
+                            json!(data.to_string())
+                        ),
+                        _ => return Err(invalid("Workflow input must be an object")),
+                    }
                 } else {
-                    code
+                    code.to_owned()
                 };
-                code_mode::execute(code, |call, parallel| async move {
+                code_mode::execute(&code, |call, parallel| async move {
                     let (result, cached, key) = invoke(call, parallel).await?;
                     let data = if let Some(data) = cached {
                         data
@@ -812,5 +857,42 @@ impl BeaconGwGatewayHandler {
             return Err(invalid("Portal permissions changed"));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod routing_tests {
+    use super::*;
+    #[test]
+    fn preference_ranks_only_matching_granted_tools() {
+        let tools: Vec<_> = ["revenuecat", "stripe"]
+            .into_iter()
+            .map(|id| {
+                (
+                    id.to_string(),
+                    Tool::new(
+                        format!("{id}_list_subscriptions"),
+                        "list plans",
+                        Arc::new(JsonObject::new()),
+                    ),
+                )
+            })
+            .collect();
+        let args = json!({"query":"subscription revenue"});
+        let preferences =
+            BTreeMap::from([("subscription revenue".to_string(), "stripe".to_string())]);
+        for (visible, expected) in [(2, "stripe"), (1, "revenuecat")] {
+            let result = search_with_code(
+                &tools[..visible],
+                args.as_object().unwrap(),
+                &Catalog::new(),
+                &preferences,
+            )
+            .unwrap();
+            let body: Value =
+                serde_json::from_str(&result.content[0].as_text().unwrap().text).unwrap();
+            assert_eq!(body["matches"][0]["server"], expected);
+            assert_eq!(body["total"], visible);
+        }
     }
 }
