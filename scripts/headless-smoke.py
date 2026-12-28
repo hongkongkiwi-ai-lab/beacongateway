@@ -396,7 +396,7 @@ if __name__ == "__main__":
             unified = dict(portal, servers=["*"], unified=True, code_only=True,
                            discover_all=True, code_reads={"alpha":["ping"]},
                            cache_reads={"alpha":["ping"]},
-                           workflows={"check":'return call("alpha_ping",{cache_test:true})'},
+                           workflows={"echo":"return input", "check":'return call("alpha_ping",{cache_test:true})'},
                            eager_tools=["alpha_ping"], automatic_all=True)
             manage("manage.portal", id="demo", portal=unified)
             path = "/mcp"
@@ -408,6 +408,8 @@ if __name__ == "__main__":
             for _ in range(2):
                 assert json.loads(call("execute_code",code="@check")["result"]["content"][0]["text"]) == "alpha"
             assert starts.with_suffix(".cached").read_text().splitlines() == ["alpha"]
+            payload = {"text": "'); return call('beta_ping'); //", "__proto__": {"x": 1}}
+            assert json.loads(call("execute_code",code="@echo",input=payload)["result"]["content"][0]["text"]) == payload
             assert "error" in call("execute_code",code="@missing")
             assert "review" in str(call("query_tools", query="beta_ping", exact=True))
             assert "error" in call("beta_ping")

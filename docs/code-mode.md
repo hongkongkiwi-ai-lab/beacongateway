@@ -177,3 +177,26 @@ return {
 ```
 
 Pass each returned `next_cursor` as `cursor` with the same search parameters. Audible and Carousell app search use provider pagination. Amazon offsets apply within one upstream page. Carousell manifest search covers the first 50 hits and HKTVmall covers the first 20 per query. These windows are recalculated on each request and may change as ranking changes.
+
+### Onboarding and preferred providers
+
+In **Feature sets**, create an automatic set only for clients that should
+discover all available features, including future additions. Assign it to the
+client ID in **Workspaces**. The default for new custom sets remains manual.
+The first manual membership change freezes an automatic set. Keep sensitive
+servers outside a wildcard portal with `blocked_servers`. Review new operations
+before listing them in `code_reads` or `automatic`.
+
+The web console tags recognized installations when added. In **Servers**, use
+**Overlapping providers** and **Compare providers** to prioritize one provider
+for a task. This writes a portal setting such as
+`"preferred_providers":{"subscription revenue":"revenuecat"}`. Labels are
+curated by provider and tool name. Ranking applies after grant filtering.
+Exact lookup still resolves only the requested qualified name.
+
+Run `query_tools` with `{"query":"@workflows"}` to list saved names. A saved
+workflow can read a JSON object called `input` when supplied. For example, save
+`return call("docs_lookup",{query:input.query})` as `lookup`, then send
+`{"code":"@lookup","input":{"query":"routing"}}` to `execute_code`.
+The combined script and serialized input must fit the 16 KiB execution limit.
+Each nested call uses the current client's permissions and approval rules.

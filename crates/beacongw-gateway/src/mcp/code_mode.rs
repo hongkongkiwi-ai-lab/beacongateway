@@ -20,10 +20,10 @@ static SLOTS: Semaphore = Semaphore::const_new(4);
 type Result<T> = std::result::Result<T, &'static str>;
 
 pub(super) fn definition() -> Tool {
-    let schema = json!({"type":"object","properties":{"code":{"type":"string","maxLength":INPUT}},
+    let schema = json!({"type":"object","properties":{"code":{"type":"string","maxLength":INPUT},"input":{"type":"object","description":"Parameters for @workflow"}},
         "required":["code"],"additionalProperties":false});
     Tool::new(EXECUTE,
-        "Run a synchronous JavaScript function body. Return JSON. Use query_tools (exact=true for schema) to find codeMode operations. call(name,args) returns data, batch([{name,args}]) runs up to 4 reads in parallel. 12 calls total. Writes require individual approval. No network, files or async JS.",
+        "Run @workflow with input or a synchronous JavaScript function body. Return JSON. Use query_tools (exact=true for schema) to find codeMode operations. call(name,args) returns data, batch([{name,args}]) runs up to 4 reads in parallel. 12 calls total. Writes require individual approval. No network, files or async JS.",
         Arc::new(schema.as_object().unwrap().clone()))
 }
 

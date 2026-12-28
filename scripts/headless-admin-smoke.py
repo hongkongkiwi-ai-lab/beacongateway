@@ -464,6 +464,13 @@ with (
             "workflows": 0, "code_bytes": 0, "intermediate_bytes": 0, "output_bytes": 0,
         }}
         space = api("spaces.list")[0]["id"]
+        for automatic in (True, False):
+            args = dict(space_id=space, name="Catalog test")
+            if automatic:
+                args["auto_include"] = True
+            created = api("feature-sets.create", args)
+            assert api("feature-sets.get", dict(id=created["id"]))["auto_include"] == automatic
+            api("feature-sets.delete", dict(id=created["id"]))
         preview = api(
             "manage.import",
             dict(

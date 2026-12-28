@@ -573,6 +573,16 @@ async fn api(
                 }
             }
             if installing {
+                if library::run(
+                    &admin,
+                    "onboard",
+                    json!({"space_id":value["space_id"],"id":value["id"]}),
+                )
+                .await
+                .is_err()
+                {
+                    tracing::warn!("Automatic tag assignment failed");
+                }
                 if refresh_routes(&admin).await.is_err() {
                     return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                 }

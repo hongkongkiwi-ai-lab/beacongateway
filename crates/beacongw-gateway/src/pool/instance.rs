@@ -91,6 +91,15 @@ impl McpClientHandler {
         }
     }
 
+    pub(crate) fn for_http_endpoint(mut self, url: &str) -> Self {
+        // Stripe rejects server/discover with -32600 instead of method-not-found,
+        // so rmcp's automatic fallback to initialize never runs.
+        if reqwest::Url::parse(url).is_ok_and(|u| u.host_str() == Some("mcp.stripe.com")) {
+            self.info.protocol_version = rmcp::model::ProtocolVersion::LATEST_WITH_INITIALIZE;
+        }
+        self
+    }
+
     /// Scrub these secret values (longest first) from the server's log
     /// messages.
     pub fn with_redacted(mut self, redact: Arc<Vec<String>>) -> Self {

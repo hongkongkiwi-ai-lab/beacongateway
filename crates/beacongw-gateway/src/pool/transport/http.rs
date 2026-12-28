@@ -288,7 +288,7 @@ impl HttpTransport {
             self.header_secrets(),
         );
 
-        let connect_future = client_handler.serve(transport);
+        let connect_future = client_handler.for_http_endpoint(&self.url).serve(transport);
         match tokio::time::timeout(self.connect_timeout, connect_future).await {
             Ok(Ok(client)) => {
                 info!(
@@ -415,7 +415,7 @@ impl HttpTransport {
             self.header_secrets(),
         );
 
-        let connect_future = client_handler.serve(transport);
+        let connect_future = client_handler.for_http_endpoint(&self.url).serve(transport);
         match tokio::time::timeout(self.connect_timeout, connect_future).await {
             Ok(Ok(client)) => {
                 info!(
@@ -549,7 +549,7 @@ impl HttpTransport {
             self.header_secrets(),
         );
 
-        let connect_future = client_handler.serve(transport);
+        let connect_future = client_handler.for_http_endpoint(&self.url).serve(transport);
         match tokio::time::timeout(self.connect_timeout, connect_future).await {
             Ok(Ok(client)) => {
                 info!(

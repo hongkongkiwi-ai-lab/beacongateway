@@ -58,7 +58,21 @@ impl PermissionAppService {
         description: Option<String>,
         icon: Option<String>,
     ) -> Result<FeatureSet> {
+        self.create_feature_set_with_mode(space_id, name, description, icon, false)
+            .await
+    }
+
+    /// An auto set follows newly discovered features until its first manual edit.
+    pub async fn create_feature_set_with_mode(
+        &self,
+        space_id: &str,
+        name: &str,
+        description: Option<String>,
+        icon: Option<String>,
+        auto_include: bool,
+    ) -> Result<FeatureSet> {
         let mut feature_set = FeatureSet::new_custom(name, space_id);
+        feature_set.auto_include = auto_include;
 
         if let Some(desc) = description {
             feature_set = feature_set.with_description(desc);
