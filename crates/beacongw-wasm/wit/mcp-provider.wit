@@ -1,0 +1,49 @@
+package beacongw:mcp@0.1.0;
+
+/// Native WIT interface for Beacon Gateway MCP provider plugins.
+///
+/// Plugins implementing this interface are instantiated statelessly per call
+/// using Wasmtime's `InstancePre::instantiate_async`, giving sub-millisecond
+/// isolation with zero memory leaks across tool invocations.
+interface provider {
+    /// Definition of an MCP tool exposed by the plugin.
+    record tool-def {
+        name: string,
+        description: option<string>,
+        /// JSON Schema string for `inputSchema`.
+        input-schema-json: string,
+    }
+
+    /// Definition of an MCP resource exposed by the plugin.
+    record resource-def {
+        uri: string,
+        name: string,
+        description: option<string>,
+        mime-type: option<string>,
+    }
+
+    /// Result of invoking a tool.
+    record tool-result {
+        /// Text or JSON content returned by the tool.
+        content: string,
+        /// Whether the tool returned an error condition.
+        is-error: bool,
+    }
+
+    /// List all tools provided by this plugin.
+    list-tools: func() -> result<list<tool-def>, string>;
+
+    /// Invoke a tool with JSON-encoded arguments.
+    call-tool: func(name: string, arguments-json: string) -> result<tool-result, string>;
+
+    /// List optional resources provided by this plugin.
+    list-resources: func() -> result<list<resource-def>, string>;
+
+    /// Read a resource by URI.
+    read-resource: func(uri: string) -> result<string, string>;
+}
+
+/// World exported by native Beacon Gateway MCP provider plugins.
+world mcp-provider {
+    export provider;
+}

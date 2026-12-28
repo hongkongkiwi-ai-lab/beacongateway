@@ -1184,14 +1184,53 @@ impl ServerHandler for BeaconGwGatewayHandler {
         }
 
         // Call tool via routing service (handles auth, pinned peer proxying, and routing)
-        let pinned_remote = {
+        let (pinned_remote, wasm_hooks) = {
             let guard = handler.policy.read().expect("gateway policy");
-            if guard.pinned_remote_servers.is_empty() {
+            let pinned = if guard.pinned_remote_servers.is_empty() {
                 None
             } else {
                 Some(guard.pinned_remote_servers.clone())
-            }
+            };
+            (pinned, Arc::clone(&guard.wasm_hooks))
         };
+        let mut call_args =
+            serde_json::to_value(params.arguments.unwrap_or_default()).unwrap_or_default();
+        let hook_server_id = params
+            .name
+            .split_once('_')
+            .map(|(prefix, _)| prefix.to_string())
+            .unwrap_or_default();
+        if !wasm_hooks.is_empty() {
+            let before_ctx = beacongw_wasm::CallContext {
+                space_id: space_id.to_string(),
+                server_id: hook_server_id.clone(),
+                tool_name: params.name.to_string(),
+                arguments_json: serde_json::to_string(&call_args).unwrap_or_else(|_| "{}".into()),
+            };
+            match wasm_hooks.run_before(before_ctx).await {
+                Ok(beacongw_wasm::BeforeDecision::Allow) => {}
+                Ok(beacongw_wasm::BeforeDecision::Rewrite(new_args_json)) => {
+                    match serde_json::from_str::<serde_json::Value>(&new_args_json) {
+                        Ok(v) => call_args = v,
+                        Err(e) => {
+                            warn!(error = %e, "WASM before-call hook returned invalid JSON; keeping original arguments");
+                        }
+                    }
+                }
+                Ok(beacongw_wasm::BeforeDecision::Deny(reason)) => {
+                    return Ok(rmcp::model::CallToolResult::error(vec![
+                        rmcp::model::ContentBlock::text(reason),
+                    ])
+                    .into());
+                }
+                Err(e) => {
+                    return Err(McpError::internal_error(
+                        format!("WASM before-call hook failed: {}", e),
+                        None,
+                    ));
+                }
+            }
+        }
         let tool_result = handler
             .services
             .pool_services
@@ -1203,7 +1242,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
                 space_id,
                 &feature_set_ids,
                 &params.name,
-                serde_json::to_value(params.arguments.unwrap_or_default()).unwrap_or_default(),
+                call_args,
                 None,
             )
             .await;
@@ -1221,10 +1260,40 @@ impl ServerHandler for BeaconGwGatewayHandler {
         }
         let tool_result = tool_result
             .map_err(|e| McpError::internal_error(format!("Tool call failed: {}", e), None))?;
+        let resolved_server_id = tool_result.server_id.clone();
 
         // Convert ToolCallResult to MCP CallToolResult without dropping
         // structuredContent or protocol-level _meta from the upstream server.
-        let result = tool_result.into_mcp_result();
+        let mut result = tool_result.into_mcp_result();
+        if !wasm_hooks.is_empty() {
+            let combined_text = result
+                .content
+                .iter()
+                .filter_map(|c| {
+                    serde_json::to_value(c)
+                        .ok()
+                        .and_then(|v| v.get("text").and_then(|t| t.as_str()).map(str::to_string))
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let after_ctx = beacongw_wasm::ResponseContext {
+                space_id: space_id.to_string(),
+                server_id: resolved_server_id,
+                tool_name: params.name.to_string(),
+                content: combined_text,
+                is_error: result.is_error.unwrap_or(false),
+            };
+            match wasm_hooks.run_after(after_ctx).await {
+                Ok(beacongw_wasm::AfterDecision::Pass) => {}
+                Ok(beacongw_wasm::AfterDecision::Rewrite(new_content)) => {
+                    result.content = vec![rmcp::model::ContentBlock::text(new_content)];
+                    result.structured_content = None;
+                }
+                Err(e) => {
+                    warn!(error = %e, "WASM after-call hook failed; returning original response");
+                }
+            }
+        }
 
         let result = handler.cap_result(result);
         // Log result summary - show content types and approximate sizes

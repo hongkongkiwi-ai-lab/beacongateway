@@ -170,6 +170,7 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         let transport = definition.as_ref().map(|d| match d.transport {
             beacongw_core::domain::TransportConfig::Stdio { .. } => "stdio",
             beacongw_core::domain::TransportConfig::Http { .. } => "http",
+            beacongw_core::domain::TransportConfig::Wasm { .. } => "wasm",
         });
         let mut names = tools.remove(&s.server_id).unwrap_or_default();
         names.sort();

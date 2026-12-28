@@ -8,12 +8,16 @@ mod http;
 pub mod resolution;
 pub mod shell_env;
 mod stdio;
+mod wasm;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use beacongw_core::{CredentialRepository, OutboundOAuthRepository, ServerLogManager};
+use beacongw_core::{
+    CredentialRepository, OutboundOAuthRepository, ServerLogManager, WasmCapabilities,
+};
 use uuid::Uuid;
 
 pub use http::HttpTransport;
@@ -21,6 +25,7 @@ pub use stdio::{
     configure_child_process_platform, is_stdio_disabled, kill_all_stdio_groups, set_stdio_disabled,
     StdioTransport,
 };
+pub use wasm::{shared_wasm_engine, WasmTransport};
 
 // Re-export TransportType from beacongw-core as the single source of truth
 pub use beacongw_core::TransportType;
@@ -73,6 +78,13 @@ pub enum ResolvedTransport {
         url: String,
         headers: HashMap<String, String>,
     },
+    Wasm {
+        path: PathBuf,
+        sha256: Option<String>,
+        env: HashMap<String, String>,
+        capabilities: WasmCapabilities,
+        redact: Vec<String>,
+    },
 }
 
 impl ResolvedTransport {
@@ -81,6 +93,7 @@ impl ResolvedTransport {
         match self {
             ResolvedTransport::Stdio { .. } => TransportType::Stdio,
             ResolvedTransport::Http { .. } => TransportType::Http,
+            ResolvedTransport::Wasm { .. } => TransportType::Wasm,
         }
     }
 
@@ -88,7 +101,7 @@ impl ResolvedTransport {
     pub fn url(&self) -> Option<&str> {
         match self {
             ResolvedTransport::Http { url, .. } => Some(url),
-            ResolvedTransport::Stdio { .. } => None,
+            ResolvedTransport::Stdio { .. } | ResolvedTransport::Wasm { .. } => None,
         }
     }
 
@@ -124,6 +137,27 @@ impl ResolvedTransport {
                         v.hash(&mut hasher);
                     }
                 }
+            }
+            ResolvedTransport::Wasm {
+                path,
+                sha256,
+                env,
+                capabilities,
+                ..
+            } => {
+                "wasm".hash(&mut hasher);
+                path.hash(&mut hasher);
+                sha256.hash(&mut hasher);
+                let mut env_pairs: Vec<_> = env.iter().collect();
+                env_pairs.sort_by_key(|(k, _)| *k);
+                for (k, v) in env_pairs {
+                    k.hash(&mut hasher);
+                    v.hash(&mut hasher);
+                }
+                capabilities.allowed_hosts.hash(&mut hasher);
+                capabilities.max_memory_mb.hash(&mut hasher);
+                capabilities.timeout_ms.hash(&mut hasher);
+                capabilities.max_fuel.hash(&mut hasher);
             }
         }
         hasher.finish()
@@ -179,6 +213,26 @@ impl TransportFactory {
                 connect_timeout,
                 event_tx,
             )),
+            ResolvedTransport::Wasm {
+                path,
+                sha256,
+                env,
+                capabilities,
+                redact,
+            } => Box::new(
+                WasmTransport::new(
+                    path.clone(),
+                    sha256.clone(),
+                    env.clone(),
+                    capabilities.clone(),
+                    space_id,
+                    server_id,
+                    log_manager,
+                    connect_timeout,
+                    event_tx,
+                )
+                .with_redacted_values(redact.clone()),
+            ),
         }
     }
 }

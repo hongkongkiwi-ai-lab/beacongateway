@@ -232,6 +232,47 @@ pub fn build_transport_config_with_profile(
                 headers: resolved_headers,
             }
         }
+        RegistryConfig::Wasm {
+            path,
+            sha256,
+            env,
+            capabilities,
+            ..
+        } => {
+            let resolved_path = std::path::PathBuf::from(resolve_placeholders(
+                &path.to_string_lossy(),
+                &effective_values,
+            ));
+
+            // Only explicitly mapped env vars + user env_overrides are passed to the WASM guest.
+            // Secrets referenced only in `capabilities.host_headers` stay host-side and never
+            // enter the guest environment.
+            let mut resolved_env = HashMap::new();
+            for (k, v) in env {
+                resolved_env.insert(k.clone(), resolve_placeholders(v, &effective_values));
+            }
+            resolved_env.extend(installed.env_overrides.clone());
+
+            let mut resolved_caps = capabilities.clone();
+            for headers in resolved_caps.host_headers.values_mut() {
+                for v in headers.values_mut() {
+                    *v = resolve_placeholders(v, &effective_values);
+                }
+            }
+
+            ResolvedTransport::Wasm {
+                path: resolved_path,
+                sha256: sha256.clone(),
+                env: resolved_env,
+                capabilities: resolved_caps,
+                redact: secret_values(
+                    registry_transport,
+                    &effective_values,
+                    installed,
+                    matching_profile,
+                ),
+            }
+        }
     }
 }
 

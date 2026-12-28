@@ -1,0 +1,53 @@
+package beacongw:gateway@0.1.0;
+
+/// Middleware hook interface for Beacon Gateway request/response interception.
+///
+/// Hooks run in-process inside Wasmtime with deny-by-default capabilities
+/// for custom policy checks, payload redaction, or audit enrichment.
+interface hook {
+    /// Context passed to a hook before an upstream MCP tool call.
+    record call-context {
+        space-id: string,
+        server-id: string,
+        tool-name: string,
+        arguments-json: string,
+    }
+
+    /// Decision returned by `before-call`.
+    variant before-decision {
+        /// Allow the call unchanged.
+        allow,
+        /// Allow the call with rewritten JSON arguments.
+        rewrite(string),
+        /// Deny the call with a human-readable reason.
+        deny(string),
+    }
+
+    /// Context passed to a hook after an upstream MCP tool call completes.
+    record response-context {
+        space-id: string,
+        server-id: string,
+        tool-name: string,
+        content: string,
+        is-error: bool,
+    }
+
+    /// Decision returned by `after-call`.
+    variant after-decision {
+        /// Return the response unchanged.
+        pass,
+        /// Replace the response content (e.g. redaction or enrichment).
+        rewrite(string),
+    }
+
+    /// Inspect or modify a tool call before it reaches the upstream server.
+    before-call: func(ctx: call-context) -> result<before-decision, string>;
+
+    /// Inspect or modify a tool response before it returns to the MCP client.
+    after-call: func(ctx: response-context) -> result<after-decision, string>;
+}
+
+/// World exported by Beacon Gateway middleware hook plugins.
+world gateway-hook {
+    export hook;
+}

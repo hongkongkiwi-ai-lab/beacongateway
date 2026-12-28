@@ -62,7 +62,35 @@ pub struct Config {
     #[serde(default)]
     idle_timeout_secs: Option<u64>,
     clients: Option<BTreeMap<String, Grant>>,
+    #[serde(default)]
+    hooks: Vec<Hook>,
     servers: BTreeMap<String, Server>,
+}
+
+#[derive(Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Hook {
+    name: String,
+    wasm: std::path::PathBuf,
+    sha256: Option<String>,
+    capabilities: Option<beacongw_core::WasmCapabilities>,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+}
+
+impl Drop for Hook {
+    fn drop(&mut self) {
+        for v in self.env.values_mut() {
+            v.zeroize();
+        }
+        if let Some(caps) = &mut self.capabilities {
+            for host_map in caps.host_headers.values_mut() {
+                for v in host_map.values_mut() {
+                    v.zeroize();
+                }
+            }
+        }
+    }
 }
 
 #[derive(Deserialize, serde::Serialize, PartialEq)]
@@ -71,6 +99,9 @@ struct Server {
     command: Option<String>,
     args: Option<Vec<String>>,
     url: Option<String>,
+    wasm: Option<std::path::PathBuf>,
+    sha256: Option<String>,
+    capabilities: Option<beacongw_core::WasmCapabilities>,
     alias: Option<String>,
     #[serde(default)]
     headers: BTreeMap<String, String>,
@@ -82,6 +113,13 @@ impl Drop for Server {
     fn drop(&mut self) {
         for v in self.headers.values_mut().chain(self.env.values_mut()) {
             v.zeroize();
+        }
+        if let Some(caps) = &mut self.capabilities {
+            for host_map in caps.host_headers.values_mut() {
+                for v in host_map.values_mut() {
+                    v.zeroize();
+                }
+            }
         }
     }
 }
@@ -97,11 +135,19 @@ impl Config {
         for (id, s) in &mut cfg.servers {
             ensure!(
                 (s.url.is_some() || s.headers.is_empty())
-                    && (s.command.is_some() || s.env.is_empty()),
+                    && (s.command.is_some() || s.wasm.is_some() || s.env.is_empty())
+                    && (s.wasm.is_some() || (s.sha256.is_none() && s.capabilities.is_none())),
                 "wrong transport settings for {id}"
             );
             for value in s.headers.values_mut().chain(s.env.values_mut()) {
                 *value = expand(value)?;
+            }
+            if let Some(caps) = &mut s.capabilities {
+                for host_map in caps.host_headers.values_mut() {
+                    for value in host_map.values_mut() {
+                        *value = expand(value)?;
+                    }
+                }
             }
             ensure!(
                 id.starts_with(|c: char| c.is_ascii_lowercase())
@@ -110,9 +156,9 @@ impl Config {
                         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-'),
                 "invalid server id {id}"
             );
-            match (&s.command, &s.url) {
-                (Some(cmd), None) if !cmd.trim().is_empty() => (),
-                (None, Some(raw)) if s.args.is_none() => {
+            match (&s.command, &s.url, &s.wasm) {
+                (Some(cmd), None, None) if !cmd.trim().is_empty() => (),
+                (None, Some(raw), None) if s.args.is_none() => {
                     let url = url::Url::parse(raw).context("invalid MCP URL")?;
                     ensure!(
                         matches!(url.scheme(), "http" | "https")
@@ -124,7 +170,41 @@ impl Config {
                         "expected HTTP(S) URL without credentials, query or fragment for {id}"
                     );
                 }
-                _ => anyhow::bail!("{id} needs either command and optional args or url"),
+                (None, None, Some(path)) if s.args.is_none() && !path.as_os_str().is_empty() => {
+                    if let Some(hash) = &s.sha256 {
+                        let trimmed = hash.trim();
+                        ensure!(
+                            trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()),
+                            "WASM sha256 for {id} must be a 64-character hex digest"
+                        );
+                    }
+                }
+                _ => anyhow::bail!("{id} needs either command and optional args, url, or wasm"),
+            }
+        }
+        for h in &mut cfg.hooks {
+            ensure!(!h.name.trim().is_empty(), "hook name cannot be empty");
+            ensure!(
+                !h.wasm.as_os_str().is_empty(),
+                "hook wasm path cannot be empty"
+            );
+            if let Some(hash) = &h.sha256 {
+                let trimmed = hash.trim();
+                ensure!(
+                    trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()),
+                    "WASM sha256 for hook {} must be a 64-character hex digest",
+                    h.name
+                );
+            }
+            for value in h.env.values_mut() {
+                *value = expand(value)?;
+            }
+            if let Some(caps) = &mut h.capabilities {
+                for host_map in caps.host_headers.values_mut() {
+                    for value in host_map.values_mut() {
+                        *value = expand(value)?;
+                    }
+                }
             }
         }
         Ok(cfg)
@@ -183,6 +263,37 @@ impl Config {
             values.extend(item.values);
             repo.update_inputs(&installed.id, values).await?;
         }
+        let mut compiled_hooks = Vec::with_capacity(self.hooks.len());
+        if !self.hooks.is_empty() {
+            let engine = beacongw_gateway::pool::transport::shared_wasm_engine()
+                .map_err(|e| anyhow::anyhow!("failed to initialize WASM engine for hooks: {e}"))?;
+            for h in &self.hooks {
+                let artifact = engine
+                    .load_file(&h.wasm, h.sha256.as_deref())
+                    .with_context(|| format!("loading WASM hook {}", h.name))?;
+                let component = match artifact {
+                    beacongw_wasm::CompiledArtifact::Component { component, .. } => component,
+                    beacongw_wasm::CompiledArtifact::Module { .. } => {
+                        anyhow::bail!(
+                            "WASM hook '{}' must be a Component Model binary exporting beacongw:gateway/hook@0.1.0",
+                            h.name
+                        );
+                    }
+                };
+                let env: std::collections::HashMap<String, String> =
+                    h.env.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+                let caps = h.capabilities.clone().unwrap_or_default();
+                let plugin = beacongw_wasm::WasmHookPlugin::new(
+                    Arc::clone(&engine),
+                    &component,
+                    h.name.clone(),
+                    env,
+                    caps,
+                )
+                .with_context(|| format!("initializing WASM hook {}", h.name))?;
+                compiled_hooks.push(plugin);
+            }
+        }
         Ok(GatewayPolicy {
             portals: Default::default(),
             bindings: Default::default(),
@@ -200,6 +311,7 @@ impl Config {
                     .collect()
             }),
             pinned_remote_servers: Default::default(),
+            wasm_hooks: Arc::new(beacongw_wasm::WasmHookChain::new(compiled_hooks)),
         })
     }
 }
