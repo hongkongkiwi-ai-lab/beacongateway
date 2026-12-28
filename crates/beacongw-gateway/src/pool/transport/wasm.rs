@@ -89,7 +89,9 @@ impl WasmTransport {
     async fn log(&self, level: LogLevel, message: impl Into<String>) {
         if let Some(lm) = &self.log_manager {
             let log = ServerLog::new(level, LogSource::App, message.into());
-            let _ = lm.append(&self.space_id.to_string(), &self.server_id, log).await;
+            let _ = lm
+                .append(&self.space_id.to_string(), &self.server_id, log)
+                .await;
         }
     }
 }
@@ -123,7 +125,11 @@ impl Transport for WasmTransport {
         {
             Ok(Ok(a)) => a,
             Ok(Err(e)) => {
-                let msg = format!("Failed to load WASM plugin '{}': {}", self.path.display(), e);
+                let msg = format!(
+                    "Failed to load WASM plugin '{}': {}",
+                    self.path.display(),
+                    e
+                );
                 error!(server_id = %self.server_id, error = %msg, "[WasmTransport] Load failed");
                 self.log(LogLevel::Error, &msg).await;
                 return TransportConnectResult::Failed(msg);

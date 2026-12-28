@@ -150,10 +150,12 @@ async fn execute_policy_checked_request(
     let port = url.port_or_known_default().unwrap_or(443);
     let addrs: Vec<SocketAddr> = lookup_host((host, port))
         .await
-        .map_err(|_| ErrorCode::DnsError(wasmtime_wasi_http::bindings::http::types::DnsErrorPayload {
-            rcode: None,
-            info_code: None,
-        }))?
+        .map_err(|_| {
+            ErrorCode::DnsError(wasmtime_wasi_http::bindings::http::types::DnsErrorPayload {
+                rcode: None,
+                info_code: None,
+            })
+        })?
         .collect();
 
     if addrs.is_empty() || addrs.iter().any(|a| is_blocked_ip(a.ip())) {
@@ -164,7 +166,12 @@ async fn execute_policy_checked_request(
     // 3. Host-side secret injection: attach configured headers for this host.
     let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
     for (configured_host, headers) in &caps.host_headers {
-        if configured_host.trim().trim_end_matches('.').to_ascii_lowercase() == host_lower {
+        if configured_host
+            .trim()
+            .trim_end_matches('.')
+            .to_ascii_lowercase()
+            == host_lower
+        {
             for (k, v) in headers {
                 if let (Ok(name), Ok(val)) = (
                     HeaderName::from_bytes(k.as_bytes()),

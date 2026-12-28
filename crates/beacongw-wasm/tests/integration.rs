@@ -143,27 +143,35 @@ const MCP_PROVIDER_WAT: &str = r#"
 /// `after-call` returns Rewrite(`[REDACTED]`) when `after_rewrite` is true, else Pass.
 fn make_hook_wat(before_mode: u8, after_rewrite: bool) -> String {
     let before_body = match before_mode {
-        0 => r#"
+        0 => {
+            r#"
       (i32.store8 (i32.const 256) (i32.const 0)) ;; Ok
       (i32.store8 (i32.const 260) (i32.const 0)) ;; Allow
-      (i32.const 256)"#,
-        1 => r#"
+      (i32.const 256)"#
+        }
+        1 => {
+            r#"
       (i32.store8 (i32.const 256) (i32.const 0))  ;; Ok
       (i32.store8 (i32.const 260) (i32.const 1))  ;; Rewrite
       (i32.store (i32.const 264) (i32.const 64))  ;; "{\"rewritten\":true}"
       (i32.store (i32.const 268) (i32.const 18))
-      (i32.const 256)"#,
-        2 => r#"
+      (i32.const 256)"#
+        }
+        2 => {
+            r#"
       (i32.store8 (i32.const 256) (i32.const 0))  ;; Ok
       (i32.store8 (i32.const 260) (i32.const 2))  ;; Deny
       (i32.store (i32.const 264) (i32.const 96))  ;; "blocked by policy"
       (i32.store (i32.const 268) (i32.const 17))
-      (i32.const 256)"#,
-        _ => r#"
+      (i32.const 256)"#
+        }
+        _ => {
+            r#"
       (loop $spin
         (br $spin)
       )
-      (i32.const 256)"#,
+      (i32.const 256)"#
+        }
     };
 
     let after_body = if after_rewrite {

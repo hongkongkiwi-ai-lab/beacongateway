@@ -80,9 +80,7 @@ impl WasmProviderPlugin {
         Ok(store)
     }
 
-    async fn instantiate(
-        &self,
-    ) -> Result<(Store<WasmHostState>, McpProvider), WasmError> {
+    async fn instantiate(&self) -> Result<(Store<WasmHostState>, McpProvider), WasmError> {
         let mut store = self.new_store()?;
         let bindings = self
             .instance_pre
@@ -214,24 +212,24 @@ impl ServerHandler for WasmMcpServerHandler {
             .await
             .map_err(|e| McpError::internal_error(e.to_string(), None))?;
 
-        let tools = defs
-            .into_iter()
-            .map(|d| {
-                let schema_map = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(
-                    &d.input_schema_json,
-                )
-                .unwrap_or_else(|_| {
-                    let mut m = serde_json::Map::new();
-                    m.insert("type".into(), serde_json::Value::String("object".into()));
-                    m
-                });
-                Tool::new(
-                    d.name,
-                    d.description.unwrap_or_default(),
-                    Arc::new(schema_map),
-                )
-            })
-            .collect();
+        let tools =
+            defs.into_iter()
+                .map(|d| {
+                    let schema_map = serde_json::from_str::<
+                        serde_json::Map<String, serde_json::Value>,
+                    >(&d.input_schema_json)
+                    .unwrap_or_else(|_| {
+                        let mut m = serde_json::Map::new();
+                        m.insert("type".into(), serde_json::Value::String("object".into()));
+                        m
+                    });
+                    Tool::new(
+                        d.name,
+                        d.description.unwrap_or_default(),
+                        Arc::new(schema_map),
+                    )
+                })
+                .collect();
 
         Ok(ListToolsResult::with_all_items(tools))
     }

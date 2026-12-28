@@ -184,7 +184,10 @@ impl Config {
         }
         for h in &mut cfg.hooks {
             ensure!(!h.name.trim().is_empty(), "hook name cannot be empty");
-            ensure!(!h.wasm.as_os_str().is_empty(), "hook wasm path cannot be empty");
+            ensure!(
+                !h.wasm.as_os_str().is_empty(),
+                "hook wasm path cannot be empty"
+            );
             if let Some(hash) = &h.sha256 {
                 let trimmed = hash.trim();
                 ensure!(

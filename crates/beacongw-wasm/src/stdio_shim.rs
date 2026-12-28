@@ -43,8 +43,9 @@ pub fn spawn_wasi_stdio_transport(
             let instance_pre = linker
                 .instantiate_pre(&component)
                 .map_err(|e| WasmError::Compile(format!("WASI P2 pre-instantiate error: {}", e)))?;
-            let command_pre = CommandPre::new(instance_pre)
-                .map_err(|e| WasmError::Compile(format!("WASI P2 command world mismatch: {}", e)))?;
+            let command_pre = CommandPre::new(instance_pre).map_err(|e| {
+                WasmError::Compile(format!("WASI P2 command world mismatch: {}", e))
+            })?;
 
             let host = WasmHostState::new(&env, Arc::clone(&caps), |builder| {
                 builder.stdin(AsyncStdinStream::new(host_to_guest_rx));
