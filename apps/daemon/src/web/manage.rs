@@ -223,12 +223,15 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         }
         "approvals" => {
             let consents = state.gateway_state.read().await.consent_summaries();
-            let active = admin.broker.list_pending_ids();
             let mut pending = admin.pending.lock().expect("pending");
+            let active = admin.broker.list_pending_ids();
             pending.retain(|v| active.contains(&v.request_id));
-            return Ok(
-                json!({"consents":consents,"requests":*pending,"grants":admin.broker.list_always_allow()}),
-            );
+            return Ok(json!({
+                "consents": consents,
+                "requests": *pending,
+                "grants": admin.broker.list_always_allow(),
+                "missed": admin.broker.missed_approvals(),
+            }));
         }
         "respond" => {
             let entries = admin.pending.lock().expect("pending");

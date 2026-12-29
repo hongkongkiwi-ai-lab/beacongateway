@@ -88,6 +88,11 @@ set `BEACONGW_ADMIN_PORT` to change the listener port.
   Review the client ID and callback before approving a request you initiated.
   Follow the return link in the browser on the client machine. The web
   console supports HTTPS and loopback HTTP callbacks.
+  Under **Approvals**, **Missed requests** shows the last 50 tool prompts
+  that expired or lost their waiting client since the daemon started.
+  The history keeps only the client ID, tool name, time and outcome in memory.
+  **Retry with client** prepares a message to copy to the original client.
+  Close the dialog and review the fresh request. The console never replays a call.
 - **Spaces, Feature sets and Workspaces** manage routing and grants.
   **Logs, Configuration and Diagnostics** cover troubleshooting, retention,
   import and export. Paste JSON to preview changes before applying them, or

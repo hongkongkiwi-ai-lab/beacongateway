@@ -1566,12 +1566,20 @@ async function render(ticket) {
   } else if (page === 'Approvals') {
     const consents = data.consents || [],
       requests = data.requests || [],
+      missed = data.missed || [],
       grants = data.grants || [];
     stats({
       'Pending sign-ins': consents.length,
       'Tool requests': requests.length,
       'Session grants': grants.length,
+      'Missed requests': missed.length,
     });
+    if (!consents.length && !requests.length)
+      rows.append(
+        emptyState(
+          'Nothing waiting for approval. Keep this page open while your client sends a request. It refreshes every 5 seconds.'
+        )
+      );
     if (consents.length) {
       rows.append(sectionHeader('Pending client sign-ins', consents.length));
       for (const c of consents) {
@@ -1614,7 +1622,7 @@ async function render(ticket) {
       for (const r of requests)
         row(
           r.payload.summary,
-          r.client_id,
+          r.client_id + ' · Expires at ' + new Date(r.expires_at_unix_secs * 1000).toLocaleTimeString(),
           [
             button('Review', () => {
               const decide = (decision) =>
@@ -1636,6 +1644,37 @@ async function render(ticket) {
           ],
           r.payload.allow_always ? 'session' : 'once'
         );
+    }
+    if (missed.length) {
+      rows.append(sectionHeader('Missed requests · Last 50 since startup', missed.length));
+      for (const r of missed) {
+        const ended = new Date(r.ended_at * 1000).toLocaleString();
+        const reason = r.expired
+          ? 'The approval window expired.'
+          : 'The client stopped waiting before you could respond.';
+        row(
+          r.tool_name,
+          r.client_id + ' · ' + ended,
+          [
+            button('Retry with client', () => {
+              const prompt =
+                'Please check whether ' + r.tool_name +
+                ' already completed. If it is still needed, retry only that operation and wait for my approval.';
+              modal(
+                'Retry ' + r.tool_name,
+                el('p', reason + ' The original request can no longer be approved.'),
+                el('p', 'Send this message to the original client. Close this dialog and review the new request here.'),
+                codeBlock('Message to copy', prompt),
+                button('Back to approvals', () => {
+                  dialog.close();
+                  return refresh();
+                }, 'primary')
+              );
+            }),
+          ],
+          r.expired ? 'expired' : 'cancelled'
+        );
+      }
     }
     if (grants.length) {
       rows.append(sectionHeader('Remembered session grants', grants.length));

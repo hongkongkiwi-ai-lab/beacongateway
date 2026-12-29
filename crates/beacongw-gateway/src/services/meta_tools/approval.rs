@@ -24,6 +24,7 @@
 //! client_metadata URL for DCR-registered clients like Claude Code). The
 //! broker doesn't parse it; equality + hashing is enough.
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -146,11 +147,23 @@ fn standing_grant_allowed(client_id: &str, tool_name: &str, action: Option<&str>
         && action != Some("delete")
 }
 
+const HISTORY_LIMIT: usize = 50;
+
+// Keep only routing metadata. Payloads can contain credentials and private content.
+#[derive(Clone, Serialize)]
+struct MissedApproval {
+    client_id: String,
+    tool_name: String,
+    ended_at: i64,
+    expired: bool,
+}
+
 /// The broker itself.
 pub struct ApprovalBroker {
     /// Pending prompts keyed by request_id — the Tauri command
     /// `respond_to_meta_tool_approval` resolves these.
     pending: DashMap<String, PendingApproval>,
+    missed: std::sync::Mutex<VecDeque<MissedApproval>>,
     /// Session-scoped always-allow grants, keyed by (client_id, tool_name,
     /// target Space). `client_id` is opaque (UUID for preset clients, URL for
     /// DCR clients); the broker only does equality lookups.
@@ -179,6 +192,7 @@ impl ApprovalBroker {
     pub fn new() -> Self {
         Self {
             pending: DashMap::new(),
+            missed: Default::default(),
             always_allow: DashMap::new(),
             rate_limit: DashMap::new(),
             publisher: Mutex::new(None),
@@ -274,6 +288,11 @@ impl ApprovalBroker {
     /// when the dialog is closed mid-request.
     pub fn list_pending_ids(&self) -> Vec<String> {
         self.pending.iter().map(|e| e.key().clone()).collect()
+    }
+
+    /// Newest first, across clients for the current gateway process.
+    pub fn missed_approvals(&self) -> impl Serialize {
+        self.missed.lock().expect("approval history").clone()
     }
 
     /// List always-allow grants (for the UI to display + revoke).
@@ -397,15 +416,37 @@ impl ApprovalBroker {
         );
 
         // Workflows can be cancelled or time out while a prompt is open.
-        struct Cleanup<'a>(&'a ApprovalBroker, &'a str);
+        struct Cleanup<'a> {
+            broker: &'a ApprovalBroker,
+            id: &'a str,
+            delivered: bool,
+            expired: bool,
+        }
         impl Drop for Cleanup<'_> {
             fn drop(&mut self) {
-                self.0.pending.remove(self.1);
+                // respond() has already removed every answered request, including denials.
+                if let Some((_, pending)) = self.broker.pending.remove(self.id) {
+                    if self.delivered {
+                        let mut history = self.broker.missed.lock().expect("approval history");
+                        history.push_front(MissedApproval {
+                            client_id: pending.grant.0,
+                            tool_name: pending.grant.1,
+                            ended_at: chrono::Utc::now().timestamp(),
+                            expired: self.expired,
+                        });
+                        history.truncate(HISTORY_LIMIT);
+                    }
+                }
             }
         }
-        let _cleanup = Cleanup(self, &request_id);
-        let delivered = publisher(request.clone()).await;
-        if !delivered {
+        let mut cleanup = Cleanup {
+            broker: self,
+            id: &request_id,
+            delivered: false,
+            expired: false,
+        };
+        cleanup.delivered = publisher(request).await;
+        if !cleanup.delivered {
             // Publisher disavowed delivery — treat like "no desktop".
             return Err(MetaToolError::ApprovalRequiredNoDesktop);
         }
@@ -419,7 +460,10 @@ impl ApprovalBroker {
                 // Sender dropped without deciding — treat as deny.
                 Err(MetaToolError::ApprovalDenied)
             }
-            Err(_) => Err(MetaToolError::ApprovalTimedOut),
+            Err(_) => {
+                cleanup.expired = true;
+                Err(MetaToolError::ApprovalTimedOut)
+            }
         }
     }
 
@@ -569,6 +613,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(decision, ApprovalDecision::AllowOnce);
+        assert!(broker.missed.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -600,6 +645,7 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, MetaToolError::ApprovalDenied));
+        assert!(broker.missed.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -618,6 +664,34 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, MetaToolError::ApprovalTimedOut));
+        let history = serde_json::to_value(broker.missed_approvals()).unwrap();
+        assert_eq!(history[0]["expired"], true);
+        assert_eq!(history[0]["tool_name"], "beacongw_pin_this_session");
+        assert!(broker.list_pending_ids().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cancelled_prompts_keep_bounded_metadata_only() {
+        let broker = ApprovalBroker::new();
+        broker
+            .set_publisher(Arc::new(|_| async { true }.boxed()))
+            .await;
+        for i in 0..=HISTORY_LIMIT {
+            let mut payload = make_payload();
+            payload.raw_args = serde_json::json!({"private": "sensitive"});
+            payload.summary = "sensitive".into();
+            let client = format!("client-{i}");
+            let mut call = Box::pin(broker.request_approval(&client, "test", payload));
+            assert!(futures::poll!(&mut call).is_pending());
+            assert_eq!(broker.list_pending_ids().len(), 1);
+        }
+        assert!(broker.list_pending_ids().is_empty());
+        let history = serde_json::to_value(broker.missed_approvals()).unwrap();
+        assert_eq!(history.as_array().unwrap().len(), HISTORY_LIMIT);
+        assert_eq!(history[0]["client_id"], format!("client-{HISTORY_LIMIT}"));
+        assert_eq!(history[0]["expired"], false);
+        assert_eq!(history[HISTORY_LIMIT - 1]["client_id"], "client-1");
+        assert!(!history.to_string().contains("sensitive"));
     }
 
     #[tokio::test]
