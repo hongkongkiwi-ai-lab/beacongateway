@@ -13,7 +13,7 @@
 //!
 //! Credentials are always redacted before logging or returning errors.
 
-use std::sync::OnceLock;
+use std::sync::{OnceLock, RwLock};
 
 const PROXY_ENV_VARS: &[&str] = &[
     "MCP_PROXY",
@@ -37,6 +37,33 @@ pub struct CliProxyOverrides {
 }
 
 static CLI_OVERRIDES: OnceLock<CliProxyOverrides> = OnceLock::new();
+static RUNTIME_OVERRIDES: OnceLock<RwLock<CliProxyOverrides>> = OnceLock::new();
+
+fn runtime_lock() -> &'static RwLock<CliProxyOverrides> {
+    RUNTIME_OVERRIDES.get_or_init(|| RwLock::new(CliProxyOverrides::default()))
+}
+
+/// Update dynamic global proxy settings (e.g. from persisted `GatewaySettings`).
+///
+/// CLI flags (`--proxy` / `--no-proxy`) still take precedence over runtime settings,
+/// and runtime settings take precedence over process environment variables.
+pub fn set_runtime_overrides(proxy: Option<String>, no_proxy: Option<String>) {
+    let proxy = normalize_opt(proxy);
+    let no_proxy = normalize_opt(no_proxy);
+    if let Ok(mut guard) = runtime_lock().write() {
+        *guard = CliProxyOverrides { proxy, no_proxy };
+    }
+}
+
+pub fn runtime_overrides() -> CliProxyOverrides {
+    runtime_lock().read().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// Returns `true` if a proxy string explicitly requests bypassing all proxies
+/// (`"direct"` or `"none"`, case-insensitive).
+pub fn is_direct_proxy(val: &str) -> bool {
+    matches!(val.trim().to_ascii_lowercase().as_str(), "direct" | "none")
+}
 
 /// Register global CLI `--proxy` / `--no-proxy` flags.
 ///
@@ -151,12 +178,32 @@ pub struct ProxyConfig {
 }
 
 impl ProxyConfig {
-    /// Load configuration from process CLI overrides + environment variables.
+    /// Load global configuration from CLI overrides + runtime settings + environment variables.
     pub fn from_env() -> Self {
-        let overrides = cli_overrides();
-        Self::from_sources(overrides.proxy, overrides.no_proxy, |key| {
-            std::env::var(key).ok()
-        })
+        let cli = cli_overrides();
+        let runtime = runtime_overrides();
+        let proxy = cli.proxy.or(runtime.proxy);
+        let no_proxy = cli.no_proxy.or(runtime.no_proxy);
+        Self::from_sources(proxy, no_proxy, |key| std::env::var(key).ok())
+    }
+
+    /// Resolve proxy configuration for a specific account or server.
+    ///
+    /// Precedence (highest to lowest):
+    /// 1. Account/server `account_proxy` / `account_no_proxy` (use `"direct"` or `"none"` to bypass)
+    /// 2. CLI `--proxy` / `--no-proxy`
+    /// 3. Runtime global settings (`GatewaySettings`)
+    /// 4. Process environment variables (`MCP_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, `NO_PROXY`)
+    pub fn for_account(account_proxy: Option<&str>, account_no_proxy: Option<&str>) -> Self {
+        let cli = cli_overrides();
+        let runtime = runtime_overrides();
+        let proxy = normalize_opt(account_proxy.map(str::to_string))
+            .or(cli.proxy)
+            .or(runtime.proxy);
+        let no_proxy = normalize_opt(account_no_proxy.map(str::to_string))
+            .or(cli.no_proxy)
+            .or(runtime.no_proxy);
+        Self::from_sources(proxy, no_proxy, |key| std::env::var(key).ok())
     }
 
     /// Deterministic constructor for unit tests and custom env lookups.
@@ -176,6 +223,17 @@ impl ProxyConfig {
             .unwrap_or(false);
 
         if let Some(explicit) = cli_proxy {
+            if is_direct_proxy(&explicit) {
+                return Self {
+                    explicit_all: None,
+                    http_proxy: None,
+                    https_proxy: None,
+                    all_proxy: None,
+                    socks_proxy: None,
+                    no_proxy,
+                    insecure_tls,
+                };
+            }
             return Self {
                 explicit_all: Some(explicit),
                 http_proxy: None,
@@ -188,6 +246,17 @@ impl ProxyConfig {
         }
 
         if let Some(mcp_proxy) = env_first(&["MCP_PROXY", "mcp_proxy"], &lookup) {
+            if is_direct_proxy(&mcp_proxy) {
+                return Self {
+                    explicit_all: None,
+                    http_proxy: None,
+                    https_proxy: None,
+                    all_proxy: None,
+                    socks_proxy: None,
+                    no_proxy,
+                    insecure_tls,
+                };
+            }
             return Self {
                 explicit_all: Some(mcp_proxy),
                 http_proxy: None,
@@ -268,12 +337,32 @@ impl ProxyConfig {
 
         Ok(builder)
     }
+    /// Return the single effective outbound proxy URL if one applies to all schemes
+    /// (CLI/runtime override, `MCP_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, `HTTPS_PROXY`, or `HTTP_PROXY`).
+    pub fn effective_proxy_url(&self) -> Option<&str> {
+        self.explicit_all
+            .as_deref()
+            .or(self.all_proxy.as_deref())
+            .or(self.socks_proxy.as_deref())
+            .or(self.https_proxy.as_deref())
+            .or(self.http_proxy.as_deref())
+    }
 }
 
-/// Apply the active process proxy configuration (CLI overrides + env vars) to
+/// Apply the active process proxy configuration (CLI overrides + runtime settings + env vars) to
 /// a `reqwest::ClientBuilder`.
 pub fn apply_proxy(builder: reqwest::ClientBuilder) -> Result<reqwest::ClientBuilder, String> {
     ProxyConfig::from_env().apply(builder)
+}
+
+/// Apply per-account/per-server proxy configuration (falling back to global CLI/runtime/env)
+/// to a `reqwest::ClientBuilder`.
+pub fn apply_proxy_for_account(
+    builder: reqwest::ClientBuilder,
+    account_proxy: Option<&str>,
+    account_no_proxy: Option<&str>,
+) -> Result<reqwest::ClientBuilder, String> {
+    ProxyConfig::for_account(account_proxy, account_no_proxy).apply(builder)
 }
 
 #[cfg(test)]
@@ -410,5 +499,53 @@ mod tests {
             captured.starts_with("GET http://example.test/hello HTTP/1.1"),
             "unexpected proxy request line, got: {captured}"
         );
+    }
+
+    #[test]
+    fn direct_proxy_bypasses_all_proxies() {
+        assert!(is_direct_proxy("direct"));
+        assert!(is_direct_proxy("DIRECT"));
+        assert!(is_direct_proxy(" none "));
+        assert!(!is_direct_proxy("http://127.0.0.1:8080"));
+
+        let env = env_map(&[
+            ("MCP_PROXY", "http://127.0.0.1:8080"),
+            ("HTTP_PROXY", "http://127.0.0.1:8081"),
+            ("NO_PROXY", "localhost"),
+        ]);
+        let cfg =
+            ProxyConfig::from_sources(Some("direct".to_string()), None, |k| env.get(k).cloned());
+        assert!(cfg.explicit_all.is_none());
+        assert!(cfg.http_proxy.is_none());
+        assert!(cfg.https_proxy.is_none());
+        assert!(cfg.all_proxy.is_none());
+        assert!(cfg.socks_proxy.is_none());
+        assert!(cfg.effective_proxy_url().is_none());
+    }
+
+    #[test]
+    fn runtime_overrides_and_account_precedence() {
+        set_runtime_overrides(
+            Some("http://runtime-proxy:8080".into()),
+            Some("runtime.local".into()),
+        );
+        let rt = runtime_overrides();
+        assert_eq!(rt.proxy.as_deref(), Some("http://runtime-proxy:8080"));
+        assert_eq!(rt.no_proxy.as_deref(), Some("runtime.local"));
+
+        // Account override wins over runtime override
+        let acct = ProxyConfig::for_account(Some("socks5h://acct-proxy:1080"), Some("acct.local"));
+        assert_eq!(
+            acct.effective_proxy_url(),
+            Some("socks5h://acct-proxy:1080")
+        );
+        assert_eq!(acct.no_proxy.as_deref(), Some("acct.local"));
+
+        // Account "direct" bypasses runtime override
+        let bypassed = ProxyConfig::for_account(Some("direct"), None);
+        assert!(bypassed.effective_proxy_url().is_none());
+
+        // Clear runtime overrides so other tests in the process are unaffected
+        set_runtime_overrides(None, None);
     }
 }

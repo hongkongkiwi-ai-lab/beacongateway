@@ -77,6 +77,8 @@ pub enum ResolvedTransport {
     Http {
         url: String,
         headers: HashMap<String, String>,
+        proxy: Option<String>,
+        no_proxy: Option<String>,
     },
     Wasm {
         path: PathBuf,
@@ -125,9 +127,16 @@ impl ResolvedTransport {
                     v.hash(&mut hasher);
                 }
             }
-            ResolvedTransport::Http { url, headers } => {
+            ResolvedTransport::Http {
+                url,
+                headers,
+                proxy,
+                no_proxy,
+            } => {
                 "http".hash(&mut hasher);
                 url.hash(&mut hasher);
+                proxy.hash(&mut hasher);
+                no_proxy.hash(&mut hasher);
                 let mut header_pairs: Vec<_> = headers.iter().collect();
                 header_pairs.sort_by_key(|(k, _)| *k);
                 for (k, v) in header_pairs {
@@ -202,17 +211,25 @@ impl TransportFactory {
                 )
                 .with_redacted_values(redact.clone()),
             ),
-            ResolvedTransport::Http { url, headers } => Box::new(HttpTransport::new(
-                url.clone(),
-                headers.clone(),
-                space_id,
-                server_id,
-                credential_repo,
-                backend_oauth_repo,
-                log_manager,
-                connect_timeout,
-                event_tx,
-            )),
+            ResolvedTransport::Http {
+                url,
+                headers,
+                proxy,
+                no_proxy,
+            } => Box::new(
+                HttpTransport::new(
+                    url.clone(),
+                    headers.clone(),
+                    space_id,
+                    server_id,
+                    credential_repo,
+                    backend_oauth_repo,
+                    log_manager,
+                    connect_timeout,
+                    event_tx,
+                )
+                .with_proxy(proxy.clone(), no_proxy.clone()),
+            ),
             ResolvedTransport::Wasm {
                 path,
                 sha256,

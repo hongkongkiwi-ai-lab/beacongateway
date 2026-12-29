@@ -838,6 +838,38 @@ function serverDialog(s, p, path, managed, paths) {
       {},
       'Enter changed keys only. Use null to remove a key. Restart to apply changes.'
     ),
+    button('Proxy', () =>
+      form(
+        'Outbound proxy · ' + s.name,
+        [
+          [
+            'proxy',
+            'Proxy URL (http://, https://, socks5h://, direct to bypass, blank to clear)',
+            'text',
+            true,
+          ],
+          [
+            'no_proxy',
+            'No-proxy bypass list (comma-separated hosts/CIDRs, blank to clear)',
+            'text',
+            true,
+          ],
+        ],
+        (d) => {
+          const proxyVal = String(d.proxy || '').trim();
+          const noProxyVal = String(d.no_proxy || '').trim();
+          return run('servers.configure', {
+            ...p,
+            env: {
+              MCP_PROXY: proxyVal || null,
+              NO_PROXY: noProxyVal || null,
+            },
+          });
+        },
+        {},
+        'Overrides global proxy for this server/account. Use "direct" to bypass global proxy. Restart server to apply.'
+      )
+    ),
     button('Account name and aliases', () =>
       accountPaths(s, p, paths, path !== '/mcp')
     ),
@@ -1299,6 +1331,35 @@ async function render(ticket) {
             idle_timeout_secs: gs.idle_timeout_secs ?? '',
           },
           'Compact mode cuts unified /mcp prompt overhead to ~2 meta-tools while keeping cached tool schemas searchable. Idle timeout disconnects inactive stdio/HTTP upstreams automatically.'
+        )
+      ),
+      button('Outbound Proxy', () =>
+        form(
+          'Global Outbound Proxy',
+          [
+            [
+              'proxy',
+              'Proxy URL (http://, https://, socks5h://, direct, or blank)',
+              'text',
+              true,
+            ],
+            [
+              'no_proxy',
+              'No-proxy bypass list (comma-separated hosts/CIDRs, optional)',
+              'text',
+              true,
+            ],
+          ],
+          (d) =>
+            run('manage.gateway-settings', {
+              proxy: String(d.proxy || '').trim() || null,
+              no_proxy: String(d.no_proxy || '').trim() || null,
+            }),
+          {
+            proxy: gs.proxy || '',
+            no_proxy: gs.no_proxy || '',
+          },
+          'Applies to gateway HTTP upstreams, peer sync, and stdio MCP servers unless overridden per-server or via CLI --proxy.'
         )
       )
     );

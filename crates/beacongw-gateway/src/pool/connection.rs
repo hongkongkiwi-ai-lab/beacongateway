@@ -497,6 +497,8 @@ impl ConnectionService {
             TransportType::Http => ResolvedTransport::Http {
                 url: server_url.clone(),
                 headers: std::collections::HashMap::new(),
+                proxy: None,
+                no_proxy: None,
             },
             TransportType::Stdio | TransportType::Wasm => {
                 // Should not happen for OAuth, but fallback to Http if somehow we got here
@@ -504,6 +506,8 @@ impl ConnectionService {
                 ResolvedTransport::Http {
                     url: server_url.clone(),
                     headers: std::collections::HashMap::new(),
+                    proxy: None,
+                    no_proxy: None,
                 }
             }
         };

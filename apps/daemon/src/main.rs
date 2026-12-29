@@ -229,6 +229,17 @@ async fn run(args: Args) -> anyhow::Result<()> {
             if let Some(secs) = settings.get("idle_timeout_secs") {
                 guard.idle_timeout_secs = secs.as_u64();
             }
+            let proxy = settings
+                .get("proxy")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned);
+            let no_proxy = settings
+                .get("no_proxy")
+                .and_then(|v| v.as_str())
+                .map(ToOwned::to_owned);
+            if proxy.is_some() || no_proxy.is_some() {
+                beacongw_core::proxy::set_runtime_overrides(proxy, no_proxy);
+            }
         }
     }
     let server = runtime

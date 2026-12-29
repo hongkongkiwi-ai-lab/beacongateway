@@ -195,6 +195,36 @@ pub fn build_transport_config_with_profile(
             // 3. Apply user's env overrides
             resolved_env.extend(installed.env_overrides.clone());
 
+            // 3b. Propagate BeaconGateway's global proxy config (CLI / GatewaySettings / env)
+            // into child stdio MCP processes unless this server already defines its own proxy.
+            let has_server_proxy = [
+                "MCP_PROXY",
+                "mcp_proxy",
+                "HTTP_PROXY",
+                "http_proxy",
+                "HTTPS_PROXY",
+                "https_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+                "SOCKS_PROXY",
+                "socks_proxy",
+            ]
+            .iter()
+            .any(|k| resolved_env.contains_key(*k));
+            let global_proxy = beacongw_core::proxy::ProxyConfig::from_env();
+            if !has_server_proxy {
+                if let Some(url) = global_proxy.effective_proxy_url() {
+                    resolved_env.insert("MCP_PROXY".to_string(), url.to_string());
+                }
+            }
+            let has_server_no_proxy =
+                resolved_env.contains_key("NO_PROXY") || resolved_env.contains_key("no_proxy");
+            if !has_server_no_proxy {
+                if let Some(no_proxy) = global_proxy.no_proxy {
+                    resolved_env.insert("NO_PROXY".to_string(), no_proxy);
+                }
+            }
+
             // 4. Inject MCP_STATE_DIR if not already set
             apply_state_dir_env(&mut resolved_env, base_state_dir, installed);
 
@@ -203,16 +233,37 @@ pub fn build_transport_config_with_profile(
                 resolved_env.len()
             );
 
+            let mut redact = secret_values(
+                registry_transport,
+                &effective_values,
+                installed,
+                matching_profile,
+            );
+            // Scrub any proxy URL containing embedded credentials (`user:pass@host`) from logs.
+            for k in [
+                "MCP_PROXY",
+                "mcp_proxy",
+                "HTTP_PROXY",
+                "http_proxy",
+                "HTTPS_PROXY",
+                "https_proxy",
+                "ALL_PROXY",
+                "all_proxy",
+                "SOCKS_PROXY",
+                "socks_proxy",
+            ] {
+                if let Some(v) = resolved_env.get(k) {
+                    if v.contains('@') && v.len() >= 8 {
+                        redact.push(v.clone());
+                    }
+                }
+            }
+
             ResolvedTransport::Stdio {
                 command: resolved_command,
                 args: resolved_args,
                 env: resolved_env,
-                redact: secret_values(
-                    registry_transport,
-                    &effective_values,
-                    installed,
-                    matching_profile,
-                ),
+                redact,
             }
         }
         RegistryConfig::Http { url, headers, .. } => {
@@ -227,9 +278,22 @@ pub fn build_transport_config_with_profile(
             // Add user's extra headers
             resolved_headers.extend(installed.extra_headers.clone());
 
+            let proxy = installed
+                .env_overrides
+                .get("MCP_PROXY")
+                .or_else(|| installed.env_overrides.get("mcp_proxy"))
+                .cloned();
+            let no_proxy = installed
+                .env_overrides
+                .get("NO_PROXY")
+                .or_else(|| installed.env_overrides.get("no_proxy"))
+                .cloned();
+
             ResolvedTransport::Http {
                 url: resolved_url,
                 headers: resolved_headers,
+                proxy,
+                no_proxy,
             }
         }
         RegistryConfig::Wasm {
