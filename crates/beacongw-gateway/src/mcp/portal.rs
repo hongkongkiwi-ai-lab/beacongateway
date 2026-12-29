@@ -85,9 +85,18 @@ fn query_tool() -> Tool {
         },
         "required":["query"], "additionalProperties":false
     });
-    Tool::new(QUERY,
+    let mut tool = Tool::new(
+        QUERY,
         "Find authorized tools by task, service or name. @workflows lists saved workflows. Use exact=true with a qualified name for its input schema. Use offset to page.",
-        Arc::new(schema.as_object().unwrap().clone()))
+        Arc::new(schema.as_object().unwrap().clone()),
+    );
+    let mut ann = ToolAnnotations::default();
+    ann.read_only_hint = Some(true);
+    ann.destructive_hint = Some(false);
+    ann.idempotent_hint = Some(true);
+    ann.open_world_hint = Some(false);
+    tool.annotations = Some(ann);
+    tool
 }
 fn call_tool() -> Tool {
     let schema = json!({
@@ -95,9 +104,18 @@ fn call_tool() -> Tool {
         "properties":{"name":{"type":"string"},"arguments":{"type":"object"}},
         "required":["name","arguments"],"additionalProperties":false
     });
-    Tool::new(CALL,
+    let mut tool = Tool::new(
+        CALL,
         "Invoke one tool returned by query_tools with its qualified name and JSON arguments. Check the exact schema first. May require approval.",
-        Arc::new(schema.as_object().unwrap().clone()))
+        Arc::new(schema.as_object().unwrap().clone()),
+    );
+    let mut ann = ToolAnnotations::default();
+    ann.read_only_hint = Some(false);
+    ann.destructive_hint = Some(true);
+    ann.idempotent_hint = Some(false);
+    ann.open_world_hint = Some(true);
+    tool.annotations = Some(ann);
+    tool
 }
 fn invalid(msg: &'static str) -> Error {
     Error::invalid_params(msg, None)
@@ -894,5 +912,31 @@ mod routing_tests {
             assert_eq!(body["matches"][0]["server"], expected);
             assert_eq!(body["total"], visible);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn meta_tools_include_annotations() {
+        let query = query_tool();
+        let query_ann = query
+            .annotations
+            .expect("query_tools should include ToolAnnotations");
+        assert_eq!(query_ann.read_only_hint, Some(true));
+        assert_eq!(query_ann.destructive_hint, Some(false));
+        assert_eq!(query_ann.idempotent_hint, Some(true));
+        assert_eq!(query_ann.open_world_hint, Some(false));
+
+        let call = call_tool();
+        let call_ann = call
+            .annotations
+            .expect("call_tool should include ToolAnnotations");
+        assert_eq!(call_ann.read_only_hint, Some(false));
+        assert_eq!(call_ann.destructive_hint, Some(true));
+        assert_eq!(call_ann.idempotent_hint, Some(false));
+        assert_eq!(call_ann.open_world_hint, Some(true));
     }
 }

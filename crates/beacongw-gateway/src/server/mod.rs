@@ -536,8 +536,11 @@ impl GatewayServer {
             use axum::response::IntoResponse;
             use tower::ServiceExt;
             let target = {
-                let policy = portal_handler.policy.read().expect("policy");
-                let mut cache = portal_sessions.lock().expect("portal sessions");
+                let policy = portal_handler
+                    .policy
+                    .read()
+                    .unwrap_or_else(|e| e.into_inner());
+                let mut cache = portal_sessions.lock().unwrap_or_else(|e| e.into_inner());
                 cache.retain(|name, (snapshot, _)| policy.portals.get(name) == Some(snapshot));
                 policy.portals.get(&id).map(|portal| {
                     cache
@@ -567,8 +570,8 @@ impl GatewayServer {
             use axum::response::IntoResponse;
             use tower::ServiceExt;
             let target = {
-                let policy = handler.policy.read().expect("gateway policy");
-                let mut cache = sessions.lock().expect("endpoint sessions");
+                let policy = handler.policy.read().unwrap_or_else(|e| e.into_inner());
+                let mut cache = sessions.lock().unwrap_or_else(|e| e.into_inner());
                 cache.retain(|(name, space), _| policy.endpoints.get(name) == Some(space));
                 let id = policy.aliases.get(&id).cloned().unwrap_or(id);
                 policy.endpoints.get(&id).map(|space| {
@@ -776,7 +779,11 @@ impl GatewayServer {
         info!("[Gateway] MCPNotifier started (listening to DomainEvents)");
 
         // Establish the cached catalog before the first client can list or call.
-        let lazy = self.policy.read().expect("gateway policy").lazy_start;
+        let lazy = self
+            .policy
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .lazy_start;
         self.services
             .startup_orchestrator
             .prepare_catalog(lazy)

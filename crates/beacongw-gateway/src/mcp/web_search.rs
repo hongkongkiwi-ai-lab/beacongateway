@@ -16,7 +16,7 @@ const TTL: Duration = Duration::from_secs(300);
 pub(super) struct Cache(Mutex<VecDeque<(Instant, String, Vec<Value>)>>);
 impl Cache {
     pub(super) fn read(&self, key: &str) -> Option<Vec<Value>> {
-        let mut items = self.0.lock().expect("search cache");
+        let mut items = self.0.lock().unwrap_or_else(|e| e.into_inner());
         items.retain(|(at, _, _)| at.elapsed() < TTL);
         items
             .iter()
@@ -24,7 +24,7 @@ impl Cache {
             .map(|(_, _, v)| v.clone())
     }
     pub(super) fn insert(&self, key: String, hits: Vec<Value>) {
-        let mut items = self.0.lock().expect("search cache");
+        let mut items = self.0.lock().unwrap_or_else(|e| e.into_inner());
         items.retain(|(_, k, _)| k != &key);
         if items.len() >= 128 {
             items.pop_front();
@@ -38,7 +38,21 @@ pub(super) fn definition(sources: &[&str]) -> Tool {
  "query":{"type":"string","minLength":1,"maxLength":512},
  "sources":{"type":"array","items":{"type":"string","enum":sources},"minItems":1,"uniqueItems":true},
  "refresh":{"type":"boolean"}},"required":["query"],"additionalProperties":false});
-    Tool::new("web_search",format!("Public web search. Sends query to selected providers (default {}). Cached for 5 minutes. Never include secrets.",sources[0]),Arc::new(schema.as_object().unwrap().clone()))
+    let mut tool = Tool::new(
+        "web_search",
+        format!(
+            "Public web search. Sends query to selected providers (default {}). Cached for 5 minutes. Never include secrets.",
+            sources[0]
+        ),
+        Arc::new(schema.as_object().unwrap().clone()),
+    );
+    let mut ann = ToolAnnotations::default();
+    ann.read_only_hint = Some(true);
+    ann.destructive_hint = Some(false);
+    ann.idempotent_hint = Some(true);
+    ann.open_world_hint = Some(true);
+    tool.annotations = Some(ann);
+    tool
 }
 
 pub(super) fn available(parallel: bool, omni: bool) -> Vec<&'static str> {
@@ -161,7 +175,7 @@ impl BeaconGwGatewayHandler {
             let (server, tool, params) = request(s, q);
             let scope = [server.to_string()];
             let pinned_remote = {
-                let guard = self.policy.read().expect("gateway policy");
+                let guard = self.policy.read().unwrap_or_else(|e| e.into_inner());
                 if guard.pinned_remote_servers.is_empty() {
                     None
                 } else {
@@ -276,5 +290,32 @@ mod tests {
         assert!(cache.read("old").is_none());
         cache.insert("new".into(), vec![json!(42)]);
         assert_eq!(cache.read("new"), Some(vec![json!(42)]));
+    }
+
+    #[test]
+    fn definition_includes_annotations() {
+        let tool = definition(&["brave"]);
+        let ann = tool
+            .annotations
+            .expect("web_search should include ToolAnnotations");
+        assert_eq!(ann.read_only_hint, Some(true));
+        assert_eq!(ann.destructive_hint, Some(false));
+        assert_eq!(ann.idempotent_hint, Some(true));
+        assert_eq!(ann.open_world_hint, Some(true));
+    }
+
+    #[test]
+    fn cache_recovers_from_poisoned_mutex() {
+        let cache = Arc::new(Cache::default());
+        cache.insert("before".into(), vec![json!(1)]);
+        let cache_clone = Arc::clone(&cache);
+        let _ = std::thread::spawn(move || {
+            let _guard = cache_clone.0.lock().unwrap();
+            panic!("poison cache mutex");
+        })
+        .join();
+        assert_eq!(cache.read("before"), Some(vec![json!(1)]));
+        cache.insert("after".into(), vec![json!(2)]);
+        assert_eq!(cache.read("after"), Some(vec![json!(2)]));
     }
 }

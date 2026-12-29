@@ -782,40 +782,45 @@ impl InboundClientRepository {
     pub async fn validate_api_key(&self, presented: &str) -> Result<Option<ApiKeyAuth>> {
         let hash = Self::hash_api_key(presented);
         let now = chrono::Utc::now().to_rfc3339();
-        let db = self.db.lock().await;
-        let conn = db.connection();
+        let db = Arc::clone(&self.db).lock_owned().await;
 
-        let result = conn.query_row(
-            "SELECT key_id, client_id, expires_at
-             FROM inbound_client_api_keys
-             WHERE key_hash = ?1 AND revoked = 0",
-            params![hash],
-            |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, Option<String>>(2)?,
-                ))
-            },
-        );
-        let (key_id, client_id, expires_at) = match result {
-            Ok(t) => t,
-            Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
-            Err(e) => return Err(e.into()),
-        };
+        tokio::task::spawn_blocking(move || -> Result<Option<ApiKeyAuth>> {
+            let conn = db.connection();
 
-        // ISO-8601 strings compare lexicographically; reject expired keys.
-        if let Some(exp) = expires_at.as_deref() {
-            if exp <= now.as_str() {
-                return Ok(None);
+            let result = conn.query_row(
+                "SELECT key_id, client_id, expires_at
+                 FROM inbound_client_api_keys
+                 WHERE key_hash = ?1 AND revoked = 0",
+                params![hash],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, Option<String>>(2)?,
+                    ))
+                },
+            );
+            let (key_id, client_id, expires_at) = match result {
+                Ok(t) => t,
+                Err(rusqlite::Error::QueryReturnedNoRows) => return Ok(None),
+                Err(e) => return Err(e.into()),
+            };
+
+            // ISO-8601 strings compare lexicographically; reject expired keys.
+            if let Some(exp) = expires_at.as_deref() {
+                if exp <= now.as_str() {
+                    return Ok(None);
+                }
             }
-        }
 
-        conn.execute(
-            "UPDATE inbound_client_api_keys SET last_used_at = ?1 WHERE key_id = ?2",
-            params![now, key_id],
-        )?;
-        Ok(Some(ApiKeyAuth { key_id, client_id }))
+            conn.execute(
+                "UPDATE inbound_client_api_keys SET last_used_at = ?1 WHERE key_id = ?2",
+                params![now, key_id],
+            )?;
+            Ok(Some(ApiKeyAuth { key_id, client_id }))
+        })
+        .await
+        .map_err(|e| anyhow::anyhow!("API key validation task failed: {e}"))?
     }
 
     /// List a client's API keys (no secrets — prefix + metadata only).

@@ -188,7 +188,7 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(10)).await;
                 match c.name.as_str() {
                     "a_find" | "b_find" => Ok(Value::Array(rows)),
-                    "a_get" => Ok(c.args["id"].clone()),
+                    "a_get" => Ok(c.args.get("id").cloned().unwrap_or(Value::Null)),
                     _ => Err("Denied"),
                 }
             }
@@ -229,11 +229,16 @@ mod tests {
         assert!(run("while(true){}", Duration::from_millis(40), fixture)
             .await
             .is_err());
-        assert!(
-            run("return call('a_get')", Duration::from_millis(5), fixture)
-                .await
-                .is_err()
-        );
+        assert!(run(
+            "return call('a_get')",
+            Duration::from_millis(5),
+            |_: Call, _: bool| async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                Ok(Value::Null)
+            }
+        )
+        .await
+        .is_err());
         assert_eq!(run("return 42", duration, fixture).await.unwrap(), "42");
     }
 }
