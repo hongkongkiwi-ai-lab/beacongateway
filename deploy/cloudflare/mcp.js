@@ -13,23 +13,61 @@ import {
 
 const identity = { name: 'beacongw', version: '1.0.0' };
 
-async function upstream(env, id, run) {
-  const url = new URL(env.SERVERS[id]);
+const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/;
+const BINDING_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+function parseExtraHeaders(env, id) {
+  const extra = {};
+  const fromVar = env.UPSTREAM_EXTRA_HEADERS?.[id];
+  if (fromVar && typeof fromVar === 'object') Object.assign(extra, fromVar);
+  const fromSecret = env['UPSTREAM_HEADERS_JSON_' + id];
+  if (typeof fromSecret === 'string' && fromSecret.trim()) {
+    const parsed = JSON.parse(fromSecret);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error();
+    Object.assign(extra, parsed);
+  }
+  for (const [k, v] of Object.entries(extra)) {
+    if (!HEADER_NAME_RE.test(k) || typeof v !== 'string') throw Error();
+  }
+  return extra;
+}
+
+function resolveUpstreamTarget(env, id) {
+  const raw = env.SERVERS?.[id];
+  if (typeof raw !== 'string') throw Error();
+  if (raw.startsWith('service://')) {
+    const parsed = new URL(raw);
+    const bindingName = parsed.hostname;
+    if (!BINDING_NAME_RE.test(bindingName) || parsed.username || parsed.password || parsed.hash) {
+      throw Error();
+    }
+    const binding = env[bindingName];
+    if (!binding || typeof binding.fetch !== 'function') throw Error();
+    const internalUrl = new URL('https://service.internal' + (parsed.pathname || '/mcp') + parsed.search);
+    return { url: internalUrl, fetcher: (u, init) => binding.fetch(u, init) };
+  }
+  const url = new URL(raw);
   if (url.protocol !== 'https:' || url.username || url.password || url.hash) throw Error();
-  const token = env['UPSTREAM_' + id];
+  return { url, fetcher: (u, init) => fetch(u, init) };
+}
+
+async function upstream(env, id, run, { getUpstreamToken, timeoutMs = 25000 } = {}) {
+  const { url, fetcher } = resolveUpstreamTarget(env, id);
+  const staticToken = env['UPSTREAM_' + id];
   const headerName = env.UPSTREAM_HEADERS?.[id];
-  if (
-    headerName !== undefined &&
-    (typeof headerName !== 'string' || !/^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,64}$/.test(headerName))
-  )
+  if (headerName !== undefined && (typeof headerName !== 'string' || !HEADER_NAME_RE.test(headerName)))
     throw Error();
-  const signal = AbortSignal.timeout(25000);
+  const extraHeaders = parseExtraHeaders(env, id);
+  const token = staticToken || (getUpstreamToken ? await getUpstreamToken(id) : null);
+  const effectiveTimeout = Number(env.UPSTREAM_TIMEOUT_MS) > 0 ? Number(env.UPSTREAM_TIMEOUT_MS) : timeoutMs;
+  const signal = AbortSignal.timeout(effectiveTimeout);
   const transport = new StreamableHTTPClientTransport(url, {
     fetch: (input, init) => {
       if (String(input) !== url.href) throw Error();
       const headers = new Headers(init.headers);
+      for (const [k, v] of Object.entries(extraHeaders)) headers.set(k, v);
       if (token) headers.set(headerName || 'authorization', headerName ? token : 'Bearer ' + token);
-      return fetch(url, { ...init, headers, redirect: 'manual', signal }).then((response) => {
+      return fetcher(url, { ...init, headers, redirect: 'manual', signal }).then((response) => {
         if (response.status >= 300 && response.status < 400) throw Error();
         return response;
       });
@@ -45,14 +83,17 @@ async function upstream(env, id, run) {
   }
 }
 
-export async function mcp(request, env, ids, record = async () => {}) {
+export async function mcp(request, env, ids, record = async () => {}, options = {}) {
+  const { getUpstreamToken } = options;
   const allowed = new URL(request.url).pathname === '/mcp' ? operations(env, ids) : new Map();
   const server = new Server(identity, { capabilities: { tools: {} } });
   async function list() {
-    const groups = await Promise.all(
+    const settled = await Promise.allSettled(
       ids.map(async (id) => {
-        try {
-          return await upstream(env, id, async (client) => {
+        return await upstream(
+          env,
+          id,
+          async (client) => {
             const tools = [];
             let cursor;
             for (let page = 0; page < 10; page++) {
@@ -69,13 +110,27 @@ export async function mcp(request, env, ids, record = async () => {}) {
               if (!cursor) return tools;
             }
             throw Error();
-          });
-        } catch {
-          throw new McpError(ErrorCode.InternalError, 'Cannot list tools on ' + id);
-        }
+          },
+          { getUpstreamToken, timeoutMs: 15000 }
+        );
       })
     );
-    return groups.flat();
+    const tools = [];
+    const failed = [];
+    settled.forEach((res, idx) => {
+      if (res.status === 'fulfilled') {
+        tools.push(...res.value);
+      } else {
+        failed.push(ids[idx]);
+      }
+    });
+    if (failed.length) {
+      await Promise.all(failed.map((id) => record(id, 'list_failed').catch(() => {})));
+      if (failed.length === ids.length) {
+        throw new McpError(ErrorCode.InternalError, 'Cannot list tools on ' + failed.join(', '));
+      }
+    }
+    return tools;
   }
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const tools = await list();
@@ -104,7 +159,12 @@ export async function mcp(request, env, ids, record = async () => {}) {
   async function invoke(id, name, args) {
     let result;
     try {
-      result = await upstream(env, id, (client) => client.callTool({ name, arguments: args }));
+      result = await upstream(
+        env,
+        id,
+        (client) => client.callTool({ name, arguments: args }),
+        { getUpstreamToken }
+      );
     } catch {
       await record(id, 'failed').catch(() => {});
       throw new McpError(ErrorCode.InternalError, 'Upstream call failed');
