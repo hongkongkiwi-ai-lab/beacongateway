@@ -16,15 +16,21 @@
           <span>Beacon Gateway</span>
         </div>
         <h1>Gateway console</h1>
-        <p>Enter the administrator token for this daemon.</p>
-        <label
-          >Administrator token<input
-            id="token"
-            type="password"
-            autocomplete="current-password"
-            required
-        /></label>
-        <button class="primary">Sign in</button>
+        <div id="localLogin" hidden>
+          <p>Enter the administrator token for this daemon.</p>
+          <label
+            >Administrator token<input
+              id="token"
+              type="password"
+              autocomplete="current-password"
+              required
+          /></label>
+          <label id="rememberLabel" hidden><input type="checkbox" id="remember" /> Remember this browser for 30 days</label>
+          <input id="browserName" hidden aria-label="Browser name" maxlength="64" placeholder="Browser name (optional)" />
+          <button class="primary">Sign in</button>
+          <button type="button" id="usePasskey" hidden>Sign in with a passkey</button>
+        </div>
+        <button type="button" id="providerLogin" class="primary" hidden>Sign in with your identity provider</button>
         <p id="error" role="alert"></p>
       </form>
     </section>
@@ -37,6 +43,7 @@
         <nav aria-label="Console sections"></nav>
         <footer>
           <small id="version"></small>
+          <button id="devices" hidden type="button">Trusted devices</button>
           <button id="logout" type="button">Sign out</button>
         </footer>
       </aside>
