@@ -3,7 +3,7 @@ use crate::control::{handlers, ControlState};
 use anyhow::{ensure, Context, Result};
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
@@ -11,8 +11,13 @@ use axum::{
 use beacongw_control::RequestEnvelope;
 use beacongw_gateway::{server::LivePolicy, ConnectionResult, OAuthCallback, ServerKey};
 use serde_json::{json, Value};
-use std::{env, sync::Arc, time::Duration};
+use std::{
+    env,
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use subtle::ConstantTimeEq;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 mod accounts;
@@ -23,6 +28,7 @@ mod manage;
 mod peers;
 mod routes;
 mod sessions;
+pub(crate) mod wasm_blobs;
 use beacongw_gateway::services::{ApprovalBroker, ApprovalRequest};
 type Pending = Arc<std::sync::Mutex<Vec<ApprovalRequest>>>;
 struct Admin {
@@ -224,6 +230,7 @@ pub async fn start(
         });
         let _ = peers::load_or_create_identity(&admin).await;
         let _ = peers::sync_pinned_policy(&admin).await;
+        let _ = peers::reload_wasm_hooks(&admin).await;
         peers::spawn_sync_loop(admin.clone());
         refresh_routes(&admin).await?;
         // CLI and control-socket mutations also happen with the console closed.
@@ -279,6 +286,10 @@ pub async fn start(
             .route("/api/{method}", post(api))
             .route("/peer/v1/pair", post(peers::peer_pair))
             .route("/peer/v1/sync", post(peers::peer_sync))
+            .route(
+                "/peer/v1/blobs/{sha256}",
+                get(peers::peer_blob_get).post(peers::peer_blob_put),
+            )
             .route(
                 "/peer/v1/proxy/{server_id}/call",
                 post(peers::peer_proxy_call),
@@ -540,6 +551,17 @@ async fn api(
         }
     }
     let removing = method == "servers.remove";
+    let mutating_server = matches!(
+        method.as_str(),
+        "servers.create"
+            | "servers.add"
+            | "servers.enable"
+            | "servers.disable"
+            | "servers.update"
+            | "servers.configure"
+            | "servers.remove"
+    );
+    let requested_server_id = params["server_id"].as_str().map(ToOwned::to_owned);
     let mut params = params;
     if let Some(obj) = params.as_object_mut() {
         obj.remove("account_name");
@@ -564,6 +586,18 @@ async fn api(
                 if routes::forget(&admin, id).await.is_err() {
                     return StatusCode::INTERNAL_SERVER_ERROR.into_response();
                 }
+                if let Some(srv_id) = value["server_id"]
+                    .as_str()
+                    .or(requested_server_id.as_deref())
+                {
+                    let _ =
+                        peers::record_tombstone(&admin, peers::TombstoneKind::Server, srv_id).await;
+                }
+            } else if mutating_server {
+                let srv_id = value["server_id"]
+                    .as_str()
+                    .or(requested_server_id.as_deref());
+                peers::notify_server_mutation(&admin, srv_id).await;
             }
             if installing {
                 if library::run(

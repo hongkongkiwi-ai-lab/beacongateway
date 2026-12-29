@@ -85,3 +85,13 @@ timeout_ms = 2000
 
 - **Keep as native `stdio`/`http`**: Servers that rely on OS-specific TLS fingerprints/anti-bot workarounds (`native-tls` + HTTP/2), local browser cookie/keychain access, or native OS tooling (`amazon-mcp`, `hktvmall-mcp`).
 - **Great candidates for WASM**: Stateless API wrappers, data transformers, local sitemap/search tools (`iherb-mcp` search), and gateway policy/redaction hooks.
+
+## Peer-to-Peer WASM & Mesh Sync
+
+Beacon Gateway nodes paired via the **Peers** console automatically synchronize both MCP servers (including `wasm` servers) and dynamic WASM gateway hooks across the mesh:
+
+- **Content-addressed WASM blob store**: Local `.wasm` binaries for synced servers and hooks are hashed (SHA-256), validated against the WebAssembly magic header (`\0asm`), and stored in `<data_dir>/wasm-blobs/<sha256>.wasm`.
+- **Automatic binary transfer**: During peer sync (`POST /peer/v1/sync`), peers exchange their available blob inventories and automatically pull/push missing `.wasm` artifacts over `GET/POST /peer/v1/blobs/{sha256}` (up to 32 MiB, verified by SHA-256 before writing).
+- **Encrypted secret isolation**: `capabilities.host_headers` and hook `env` variables are stripped from cleartext definitions and only transmitted inside HKDF-SHA256 + AES-256-GCM encrypted payloads when `sync_secrets` is enabled for that peer.
+- **Deterministic mesh convergence**: Servers, portals, placement rules, WASM hooks, and gateway settings converge via Last-Write-Wins timestamps with `node_id` tie-breaking, tombstones for deletes (30-day TTL), and a canonical SHA-256 `state_hash` so every peer verifies convergence (`in_sync: true`).
+- **Reactive + anti-entropy sync**: Local mutations trigger a debounced mesh sync wave (~1.5s), backed by a 15-second periodic anti-entropy loop with exponential backoff on peer failures.

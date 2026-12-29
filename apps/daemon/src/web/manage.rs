@@ -40,10 +40,18 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         "rename-account" | "add-alias" | "remove-alias" => {
             return routes::edit(admin, action, &p).await
         }
-        "peers" | "peer-identity" | "peer-invite" | "peer-pair" | "peer-sync" | "peer-toggle"
-        | "peer-remove" | "peer-placement" | "gateway-settings" => {
-            return peers::manage_action(admin, action, p).await
-        }
+        "peers"
+        | "peer-identity"
+        | "peer-invite"
+        | "peer-pair"
+        | "peer-sync"
+        | "peer-toggle"
+        | "peer-remove"
+        | "peer-placement"
+        | "peer-hooks"
+        | "peer-hook-upsert"
+        | "peer-hook-remove"
+        | "gateway-settings" => return peers::manage_action(admin, action, &p).await,
         "account" | "account-template" => {
             return accounts::run(admin, p, action == "account-template").await
         }
@@ -53,9 +61,13 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                 space_id: Some(space()?.to_owned()),
                 dry_run: p["dry_run"] != false,
             };
-            return handlers::config_import_raw(state, params, p["document"].to_string())
+            let res = handlers::config_import_raw(state, params, p["document"].to_string())
                 .await
-                .map_err(|err| anyhow::anyhow!(err.message));
+                .map_err(|err| anyhow::anyhow!(err.message))?;
+            if p["dry_run"] == false {
+                admin.peers.notify_change();
+            }
+            return Ok(res);
         }
         "portal" | "bind_portal" => {
             let _lock = admin.lock.lock().await;
@@ -64,6 +76,7 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                 (policy.portals.clone(), policy.bindings.clone())
             };
             let key = id()?.to_owned();
+            let portal_id_for_sync = key.clone();
             if action == "portal" {
                 anyhow::ensure!(
                     !key.is_empty()
@@ -99,9 +112,23 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                     &serde_json::to_string(&(&portals, &bindings))?,
                 )
                 .await?;
-            let mut policy = admin.policy.write().expect("policy");
-            policy.portals = portals;
-            policy.bindings = bindings;
+            {
+                let mut policy = admin.policy.write().expect("policy");
+                policy.portals = portals;
+                policy.bindings = bindings;
+            }
+            if action == "portal" {
+                if p["portal"].is_null() {
+                    let _ = peers::record_tombstone(
+                        admin,
+                        peers::TombstoneKind::Portal,
+                        &portal_id_for_sync,
+                    )
+                    .await;
+                } else {
+                    let _ = peers::record_portal_upsert(admin, &portal_id_for_sync).await;
+                }
+            }
         }
         "limits" => {
             let _lock = admin.lock.lock().await;
@@ -345,6 +372,9 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                     .await?;
             }
             reconnect(state, row, false).await?;
+            if action == "link" {
+                admin.peers.notify_change();
+            }
         }
         _ => anyhow::bail!("Unknown management action"),
     }
