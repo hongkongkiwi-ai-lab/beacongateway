@@ -886,25 +886,34 @@ fn compute_state_hash(
         id: &'a str,
         name: Option<&'a str>,
         enabled: bool,
-        updated_at_ms: i64,
         wasm_sha256: Option<&'a str>,
         args_append: &'a [String],
+    }
+    #[derive(Serialize)]
+    struct CanonicalPlacement<'a> {
+        mode: &'a PlacementMode,
+        owner_node_id: Option<&'a str>,
     }
     #[derive(Serialize)]
     struct CanonicalHook<'a> {
         name: &'a str,
         wasm_sha256: &'a str,
         enabled: bool,
-        updated_at_ms: i64,
+    }
+    #[derive(Serialize)]
+    struct CanonicalGatewaySettings<'a> {
+        unified_mode: &'a Mode,
+        unified_eager_tools: &'a [String],
+        idle_timeout_secs: Option<u64>,
     }
     #[derive(Serialize)]
     struct CanonicalState<'a> {
         servers: Vec<CanonicalServer<'a>>,
         portals: &'a BTreeMap<String, Portal>,
-        placement: &'a BTreeMap<String, ServerPlacement>,
+        placement: BTreeMap<&'a str, CanonicalPlacement<'a>>,
         hooks: Vec<CanonicalHook<'a>>,
-        gateway_settings: Option<&'a SyncGatewaySettings>,
-        tombstones: Vec<&'a TombstoneEntry>,
+        gateway_settings: Option<CanonicalGatewaySettings<'a>>,
+        tombstones: Vec<String>,
     }
 
     let mut srv: Vec<CanonicalServer<'_>> = servers
@@ -913,12 +922,24 @@ fn compute_state_hash(
             id: &s.server_id,
             name: s.server_name.as_deref(),
             enabled: s.enabled,
-            updated_at_ms: s.updated_at_ms,
             wasm_sha256: s.wasm_sha256.as_deref(),
             args_append: &s.args_append,
         })
         .collect();
     srv.sort_by(|a, b| a.id.cmp(b.id));
+
+    let pl: BTreeMap<&str, CanonicalPlacement<'_>> = placement
+        .iter()
+        .map(|(k, v)| {
+            (
+                k.as_str(),
+                CanonicalPlacement {
+                    mode: &v.mode,
+                    owner_node_id: v.owner_node_id.as_deref(),
+                },
+            )
+        })
+        .collect();
 
     let mut hk: Vec<CanonicalHook<'_>> = hooks
         .iter()
@@ -926,20 +947,25 @@ fn compute_state_hash(
             name: &h.name,
             wasm_sha256: &h.wasm_sha256,
             enabled: h.enabled,
-            updated_at_ms: h.updated_at_ms,
         })
         .collect();
     hk.sort_by(|a, b| a.name.cmp(b.name));
 
-    let mut tombs: Vec<&TombstoneEntry> = tombstones.iter().collect();
-    tombs.sort_by_key(|a| a.key());
+    let mut tombs: Vec<String> = tombstones.iter().map(|t| t.key()).collect();
+    tombs.sort();
+
+    let gs = gateway_settings.map(|g| CanonicalGatewaySettings {
+        unified_mode: &g.unified_mode,
+        unified_eager_tools: &g.unified_eager_tools,
+        idle_timeout_secs: g.idle_timeout_secs,
+    });
 
     let canonical = CanonicalState {
         servers: srv,
         portals,
-        placement,
+        placement: pl,
         hooks: hk,
-        gateway_settings,
+        gateway_settings: gs,
         tombstones: tombs,
     };
     let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
