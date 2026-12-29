@@ -78,11 +78,14 @@ impl Provider {
                     audience: required("BEACONGW_ACCESS_AUD")?,
                     emails: emails()?,
                     keys: Mutex::new(None),
-                    http: reqwest::Client::builder()
-                        .https_only(true)
-                        .redirect(reqwest::redirect::Policy::none())
-                        .timeout(Duration::from_secs(8))
-                        .build()?,
+                    http: beacongw_core::proxy::apply_proxy(
+                        reqwest::Client::builder()
+                            .https_only(true)
+                            .redirect(reqwest::redirect::Policy::none())
+                            .timeout(Duration::from_secs(8)),
+                    )
+                    .map_err(|e| anyhow::anyhow!(e))?
+                    .build()?,
                 })
             }
             "oidc" | "google" => {
