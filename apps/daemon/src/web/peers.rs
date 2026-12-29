@@ -1186,7 +1186,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
             }
             // Validate proxy settings before persisting
             if settings.proxy.is_some() || settings.no_proxy.is_some() {
-                beacongw_core::proxy::apply_proxy_for_account(
+                let _ = beacongw_core::proxy::apply_proxy_for_account(
                     reqwest::Client::builder(),
                     settings.proxy.as_deref(),
                     settings.no_proxy.as_deref(),
