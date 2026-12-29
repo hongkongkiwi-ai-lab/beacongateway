@@ -1,0 +1,82 @@
+{
+  // Copy to wrangler.local.jsonc and fill in your account/database/route IDs before deploying.
+  // Never commit wrangler.local.jsonc or real secrets to git.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "beacongw",
+  "main": "worker.js",
+  "build": { "command": "node build.mjs", "watch_dir": "../../apps/daemon/src/web" },
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "preview_urls": false,
+  "d1_databases": [
+    {
+      "binding": "USAGE",
+      "database_name": "beacongw-usage",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "../../crates/beacongw-storage/src/usage"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "STATE", "class_name": "Gateway" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Gateway"] }],
+  "ratelimits": [
+    { "name": "TRAFFIC", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+    { "name": "LOGIN", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // Service Bindings to custom Rust/TS Cloudflare Worker MCPs (zero network hops, private)
+  "services": [
+    { "binding": "IHERB_MCP", "service": "iherb-mcp" },
+    { "binding": "HK_POWERBANK_MCP", "service": "hk-powerbank-mcp" },
+    { "binding": "HK_PROPERTY_VALUATION_MCP", "service": "hk-property-valuation-mcp" },
+    { "binding": "OPENFORM_MCP", "service": "openform-mcp" },
+    { "binding": "NAMECHEAP_MCP", "service": "namecheap-domain-tools-mcp" },
+    { "binding": "REST_MCPS_WORKER", "service": "beacongw-rest-mcps" }
+  ],
+  "vars": {
+    "UPSTREAM_TIMEOUT_MS": 15000,
+    "SERVERS": {
+      // --- Tier 1: Native Public & API-Key HTTP MCPs ---
+      "context7": "https://mcp.context7.com/mcp",
+      "deepwiki": "https://mcp.deepwiki.com/mcp",
+      "exa": "https://mcp.exa.ai/mcp",
+      "huggingface": "https://huggingface.co/mcp",
+      "ref": "https://api.ref.tools/mcp",
+      "cloudflare-docs": "https://docs.mcp.cloudflare.com/mcp",
+      "github": "https://api.githubcopilot.com/mcp/",
+
+      // --- Tier 2: Native OAuth 2.1 HTTP MCPs (authorize via /admin/upstream-oauth/start) ---
+      "cloudflare-bindings": "https://bindings.mcp.cloudflare.com/mcp",
+      "cloudflare-builds": "https://builds.mcp.cloudflare.com/mcp",
+      "cloudflare-observability": "https://observability.mcp.cloudflare.com/mcp",
+      "figma": "https://mcp.figma.com/mcp",
+      "linear": "https://mcp.linear.app/mcp",
+      "planetscale": "https://mcp.psdb.dev/mcp",
+      "mobbin": "https://mcp.mobbin.com/mcp",
+
+      // --- Custom Rust/Worker MCPs via private Service Bindings ---
+      "iherb": "service://IHERB_MCP/mcp",
+      "hk-powerbank": "service://HK_POWERBANK_MCP/mcp",
+      "hk-property-valuation": "service://HK_PROPERTY_VALUATION_MCP/mcp",
+      "openform": "service://OPENFORM_MCP/mcp",
+      "namecheap": "service://NAMECHEAP_MCP/mcp",
+
+      // --- Lightweight REST MCPs Worker (Brave, Tavily, Home Assistant, etc.) ---
+      "brave-search": "service://REST_MCPS_WORKER/brave/mcp",
+      "tavily": "service://REST_MCPS_WORKER/tavily/mcp",
+      "home-assistant": "service://REST_MCPS_WORKER/home-assistant/mcp",
+      "sequential-thinking": "service://REST_MCPS_WORKER/sequential-thinking/mcp"
+    },
+    "UPSTREAM_HEADERS": {
+      "context7": "CONTEXT7_API_KEY",
+      "ref": "x-ref-api-key"
+    },
+    "PUBLIC_SERVERS": {
+      "deepwiki": "https://mcp.deepwiki.com/mcp",
+      "cloudflare-docs": "https://docs.mcp.cloudflare.com/mcp"
+    },
+    "SERVER_AUTH": {},
+    "OAUTH_CLIENTS": {}
+  }
+}

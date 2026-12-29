@@ -144,3 +144,65 @@ test('allows pinned query strings and custom upstream auth headers', async (t) =
     -32603
   );
 });
+
+test('service bindings, extra headers, dynamic OAuth token, and resilient multi-upstream listTools', async (t) => {
+  const seenHeaders = [];
+  const fakeBinding = {
+    async fetch(url, init) {
+      if (init.method === 'GET') return new Response(null, { status: 405 });
+      seenHeaders.push(Object.fromEntries(new Headers(init.headers).entries()));
+      const { method, id } = JSON.parse(init.body);
+      if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+      const results = {
+        initialize: {
+          protocolVersion: '2025-11-25',
+          capabilities: { tools: {} },
+          serverInfo: { name: 'svc', version: '1' },
+        },
+        'tools/list': {
+          tools: [{ name: 'search', inputSchema: { type: 'object' } }],
+        },
+      };
+      return Response.json({ jsonrpc: '2.0', id, result: results[method] });
+    },
+  };
+  t.mock.method(globalThis, 'fetch', async () => {
+    throw new Error('upstream down');
+  });
+
+  const env = {
+    SERVERS: {
+      svc: 'service://MY_MCP_WORKER/mcp',
+      broken: 'https://down.example.com/mcp',
+    },
+    MY_MCP_WORKER: fakeBinding,
+    UPSTREAM_HEADERS_JSON_svc: JSON.stringify({
+      'CF-Access-Client-Id': 'cid',
+      'CF-Access-Client-Secret': 'csec',
+    }),
+  };
+  const events = [];
+  const req = new Request('https://gateway.example/mcp', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+  });
+  const res = await mcp(
+    req,
+    env,
+    ['svc', 'broken'],
+    async (server, outcome) => {
+      events.push([server, outcome]);
+    },
+    { getUpstreamToken: async (id) => (id === 'svc' ? 'oauth_tok_xyz' : null) }
+  );
+  const body = await res.json();
+  assert.deepEqual(
+    body.result.tools.map((tool) => tool.name),
+    ['svc.search']
+  );
+  assert.deepEqual(events, [['broken', 'list_failed']]);
+  assert.equal(seenHeaders[0]['authorization'], 'Bearer oauth_tok_xyz');
+  assert.equal(seenHeaders[0]['cf-access-client-id'], 'cid');
+  assert.equal(seenHeaders[0]['cf-access-client-secret'], 'csec');
+});

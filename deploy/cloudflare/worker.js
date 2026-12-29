@@ -1,4 +1,13 @@
 import { authorization, challenge, metadata, registered } from './oauth.js';
+import {
+  buildAuthorizeUrl,
+  discoverOAuthMetadata,
+  exchangeCodeForToken,
+  generatePkce,
+  randomState,
+  refreshAccessToken,
+  registerDynamicClient,
+} from './upstream-oauth.js';
 import { DurableObject } from 'cloudflare:workers';
 import { TOTP } from 'otpauth';
 import { mcp } from './mcp.js';
@@ -39,6 +48,87 @@ export class Gateway extends DurableObject {
         this.db.exec('ALTER TABLE clients ADD COLUMN ' + name + ' ' + type);
     }
     this.db.exec('CREATE INDEX IF NOT EXISTS owned ON clients(owner)');
+    this.db.exec(
+      'CREATE TABLE IF NOT EXISTS upstream_oauth(' +
+        'server_id TEXT PRIMARY KEY, ' +
+        'authorization_endpoint TEXT NOT NULL, ' +
+        'token_endpoint TEXT NOT NULL, ' +
+        'client_id TEXT NOT NULL, ' +
+        'client_secret TEXT, ' +
+        'scope TEXT, ' +
+        'access_token TEXT, ' +
+        'refresh_token TEXT, ' +
+        'expires_at INTEGER, ' +
+        'pending_state TEXT, ' +
+        'pending_verifier TEXT, ' +
+        'pending_redirect_uri TEXT, ' +
+        'updated_at INTEGER NOT NULL)'
+    );
+  }
+  async getUpstreamToken(serverId) {
+    const [row] = this.db
+      .exec('SELECT * FROM upstream_oauth WHERE server_id=?', serverId)
+      .toArray();
+    if (!row) return null;
+    if (row.access_token && (!row.expires_at || row.expires_at > Date.now() + 60000)) {
+      return row.access_token;
+    }
+    if (!row.refresh_token) return null;
+    try {
+      const resource = this.env.SERVERS?.[serverId];
+      const refreshed = await refreshAccessToken({
+        tokenEndpoint: row.token_endpoint,
+        refreshToken: row.refresh_token,
+        clientId: row.client_id,
+        clientSecret: row.client_secret,
+        scope: row.scope,
+        resource: resource?.startsWith('https://') ? resource : undefined,
+      });
+      this.db.exec(
+        'UPDATE upstream_oauth SET access_token=?, refresh_token=?, expires_at=?, scope=?, updated_at=? WHERE server_id=?',
+        refreshed.access_token,
+        refreshed.refresh_token,
+        refreshed.expires_at,
+        refreshed.scope,
+        Date.now(),
+        serverId
+      );
+      return refreshed.access_token;
+    } catch {
+      return null;
+    }
+  }
+  async completeUpstreamOAuth(code, state, redirectUri) {
+    if (typeof code !== 'string' || typeof state !== 'string' || !code || !state) {
+      return { ok: false, error: 'Missing code or state' };
+    }
+    const [row] = this.db
+      .exec('SELECT * FROM upstream_oauth WHERE pending_state=?', state)
+      .toArray();
+    if (!row || !row.pending_verifier) {
+      return { ok: false, error: 'Unknown or expired OAuth state' };
+    }
+    const resource = this.env.SERVERS?.[row.server_id];
+    const tokens = await exchangeCodeForToken({
+      tokenEndpoint: row.token_endpoint,
+      code,
+      redirectUri: row.pending_redirect_uri || redirectUri,
+      clientId: row.client_id,
+      clientSecret: row.client_secret,
+      codeVerifier: row.pending_verifier,
+      resource: resource?.startsWith('https://') ? resource : undefined,
+    });
+    this.db.exec(
+      'UPDATE upstream_oauth SET access_token=?, refresh_token=?, expires_at=?, scope=COALESCE(?, scope), pending_state=NULL, pending_verifier=NULL, pending_redirect_uri=NULL, updated_at=? WHERE server_id=?',
+      tokens.access_token,
+      tokens.refresh_token,
+      tokens.expires_at,
+      tokens.scope,
+      Date.now(),
+      row.server_id
+    );
+    this.record('Administrator', 'OAuth', 'Connected upstream', row.server_id);
+    return { ok: true, serverId: row.server_id };
   }
   record(actor, credential, action, server = '', outcome = 'ok') {
     this.ctx.waitUntil(
@@ -360,6 +450,93 @@ export class Gateway extends DurableObject {
         this.record(actor, describe(target), 'Revoked ' + target.kind);
         return reply(200);
       }
+      case '/admin/upstream-oauth/status': {
+        if (memberRoute) return reply(403);
+        const rows = this.db
+          .exec(
+            'SELECT server_id, expires_at, refresh_token IS NOT NULL AS has_refresh_token, access_token IS NOT NULL AS connected, updated_at FROM upstream_oauth ORDER BY server_id'
+          )
+          .toArray();
+        return reply(200, {
+          upstreams: rows.map((r) => ({
+            server_id: r.server_id,
+            connected: Boolean(r.connected),
+            has_refresh_token: Boolean(r.has_refresh_token),
+            expires_at: r.expires_at ?? null,
+            updated_at: r.updated_at,
+          })),
+        });
+      }
+      case '/admin/upstream-oauth/start': {
+        if (memberRoute) return reply(403);
+        const serverId = typeof body.server_id === 'string' ? body.server_id.trim() : '';
+        const targetUrl = SERVERS[serverId];
+        if (!serverId || !targetUrl || !targetUrl.startsWith('https://')) return reply(400);
+        const overrides = this.env.UPSTREAM_OAUTH?.[serverId] ?? {};
+        const redirectUri = new URL(request.url).origin + '/oauth2redirect';
+        let authorizationEndpoint = overrides.authorization_endpoint;
+        let tokenEndpoint = overrides.token_endpoint;
+        let registrationEndpoint = overrides.registration_endpoint ?? null;
+        if (!authorizationEndpoint || !tokenEndpoint) {
+          const discovered = await discoverOAuthMetadata(targetUrl);
+          authorizationEndpoint = authorizationEndpoint || discovered.authorization_endpoint;
+          tokenEndpoint = tokenEndpoint || discovered.token_endpoint;
+          registrationEndpoint = registrationEndpoint || discovered.registration_endpoint;
+        }
+        let clientId = body.client_id || overrides.client_id || this.env['UPSTREAM_OAUTH_CLIENT_ID_' + serverId];
+        let clientSecret =
+          body.client_secret ||
+          overrides.client_secret ||
+          this.env['UPSTREAM_OAUTH_CLIENT_SECRET_' + serverId] ||
+          null;
+        if (!clientId) {
+          if (!registrationEndpoint) {
+            return reply(400, { error: 'client_id required (server does not support dynamic registration)' });
+          }
+          const reg = await registerDynamicClient(registrationEndpoint, {
+            clientName: 'BeaconGW Worker (' + serverId + ')',
+            redirectUri,
+          });
+          clientId = reg.client_id;
+          clientSecret = reg.client_secret;
+        }
+        const pkce = await generatePkce();
+        const oauthState = randomState();
+        const scope = body.scope || overrides.scope || null;
+        this.db.exec(
+          'INSERT INTO upstream_oauth(server_id, authorization_endpoint, token_endpoint, client_id, client_secret, scope, pending_state, pending_verifier, pending_redirect_uri, updated_at) ' +
+            'VALUES(?,?,?,?,?,?,?,?,?,?) ' +
+            'ON CONFLICT(server_id) DO UPDATE SET authorization_endpoint=excluded.authorization_endpoint, token_endpoint=excluded.token_endpoint, client_id=excluded.client_id, client_secret=excluded.client_secret, scope=excluded.scope, pending_state=excluded.pending_state, pending_verifier=excluded.pending_verifier, pending_redirect_uri=excluded.pending_redirect_uri, updated_at=excluded.updated_at',
+          serverId,
+          authorizationEndpoint,
+          tokenEndpoint,
+          clientId,
+          clientSecret,
+          scope,
+          oauthState,
+          pkce.verifier,
+          redirectUri,
+          Date.now()
+        );
+        const authorizeUrl = buildAuthorizeUrl({
+          authorizationEndpoint,
+          clientId,
+          redirectUri,
+          scope,
+          state: oauthState,
+          codeChallenge: pkce.challenge,
+          resource: targetUrl,
+        });
+        return reply(200, { server_id: serverId, authorizeUrl, state: oauthState });
+      }
+      case '/admin/upstream-oauth/disconnect': {
+        if (memberRoute) return reply(403);
+        const serverId = typeof body.server_id === 'string' ? body.server_id.trim() : '';
+        if (!serverId) return reply(400);
+        this.db.exec('DELETE FROM upstream_oauth WHERE server_id=?', serverId);
+        this.record(actor, 'OAuth', 'Disconnected upstream', serverId);
+        return reply(200);
+      }
       default:
         return reply(404);
     }
@@ -371,13 +548,36 @@ async function route(request, env) {
   const path = url.pathname;
   if (
     url.protocol !== 'https:' ||
-    (url.search && path !== '/authorize') ||
+    (url.search && path !== '/authorize' && path !== '/oauth2redirect') ||
     (origin !== null && origin !== url.origin)
   )
     return reply(403);
   if (request.method === 'GET') {
     const info = metadata(url);
     if (info) return reply(200, info);
+    if (path === '/oauth2redirect') {
+      const code = url.searchParams.get('code');
+      const oauthState = url.searchParams.get('state');
+      const err = url.searchParams.get('error');
+      if (err) {
+        return new Response('<!doctype html><meta charset=utf-8><title>OAuth Error</title><p>Authorization failed.</p>', {
+          status: 400,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      const state = env.STATE.getByName('main');
+      const result = await state.completeUpstreamOAuth(code, oauthState, url.origin + '/oauth2redirect');
+      if (!result?.ok) {
+        return new Response('<!doctype html><meta charset=utf-8><title>OAuth Error</title><p>Invalid or expired OAuth callback.</p>', {
+          status: 400,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      return new Response(
+        '<!doctype html><meta charset=utf-8><title>Connected</title><p>Upstream OAuth connected successfully. You may close this window.</p>',
+        { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
+      );
+    }
     if (path === '/authorize' && (!authorization(url, env) || url.search.length > 3000))
       return reply(400, { error: 'invalid_request' });
     if (['/', '/account', '/authorize', '/app.js', '/app.css'].includes(path)) {
@@ -438,8 +638,12 @@ async function route(request, env) {
   }
   if (!(await env.TRAFFIC.limit({ key: access.rateKey ?? 'public' })).success) return reply(429);
   if (Number(request.headers.get('content-length') ?? Infinity) > 1048576) return reply(413);
-  return mcp(request, env, access.ids, (server, outcome) =>
-    state.record(access.actor, access.credential, 'Tool call', server, outcome)
+  return mcp(
+    request,
+    env,
+    access.ids,
+    (server, outcome) => state.record(access.actor, access.credential, 'Tool call', server, outcome),
+    { getUpstreamToken: (id) => state.getUpstreamToken(id) }
   );
 }
 export default {

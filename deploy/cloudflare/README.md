@@ -110,3 +110,11 @@ Check whether a write succeeded before retrying.
 Use the native daemon for stdio, persistent upstream sessions, upstream OAuth,
 resources, prompts, spaces, per-tool policies, approvals and local process
 management.
+
+## Outbound OAuth 2.1, Service Bindings & Extra Headers
+
+- **Service Bindings (`service://`)**: Bind private Cloudflare Workers in `wrangler.local.jsonc` under `"services"` (see `wrangler.production.example.jsonc`) and point `SERVERS.<id>` to `"service://BINDING_NAME/mcp"`.
+- **Outbound OAuth 2.1 + PKCE**: For OAuth-protected upstreams (Cloudflare, Figma, Linear, PlanetScale, Mobbin), call `POST /admin/upstream-oauth/start` with `{"server_id":"<id>"}`, open the returned `authorizeUrl` to complete consent via `/oauth2redirect`, and BeaconGW automatically stores and refreshes access tokens in the `Gateway` Durable Object SQLite database. Check status via `POST /admin/upstream-oauth/status` or remove via `POST /admin/upstream-oauth/disconnect`.
+- **Extra Upstream Headers**: Set `UPSTREAM_EXTRA_HEADERS.<id>` (non-secret) or Wrangler secret `UPSTREAM_HEADERS_JSON_<id>` (JSON object, e.g. `{"CF-Access-Client-Id":"...","CF-Access-Client-Secret":"..."}` for Cloudflare Access-protected tunnels).
+- **Resilient `tools/list`**: When multiple upstreams are granted, a single unreachable or timed-out upstream (`UPSTREAM_TIMEOUT_MS`, default 15s) is logged as `list_failed` without breaking `tools/list` for healthy upstreams.
+- **Ready-to-Deploy Templates**: Copy `wrangler.production.example.jsonc` to `wrangler.local.jsonc` and use `setup-secrets.example.sh` to upload secrets when ready to deploy.
