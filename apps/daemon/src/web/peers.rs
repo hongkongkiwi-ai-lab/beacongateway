@@ -20,15 +20,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 
-const KEY_IDENTITY: &str = "peer.identity";
-const KEY_PEERS: &str = "peer.records";
-const KEY_PLACEMENT: &str = "peer.placement";
-const KEY_TOMBSTONES: &str = "peer.tombstones";
-const KEY_PORTAL_META: &str = "peer.portal_meta";
-const KEY_HOOKS: &str = "peer.hooks";
-const KEY_SETTINGS_STAMP: &str = "peer.gateway_settings_stamp";
+const KEY_IDENTITY: &str = "headless.peer.identity";
+const KEY_PEERS: &str = "headless.peer.peers";
+const KEY_PLACEMENT: &str = "headless.peer.placement";
+const KEY_TOMBSTONES: &str = "headless.peer.tombstones";
+const KEY_PORTAL_META: &str = "headless.peer.portal_meta";
+const KEY_HOOKS: &str = "headless.peer.hooks";
+const KEY_SETTINGS_STAMP: &str = "headless.peer.gateway_settings_stamp";
 const KEY_PORTALS: &str = "headless.portals";
-pub(super) const KEY_GATEWAY_SETTINGS: &str = "peer.gateway_settings";
+pub(super) const KEY_GATEWAY_SETTINGS: &str = "headless.gateway_settings";
 const INVITE_TTL_SECS: i64 = 900; // 15 minutes
 const TOMBSTONE_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000; // 30 days
 const SYNC_PROTOCOL_VERSION: u32 = 2;
