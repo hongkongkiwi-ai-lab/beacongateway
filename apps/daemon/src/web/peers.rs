@@ -1,9 +1,14 @@
-//! Peer-to-peer multi-sync, encrypted secret sync, placement policy, and peer proxy.
+//! Peer-to-peer multi-sync, content-addressed WASM artifact sync, tombstones,
+//! deterministic LWW convergence, encrypted secret sync, placement policy, and peer proxy.
+
 use super::*;
+use crate::web::wasm_blobs::{self, WasmBlobInfo};
 use beacongw_core::{
     FeatureType, InstallationSource, InstalledServer, ServerFeature, ServerFeatureRepository,
+    WasmCapabilities,
 };
 use beacongw_gateway::mcp::portal::{Mode, Portal};
+use beacongw_wasm::{WasmHookChain, WasmHookPlugin};
 use chrono::{DateTime, Utc};
 use ring::{
     aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM},
@@ -11,17 +16,88 @@ use ring::{
     rand::{SecureRandom, SystemRandom},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
-use std::sync::Mutex;
-use std::time::Instant;
-use uuid::Uuid;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
 
-const KEY_IDENTITY: &str = "headless.peer.identity";
-const KEY_PEERS: &str = "headless.peer.peers";
-const KEY_PLACEMENT: &str = "headless.peer.placement";
-pub(crate) const KEY_GATEWAY_SETTINGS: &str = "headless.gateway_settings";
+const KEY_IDENTITY: &str = "peer.identity";
+const KEY_PEERS: &str = "peer.records";
+const KEY_PLACEMENT: &str = "peer.placement";
+const KEY_TOMBSTONES: &str = "peer.tombstones";
+const KEY_PORTAL_META: &str = "peer.portal_meta";
+const KEY_HOOKS: &str = "peer.hooks";
+const KEY_SETTINGS_STAMP: &str = "peer.gateway_settings_stamp";
+const KEY_PORTALS: &str = "headless.portals";
+pub(super) const KEY_GATEWAY_SETTINGS: &str = "peer.gateway_settings";
 const INVITE_TTL_SECS: i64 = 900; // 15 minutes
+const TOMBSTONE_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000; // 30 days
+const SYNC_PROTOCOL_VERSION: u32 = 2;
 const PEER_SECRET_AAD: &[u8] = b"beacongw-peer-secrets-v1";
+const HOOK_SECRET_AAD: &[u8] = b"beacongw-peer-hook-secrets-v1";
+
+/// Deterministic Last-Write-Wins stamp with node_id tie-breaker so concurrent
+/// mutations at the same millisecond always converge identically on all peers.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LwwStamp {
+    #[serde(default)]
+    pub updated_at_ms: i64,
+    #[serde(default)]
+    pub updated_by_node_id: String,
+}
+
+impl LwwStamp {
+    pub fn now(node_id: &str) -> Self {
+        Self {
+            updated_at_ms: Utc::now().timestamp_millis(),
+            updated_by_node_id: node_id.to_string(),
+        }
+    }
+
+    pub fn is_newer_than(&self, other: &Self) -> bool {
+        (self.updated_at_ms, self.updated_by_node_id.as_str())
+            > (other.updated_at_ms, other.updated_by_node_id.as_str())
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum TombstoneKind {
+    Server,
+    Portal,
+    Hook,
+}
+
+impl TombstoneKind {
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Server => "server",
+            Self::Portal => "portal",
+            Self::Hook => "hook",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TombstoneEntry {
+    pub kind: TombstoneKind,
+    pub entity_id: String,
+    pub deleted_at_ms: i64,
+    #[serde(default)]
+    pub deleted_by_node_id: String,
+}
+
+impl TombstoneEntry {
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.kind.prefix(), self.entity_id)
+    }
+
+    pub fn stamp(&self) -> LwwStamp {
+        LwwStamp {
+            updated_at_ms: self.deleted_at_ms,
+            updated_by_node_id: self.deleted_by_node_id.clone(),
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NodeIdentity {
@@ -41,7 +117,6 @@ pub struct PeerRecord {
     pub enabled: bool,
     #[serde(default = "default_true")]
     pub sync_secrets: bool,
-    #[serde(default)]
     pub last_sync_at: Option<i64>,
     #[serde(default = "default_paired")]
     pub last_status: String,
@@ -53,6 +128,18 @@ pub struct PeerRecord {
     pub remote_servers: Vec<String>,
     #[serde(default)]
     pub remote_tool_count: usize,
+    #[serde(default)]
+    pub remote_state_hash: Option<String>,
+    #[serde(default)]
+    pub in_sync: bool,
+    #[serde(default)]
+    pub clock_skew_ms: Option<i64>,
+    #[serde(default)]
+    pub consecutive_failures: u32,
+    #[serde(default)]
+    pub next_retry_at: Option<i64>,
+    #[serde(default)]
+    pub synced_blob_count: usize,
 }
 
 fn default_true() -> bool {
@@ -62,7 +149,7 @@ fn default_paired() -> String {
     "paired".to_string()
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum PlacementMode {
     #[default]
@@ -79,6 +166,17 @@ pub struct ServerPlacement {
     pub owner_node_id: Option<String>,
     #[serde(default)]
     pub updated_at_ms: i64,
+    #[serde(default)]
+    pub updated_by_node_id: String,
+}
+
+impl ServerPlacement {
+    fn stamp(&self) -> LwwStamp {
+        LwwStamp {
+            updated_at_ms: self.updated_at_ms,
+            updated_by_node_id: self.updated_by_node_id.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -89,10 +187,60 @@ pub struct GatewaySettings {
     pub unified_eager_tools: Vec<String>,
     #[serde(default)]
     pub idle_timeout_secs: Option<u64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub proxy: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default)]
     pub no_proxy: Option<String>,
+}
+
+/// Subset of GatewaySettings synced across peers (machine-local proxy settings stay local).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct SyncGatewaySettings {
+    #[serde(default)]
+    pub unified_mode: Mode,
+    #[serde(default)]
+    pub unified_eager_tools: Vec<String>,
+    #[serde(default)]
+    pub idle_timeout_secs: Option<u64>,
+    #[serde(default)]
+    pub updated_at_ms: i64,
+    #[serde(default)]
+    pub updated_by_node_id: String,
+}
+
+impl SyncGatewaySettings {
+    fn stamp(&self) -> LwwStamp {
+        LwwStamp {
+            updated_at_ms: self.updated_at_ms,
+            updated_by_node_id: self.updated_by_node_id.clone(),
+        }
+    }
+}
+
+/// Persisted dynamic WASM gateway hook (synced across peers with encrypted secrets).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PersistedHook {
+    pub name: String,
+    pub wasm_sha256: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default)]
+    pub capabilities: WasmCapabilities,
+    #[serde(default)]
+    pub updated_at_ms: i64,
+    #[serde(default)]
+    pub updated_by_node_id: String,
+}
+
+impl PersistedHook {
+    fn stamp(&self) -> LwwStamp {
+        LwwStamp {
+            updated_at_ms: self.updated_at_ms,
+            updated_by_node_id: self.updated_by_node_id.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -101,97 +249,186 @@ struct PendingInvite {
     expires_at: i64,
 }
 
-#[derive(Default)]
 pub(super) struct PeerRuntime {
     invites: Mutex<Vec<PendingInvite>>,
     http: reqwest::Client,
+    sync_lock: tokio::sync::Mutex<()>,
+    notify: Arc<tokio::sync::Notify>,
+    static_hooks: OnceLock<Vec<WasmHookPlugin>>,
 }
 
 impl PeerRuntime {
     pub fn new() -> Self {
         let http = beacongw_core::proxy::apply_proxy(
-            reqwest::Client::builder().timeout(Duration::from_secs(20)),
+            reqwest::Client::builder().timeout(Duration::from_secs(30)),
         )
-        .and_then(|b| b.build().map_err(|e| e.to_string()))
+        .map_err(|e| anyhow::anyhow!(e))
+        .and_then(|b| b.build().map_err(anyhow::Error::from))
         .unwrap_or_else(|e| {
-            tracing::warn!(
-                error = %e,
-                "Failed to build peer HTTP client with proxy; falling back to default"
-            );
+            tracing::warn!(error = %e, "Failed to build peer HTTP client with proxy; falling back to default");
             reqwest::Client::default()
         });
         Self {
             invites: Mutex::new(Vec::new()),
             http,
+            sync_lock: tokio::sync::Mutex::new(()),
+            notify: Arc::new(tokio::sync::Notify::new()),
+            static_hooks: OnceLock::new(),
+        }
+    }
+
+    pub fn notify_change(&self) {
+        self.notify.notify_one();
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub(super) struct EncryptedSecrets {
+    pub nonce_hex: String,
+    pub ciphertext_hex: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub(super) struct ServerSecretsPayload {
+    #[serde(default)]
+    pub input_values: HashMap<String, String>,
+    #[serde(default)]
+    pub env_overrides: HashMap<String, String>,
+    #[serde(default)]
+    pub extra_headers: HashMap<String, String>,
+    #[serde(default)]
+    pub wasm_host_headers: HashMap<String, HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub(super) struct HookSecretsPayload {
+    #[serde(default)]
+    pub env: HashMap<String, String>,
+    #[serde(default)]
+    pub host_headers: HashMap<String, HashMap<String, String>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct SyncToolItem {
+    pub feature_name: String,
+    pub display_name: Option<String>,
+    pub description: Option<String>,
+    pub raw_json: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct SyncServerItem {
+    pub server_id: String,
+    pub server_name: Option<String>,
+    pub cached_definition: Option<String>,
+    pub args_append: Vec<String>,
+    pub enabled: bool,
+    pub updated_at_ms: i64,
+    #[serde(default)]
+    pub updated_by_node_id: String,
+    #[serde(default)]
+    pub encrypted_secrets: Option<EncryptedSecrets>,
+    #[serde(default)]
+    pub cached_tools: Vec<SyncToolItem>,
+    #[serde(default)]
+    pub wasm_sha256: Option<String>,
+    #[serde(default)]
+    pub wasm_size_bytes: Option<u64>,
+}
+
+impl SyncServerItem {
+    fn stamp(&self, fallback_node_id: &str) -> LwwStamp {
+        let node = if self.updated_by_node_id.is_empty() {
+            fallback_node_id.to_string()
+        } else {
+            self.updated_by_node_id.clone()
+        };
+        LwwStamp {
+            updated_at_ms: self.updated_at_ms,
+            updated_by_node_id: node,
         }
     }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct EncryptedSecrets {
-    nonce_hex: String,
-    ciphertext_hex: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-struct ServerSecretsPayload {
-    input_values: HashMap<String, String>,
-    env_overrides: HashMap<String, String>,
-    extra_headers: HashMap<String, String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct SyncToolItem {
-    feature_name: String,
-    display_name: Option<String>,
-    description: Option<String>,
-    raw_json: Option<Value>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub(super) struct SyncServerItem {
-    server_id: String,
-    server_name: Option<String>,
-    cached_definition: Option<String>,
-    args_append: Vec<String>,
-    enabled: bool,
-    updated_at_ms: i64,
+pub(super) struct SyncHookItem {
+    pub name: String,
+    pub wasm_sha256: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
     #[serde(default)]
-    encrypted_secrets: Option<EncryptedSecrets>,
+    pub capabilities: WasmCapabilities,
     #[serde(default)]
-    cached_tools: Vec<SyncToolItem>,
+    pub updated_at_ms: i64,
+    #[serde(default)]
+    pub updated_by_node_id: String,
+    #[serde(default)]
+    pub encrypted_secrets: Option<EncryptedSecrets>,
+}
+
+impl SyncHookItem {
+    fn stamp(&self, fallback_node_id: &str) -> LwwStamp {
+        let node = if self.updated_by_node_id.is_empty() {
+            fallback_node_id.to_string()
+        } else {
+            self.updated_by_node_id.clone()
+        };
+        LwwStamp {
+            updated_at_ms: self.updated_at_ms,
+            updated_by_node_id: node,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct SyncBundle {
-    node_id: String,
-    node_name: String,
-    url: String,
-    timestamp_ms: i64,
-    servers: Vec<SyncServerItem>,
-    portals: BTreeMap<String, Portal>,
-    placement: BTreeMap<String, ServerPlacement>,
+    #[serde(default = "default_protocol_version")]
+    pub protocol_version: u32,
+    pub node_id: String,
+    pub node_name: String,
+    pub url: String,
+    pub timestamp_ms: i64,
+    pub servers: Vec<SyncServerItem>,
+    pub portals: BTreeMap<String, Portal>,
+    #[serde(default)]
+    pub portal_meta: BTreeMap<String, LwwStamp>,
+    pub placement: BTreeMap<String, ServerPlacement>,
+    #[serde(default)]
+    pub tombstones: Vec<TombstoneEntry>,
+    #[serde(default)]
+    pub hooks: Vec<SyncHookItem>,
+    #[serde(default)]
+    pub gateway_settings: Option<SyncGatewaySettings>,
+    #[serde(default)]
+    pub wasm_blobs: Vec<WasmBlobInfo>,
+    #[serde(default)]
+    pub missing_blobs: Vec<String>,
+    #[serde(default)]
+    pub state_hash: String,
+}
+
+fn default_protocol_version() -> u32 {
+    1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct PairRequest {
-    invite_token: String,
-    node_id: String,
-    node_name: String,
-    url: String,
-    shared_secret: String,
+    pub invite_token: String,
+    pub node_id: String,
+    pub node_name: String,
+    pub url: String,
+    pub shared_secret: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct PairResponse {
-    node_id: String,
-    node_name: String,
-    url: String,
+pub(super) struct PairResponse {
+    pub node_id: String,
+    pub node_name: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct InviteBlob {
-    v: u8,
     url: String,
     token: String,
     node_id: String,
@@ -203,16 +440,17 @@ fn random_hex(len: usize) -> Result<String> {
     let rng = SystemRandom::new();
     let mut buf = vec![0u8; len];
     rng.fill(&mut buf)
-        .map_err(|_| anyhow::anyhow!("CSPRNG failure"))?;
+        .map_err(|_| anyhow::anyhow!("CSPRNG failed"))?;
     Ok(hex::encode(buf))
 }
 
-fn derive_sync_key(shared_secret_hex: &str) -> Result<LessSafeKey> {
+fn derive_sync_key(shared_secret_hex: &str, info: &[u8]) -> Result<LessSafeKey> {
     let secret = hex::decode(shared_secret_hex).context("invalid shared secret hex")?;
     let salt = hkdf::Salt::new(hkdf::HKDF_SHA256, b"beacongw-peer-hkdf-salt-v1");
     let prk = salt.extract(&secret);
+    let info_slice = [info];
     let okm = prk
-        .expand(&[PEER_SECRET_AAD], &AES_256_GCM)
+        .expand(&info_slice, hkdf::HKDF_SHA256)
         .map_err(|_| anyhow::anyhow!("HKDF expand failed"))?;
     let mut key_bytes = [0u8; 32];
     okm.fill(&mut key_bytes)
@@ -222,11 +460,12 @@ fn derive_sync_key(shared_secret_hex: &str) -> Result<LessSafeKey> {
     Ok(LessSafeKey::new(unbound))
 }
 
-fn encrypt_secrets(
+fn encrypt_json<T: Serialize>(
     shared_secret_hex: &str,
-    payload: &ServerSecretsPayload,
+    aad: &[u8],
+    payload: &T,
 ) -> Result<EncryptedSecrets> {
-    let key = derive_sync_key(shared_secret_hex)?;
+    let key = derive_sync_key(shared_secret_hex, aad)?;
     let rng = SystemRandom::new();
     let mut nonce_bytes = [0u8; 12];
     rng.fill(&mut nonce_bytes)
@@ -234,7 +473,7 @@ fn encrypt_secrets(
     let mut data = serde_json::to_vec(payload)?;
     key.seal_in_place_append_tag(
         Nonce::assume_unique_for_key(nonce_bytes),
-        Aad::from(PEER_SECRET_AAD),
+        Aad::from(aad),
         &mut data,
     )
     .map_err(|_| anyhow::anyhow!("secret encryption failed"))?;
@@ -244,11 +483,12 @@ fn encrypt_secrets(
     })
 }
 
-fn decrypt_secrets(
+fn decrypt_json<T: for<'de> Deserialize<'de>>(
     shared_secret_hex: &str,
+    aad: &[u8],
     enc: &EncryptedSecrets,
-) -> Result<ServerSecretsPayload> {
-    let key = derive_sync_key(shared_secret_hex)?;
+) -> Result<T> {
+    let key = derive_sync_key(shared_secret_hex, aad)?;
     let nonce_vec = hex::decode(&enc.nonce_hex).context("invalid nonce hex")?;
     ensure!(nonce_vec.len() == 12, "invalid nonce length");
     let mut nonce_bytes = [0u8; 12];
@@ -257,11 +497,39 @@ fn decrypt_secrets(
     let plain = key
         .open_in_place(
             Nonce::assume_unique_for_key(nonce_bytes),
-            Aad::from(PEER_SECRET_AAD),
+            Aad::from(aad),
             &mut ct,
         )
         .map_err(|_| anyhow::anyhow!("secret decryption failed"))?;
     Ok(serde_json::from_slice(plain)?)
+}
+
+fn encrypt_secrets(
+    shared_secret_hex: &str,
+    payload: &ServerSecretsPayload,
+) -> Result<EncryptedSecrets> {
+    encrypt_json(shared_secret_hex, PEER_SECRET_AAD, payload)
+}
+
+fn decrypt_secrets(
+    shared_secret_hex: &str,
+    enc: &EncryptedSecrets,
+) -> Result<ServerSecretsPayload> {
+    decrypt_json(shared_secret_hex, PEER_SECRET_AAD, enc)
+}
+
+fn encrypt_hook_secrets(
+    shared_secret_hex: &str,
+    payload: &HookSecretsPayload,
+) -> Result<EncryptedSecrets> {
+    encrypt_json(shared_secret_hex, HOOK_SECRET_AAD, payload)
+}
+
+fn decrypt_hook_secrets(
+    shared_secret_hex: &str,
+    enc: &EncryptedSecrets,
+) -> Result<HookSecretsPayload> {
+    decrypt_json(shared_secret_hex, HOOK_SECRET_AAD, enc)
 }
 
 fn encode_invite(blob: &InviteBlob) -> Result<String> {
@@ -279,8 +547,8 @@ fn decode_invite(raw: &str) -> Result<InviteBlob> {
 }
 
 fn default_hostname() -> String {
-    env::var("HOSTNAME")
-        .or_else(|_| env::var("COMPUTERNAME"))
+    std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
         .ok()
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| "beacongw-node".to_string())
@@ -348,12 +616,145 @@ async fn save_placement(
     Ok(())
 }
 
+async fn load_tombstones(admin: &Admin) -> Result<BTreeMap<String, TombstoneEntry>> {
+    let settings = &admin.control.runtime.repositories.app_settings;
+    match settings.get(KEY_TOMBSTONES).await? {
+        Some(raw) => Ok(serde_json::from_str(&raw)?),
+        None => Ok(BTreeMap::new()),
+    }
+}
+
+async fn save_tombstones(
+    admin: &Admin,
+    tombstones: &BTreeMap<String, TombstoneEntry>,
+) -> Result<()> {
+    admin
+        .control
+        .runtime
+        .repositories
+        .app_settings
+        .set(KEY_TOMBSTONES, &serde_json::to_string(tombstones)?)
+        .await?;
+    Ok(())
+}
+
+async fn load_portal_meta(admin: &Admin) -> Result<BTreeMap<String, LwwStamp>> {
+    let settings = &admin.control.runtime.repositories.app_settings;
+    match settings.get(KEY_PORTAL_META).await? {
+        Some(raw) => Ok(serde_json::from_str(&raw)?),
+        None => Ok(BTreeMap::new()),
+    }
+}
+
+async fn save_portal_meta(admin: &Admin, meta: &BTreeMap<String, LwwStamp>) -> Result<()> {
+    admin
+        .control
+        .runtime
+        .repositories
+        .app_settings
+        .set(KEY_PORTAL_META, &serde_json::to_string(meta)?)
+        .await?;
+    Ok(())
+}
+
+async fn load_hooks(admin: &Admin) -> Result<BTreeMap<String, PersistedHook>> {
+    let settings = &admin.control.runtime.repositories.app_settings;
+    match settings.get(KEY_HOOKS).await? {
+        Some(raw) => Ok(serde_json::from_str(&raw)?),
+        None => Ok(BTreeMap::new()),
+    }
+}
+
+async fn save_hooks(admin: &Admin, hooks: &BTreeMap<String, PersistedHook>) -> Result<()> {
+    admin
+        .control
+        .runtime
+        .repositories
+        .app_settings
+        .set(KEY_HOOKS, &serde_json::to_string(hooks)?)
+        .await?;
+    Ok(())
+}
+
+async fn load_settings_stamp(admin: &Admin) -> Result<LwwStamp> {
+    let settings = &admin.control.runtime.repositories.app_settings;
+    match settings.get(KEY_SETTINGS_STAMP).await? {
+        Some(raw) => Ok(serde_json::from_str(&raw)?),
+        None => Ok(LwwStamp::default()),
+    }
+}
+
+async fn save_settings_stamp(admin: &Admin, stamp: &LwwStamp) -> Result<()> {
+    admin
+        .control
+        .runtime
+        .repositories
+        .app_settings
+        .set(KEY_SETTINGS_STAMP, &serde_json::to_string(stamp)?)
+        .await?;
+    Ok(())
+}
+
+/// Record a deletion tombstone for an entity and trigger reactive peer sync.
+pub(super) async fn record_tombstone(
+    admin: &Admin,
+    kind: TombstoneKind,
+    entity_id: &str,
+) -> Result<()> {
+    let identity = load_or_create_identity(admin).await?;
+    let mut tombstones = load_tombstones(admin).await?;
+    let now_ms = Utc::now().timestamp_millis();
+    tombstones.retain(|_, t| now_ms.saturating_sub(t.deleted_at_ms) <= TOMBSTONE_TTL_MS);
+    let entry = TombstoneEntry {
+        kind,
+        entity_id: entity_id.to_string(),
+        deleted_at_ms: now_ms,
+        deleted_by_node_id: identity.node_id,
+    };
+    tombstones.insert(entry.key(), entry);
+    save_tombstones(admin, &tombstones).await?;
+    admin.peers.notify_change();
+    Ok(())
+}
+
+/// Clear any existing tombstone when an entity is explicitly recreated locally, and notify peers.
+pub(super) async fn record_portal_upsert(admin: &Admin, portal_id: &str) -> Result<()> {
+    let identity = load_or_create_identity(admin).await?;
+    let stamp = LwwStamp::now(&identity.node_id);
+    let mut meta = load_portal_meta(admin).await?;
+    meta.insert(portal_id.to_string(), stamp);
+    save_portal_meta(admin, &meta).await?;
+    let mut tombstones = load_tombstones(admin).await?;
+    if tombstones
+        .remove(&format!("{}:{}", TombstoneKind::Portal.prefix(), portal_id))
+        .is_some()
+    {
+        save_tombstones(admin, &tombstones).await?;
+    }
+    admin.peers.notify_change();
+    Ok(())
+}
+
+/// Clear any server tombstone when a server is re-installed locally, and notify peers.
+pub(super) async fn notify_server_mutation(admin: &Admin, server_id: Option<&str>) {
+    if let Some(id) = server_id {
+        if let Ok(mut tombstones) = load_tombstones(admin).await {
+            if tombstones
+                .remove(&format!("{}:{}", TombstoneKind::Server.prefix(), id))
+                .is_some()
+            {
+                let _ = save_tombstones(admin, &tombstones).await;
+            }
+        }
+    }
+    admin.peers.notify_change();
+}
+
 /// Rebuild `GatewayPolicy::pinned_remote_servers` from persisted identity, peers, and placement.
 pub(super) async fn sync_pinned_policy(admin: &Admin) -> Result<()> {
     let identity = load_or_create_identity(admin).await?;
     let peers = load_peers(admin).await?;
     let placement = load_placement(admin).await?;
-
     let mut pinned = BTreeMap::new();
     for (server_id, rule) in placement {
         if rule.mode != PlacementMode::Pinned {
@@ -362,7 +763,7 @@ pub(super) async fn sync_pinned_policy(admin: &Admin) -> Result<()> {
         let Some(owner) = rule.owner_node_id.as_deref() else {
             continue;
         };
-        if owner.is_empty() || owner == identity.node_id {
+        if owner == identity.node_id {
             continue;
         }
         if let Some(peer) = peers.iter().find(|p| p.enabled && p.node_id == owner) {
@@ -381,6 +782,85 @@ pub(super) async fn sync_pinned_policy(admin: &Admin) -> Result<()> {
     Ok(())
 }
 
+/// Compile and install all enabled persisted WASM hooks (preserving static TOML hooks).
+pub(super) async fn reload_wasm_hooks(admin: &Admin) -> Result<usize> {
+    let static_hooks = admin
+        .peers
+        .static_hooks
+        .get_or_init(|| {
+            admin
+                .policy
+                .read()
+                .expect("policy")
+                .wasm_hooks
+                .hooks()
+                .to_vec()
+        })
+        .clone();
+
+    let persisted = load_hooks(admin).await?;
+    let data_dir = admin.control.runtime.data_dir.clone();
+    let mut combined = static_hooks;
+    let mut loaded_synced = 0usize;
+
+    let enabled_hooks: Vec<PersistedHook> = persisted.into_values().filter(|h| h.enabled).collect();
+    if !enabled_hooks.is_empty() {
+        let engine = beacongw_gateway::pool::transport::shared_wasm_engine()
+            .map_err(|e| anyhow::anyhow!("initializing shared WASM engine for hooks: {e}"))?;
+        for hook in enabled_hooks {
+            let Ok(path) = wasm_blobs::blob_path(&data_dir, &hook.wasm_sha256) else {
+                continue;
+            };
+            if !path.is_file() {
+                tracing::debug!(
+                    hook = %hook.name,
+                    sha256 = %hook.wasm_sha256,
+                    "Skipping synced WASM hook until blob is downloaded"
+                );
+                continue;
+            }
+            let engine_clone = engine.clone();
+            let sha_clone = hook.wasm_sha256.clone();
+            let path_clone = path.clone();
+            let loaded = tokio::task::spawn_blocking(move || {
+                engine_clone.load_file(&path_clone, Some(&sha_clone))
+            })
+            .await
+            .map_err(|e| anyhow::anyhow!("WASM hook compile task panicked: {e}"))?;
+
+            let artifact = match loaded {
+                Ok(a) => a,
+                Err(e) => {
+                    tracing::warn!(hook = %hook.name, error = %e, "Failed to load synced WASM hook");
+                    continue;
+                }
+            };
+            let beacongw_wasm::CompiledArtifact::Component { component, .. } = artifact else {
+                tracing::warn!(hook = %hook.name, "Synced WASM hook is not a Component Model binary");
+                continue;
+            };
+            match WasmHookPlugin::new(
+                engine.clone(),
+                &component,
+                hook.name.clone(),
+                hook.env.clone(),
+                hook.capabilities.clone(),
+            ) {
+                Ok(plugin) => {
+                    combined.push(plugin);
+                    loaded_synced += 1;
+                }
+                Err(e) => {
+                    tracing::warn!(hook = %hook.name, error = %e, "Failed to initialize synced WASM hook");
+                }
+            }
+        }
+    }
+
+    admin.policy.write().expect("policy").wasm_hooks = Arc::new(WasmHookChain::new(combined));
+    Ok(loaded_synced)
+}
+
 async fn default_space_id(admin: &Admin) -> Result<Uuid> {
     let space = admin
         .control
@@ -393,21 +873,96 @@ async fn default_space_id(admin: &Admin) -> Result<Uuid> {
     Ok(space.id)
 }
 
+fn compute_state_hash(
+    servers: &[SyncServerItem],
+    portals: &BTreeMap<String, Portal>,
+    placement: &BTreeMap<String, ServerPlacement>,
+    hooks: &[SyncHookItem],
+    gateway_settings: Option<&SyncGatewaySettings>,
+    tombstones: &[TombstoneEntry],
+) -> String {
+    #[derive(Serialize)]
+    struct CanonicalServer<'a> {
+        id: &'a str,
+        name: Option<&'a str>,
+        enabled: bool,
+        updated_at_ms: i64,
+        wasm_sha256: Option<&'a str>,
+        args_append: &'a [String],
+    }
+    #[derive(Serialize)]
+    struct CanonicalHook<'a> {
+        name: &'a str,
+        wasm_sha256: &'a str,
+        enabled: bool,
+        updated_at_ms: i64,
+    }
+    #[derive(Serialize)]
+    struct CanonicalState<'a> {
+        servers: Vec<CanonicalServer<'a>>,
+        portals: &'a BTreeMap<String, Portal>,
+        placement: &'a BTreeMap<String, ServerPlacement>,
+        hooks: Vec<CanonicalHook<'a>>,
+        gateway_settings: Option<&'a SyncGatewaySettings>,
+        tombstones: Vec<&'a TombstoneEntry>,
+    }
+
+    let mut srv: Vec<CanonicalServer<'_>> = servers
+        .iter()
+        .map(|s| CanonicalServer {
+            id: &s.server_id,
+            name: s.server_name.as_deref(),
+            enabled: s.enabled,
+            updated_at_ms: s.updated_at_ms,
+            wasm_sha256: s.wasm_sha256.as_deref(),
+            args_append: &s.args_append,
+        })
+        .collect();
+    srv.sort_by(|a, b| a.id.cmp(b.id));
+
+    let mut hk: Vec<CanonicalHook<'_>> = hooks
+        .iter()
+        .map(|h| CanonicalHook {
+            name: &h.name,
+            wasm_sha256: &h.wasm_sha256,
+            enabled: h.enabled,
+            updated_at_ms: h.updated_at_ms,
+        })
+        .collect();
+    hk.sort_by(|a, b| a.name.cmp(b.name));
+
+    let mut tombs: Vec<&TombstoneEntry> = tombstones.iter().collect();
+    tombs.sort_by_key(|a| a.key());
+
+    let canonical = CanonicalState {
+        servers: srv,
+        portals,
+        placement,
+        hooks: hk,
+        gateway_settings,
+        tombstones: tombs,
+    };
+    let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
+    wasm_blobs::sha256_hex(&bytes)
+}
+
 async fn build_sync_bundle(
     admin: &Admin,
     shared_secret: &str,
     include_secrets: bool,
+    missing_blobs: Vec<String>,
 ) -> Result<SyncBundle> {
     let identity = load_or_create_identity(admin).await?;
     let placement = load_placement(admin).await?;
     let space_id = default_space_id(admin).await?;
     let space_str = space_id.to_string();
     let repos = &admin.control.runtime.repositories;
-    let installed = repos.installed_server.list_for_space(&space_str).await?;
-    let features = repos.server_feature.list_for_space(&space_str).await?;
+    let data_dir = admin.control.runtime.data_dir.clone();
 
+    let installed = repos.installed_server.list_for_space(&space_str).await?;
+    let all_features = repos.server_feature.list_for_space(&space_str).await?;
     let mut tools_by_server: HashMap<String, Vec<SyncToolItem>> = HashMap::new();
-    for feat in features {
+    for feat in all_features {
         if feat.feature_type == FeatureType::Tool && feat.is_available {
             tools_by_server
                 .entry(feat.server_id.clone())
@@ -421,52 +976,177 @@ async fn build_sync_bundle(
         }
     }
 
+    let mut blob_map: BTreeMap<String, u64> = BTreeMap::new();
+    for b in wasm_blobs::list_blobs(&data_dir) {
+        blob_map.insert(b.sha256, b.size_bytes);
+    }
+
     let mut servers = Vec::new();
     for srv in installed {
         if matches!(
-            placement.get(&srv.server_id).map(|p| &p.mode),
+            placement.get(&srv.server_id).map(|p| p.mode),
             Some(PlacementMode::LocalOnly)
         ) {
             continue;
         }
-        let encrypted_secrets = if include_secrets
-            && (!srv.input_values.is_empty()
-                || !srv.env_overrides.is_empty()
-                || !srv.extra_headers.is_empty())
-        {
+        let (sanitized_def, wasm_host_headers, wasm_blob) =
+            if let Some(ref raw_def) = srv.cached_definition {
+                let prepared = wasm_blobs::prepare_definition_for_sync(&data_dir, raw_def);
+                (
+                    Some(prepared.definition_json),
+                    prepared.host_headers,
+                    prepared.blob,
+                )
+            } else {
+                (None, HashMap::new(), None)
+            };
+
+        if let Some(ref b) = wasm_blob {
+            blob_map.insert(b.sha256.clone(), b.size_bytes);
+        }
+
+        let has_secrets = !srv.input_values.is_empty()
+            || !srv.env_overrides.is_empty()
+            || !srv.extra_headers.is_empty()
+            || !wasm_host_headers.is_empty();
+        let encrypted_secrets = if include_secrets && has_secrets {
             Some(encrypt_secrets(
                 shared_secret,
                 &ServerSecretsPayload {
                     input_values: srv.input_values.clone(),
                     env_overrides: srv.env_overrides.clone(),
                     extra_headers: srv.extra_headers.clone(),
+                    wasm_host_headers,
                 },
             )?)
         } else {
             None
         };
+
         servers.push(SyncServerItem {
-            cached_tools: tools_by_server.remove(&srv.server_id).unwrap_or_default(),
-            server_id: srv.server_id,
-            server_name: srv.server_name,
-            cached_definition: srv.cached_definition,
-            args_append: srv.args_append,
+            server_id: srv.server_id.clone(),
+            server_name: srv.server_name.clone(),
+            cached_definition: sanitized_def,
+            args_append: srv.args_append.clone(),
             enabled: srv.enabled,
             updated_at_ms: srv.updated_at.timestamp_millis(),
+            updated_by_node_id: identity.node_id.clone(),
+            encrypted_secrets,
+            cached_tools: tools_by_server.remove(&srv.server_id).unwrap_or_default(),
+            wasm_sha256: wasm_blob.as_ref().map(|b| b.sha256.clone()),
+            wasm_size_bytes: wasm_blob.as_ref().map(|b| b.size_bytes),
+        });
+    }
+
+    // Build synced hooks (stripping host_headers into encrypted_secrets)
+    let persisted_hooks = load_hooks(admin).await?;
+    let mut hooks = Vec::new();
+    for hook in persisted_hooks.into_values() {
+        let mut clean_caps = hook.capabilities.clone();
+        let host_headers = std::mem::take(&mut clean_caps.host_headers);
+        let has_secrets = !hook.env.is_empty() || !host_headers.is_empty();
+        let encrypted_secrets = if include_secrets && has_secrets {
+            Some(encrypt_hook_secrets(
+                shared_secret,
+                &HookSecretsPayload {
+                    env: hook.env.clone(),
+                    host_headers,
+                },
+            )?)
+        } else {
+            None
+        };
+        if let Ok(path) = wasm_blobs::blob_path(&data_dir, &hook.wasm_sha256) {
+            if let Ok(meta) = std::fs::metadata(&path) {
+                blob_map.insert(hook.wasm_sha256.clone(), meta.len());
+            }
+        }
+        hooks.push(SyncHookItem {
+            name: hook.name,
+            wasm_sha256: hook.wasm_sha256,
+            enabled: hook.enabled,
+            capabilities: clean_caps,
+            updated_at_ms: hook.updated_at_ms,
+            updated_by_node_id: if hook.updated_by_node_id.is_empty() {
+                identity.node_id.clone()
+            } else {
+                hook.updated_by_node_id
+            },
             encrypted_secrets,
         });
     }
 
     let portals = admin.policy.read().expect("policy").portals.clone();
+    let portal_meta = load_portal_meta(admin).await?;
+
+    let persisted_settings = repos
+        .app_settings
+        .get(KEY_GATEWAY_SETTINGS)
+        .await?
+        .and_then(|s| serde_json::from_str::<GatewaySettings>(&s).ok())
+        .unwrap_or_default();
+    let settings_stamp = load_settings_stamp(admin).await?;
+    let gateway_settings = if settings_stamp.updated_at_ms > 0 {
+        Some(SyncGatewaySettings {
+            unified_mode: persisted_settings.unified_mode,
+            unified_eager_tools: persisted_settings.unified_eager_tools,
+            idle_timeout_secs: persisted_settings.idle_timeout_secs,
+            updated_at_ms: settings_stamp.updated_at_ms,
+            updated_by_node_id: settings_stamp.updated_by_node_id,
+        })
+    } else {
+        None
+    };
+
+    let now_ms = Utc::now().timestamp_millis();
+    let tombstones: Vec<TombstoneEntry> = load_tombstones(admin)
+        .await?
+        .into_values()
+        .filter(|t| now_ms.saturating_sub(t.deleted_at_ms) <= TOMBSTONE_TTL_MS)
+        .collect();
+
+    let wasm_blobs: Vec<WasmBlobInfo> = blob_map
+        .into_iter()
+        .map(|(sha256, size_bytes)| WasmBlobInfo { sha256, size_bytes })
+        .collect();
+
+    let state_hash = compute_state_hash(
+        &servers,
+        &portals,
+        &placement,
+        &hooks,
+        gateway_settings.as_ref(),
+        &tombstones,
+    );
+
     Ok(SyncBundle {
+        protocol_version: SYNC_PROTOCOL_VERSION,
         node_id: identity.node_id,
         node_name: identity.node_name,
         url: identity.advertise_url,
-        timestamp_ms: Utc::now().timestamp_millis(),
+        timestamp_ms: now_ms,
         servers,
         portals,
+        portal_meta,
         placement,
+        tombstones,
+        hooks,
+        gateway_settings,
+        wasm_blobs,
+        missing_blobs,
+        state_hash,
     })
+}
+
+struct SyncApplyOutcome {
+    merged_servers: usize,
+    merged_tools: usize,
+    deleted_servers: usize,
+    merged_portals: usize,
+    merged_hooks: usize,
+    settings_updated: bool,
+    missing_blobs: Vec<String>,
+    changed_server_ids: Vec<String>,
 }
 
 async fn apply_sync_bundle(
@@ -474,18 +1154,40 @@ async fn apply_sync_bundle(
     peer_secret: &str,
     accept_secrets: bool,
     bundle: &SyncBundle,
-) -> Result<(usize, usize)> {
+) -> Result<SyncApplyOutcome> {
+    let _sync_guard = admin.peers.sync_lock.lock().await;
     let space_id = default_space_id(admin).await?;
     let space_str = space_id.to_string();
     let repos = &admin.control.runtime.repositories;
+    let data_dir = admin.control.runtime.data_dir.clone();
+    let now_ms = Utc::now().timestamp_millis();
 
-    // 1. Merge placement policies (LWW per server_id).
+    // 1. Merge tombstones (LWW) and prune expired entries (>30 days)
+    let mut tombstones = load_tombstones(admin).await?;
+    let mut tombstones_changed = false;
+    tombstones.retain(|_, t| now_ms.saturating_sub(t.deleted_at_ms) <= TOMBSTONE_TTL_MS);
+    for incoming in &bundle.tombstones {
+        if now_ms.saturating_sub(incoming.deleted_at_ms) > TOMBSTONE_TTL_MS {
+            continue;
+        }
+        let key = incoming.key();
+        let should_take = match tombstones.get(&key) {
+            None => true,
+            Some(existing) => incoming.stamp().is_newer_than(&existing.stamp()),
+        };
+        if should_take {
+            tombstones.insert(key, incoming.clone());
+            tombstones_changed = true;
+        }
+    }
+
+    // 2. Merge placement policies (deterministic LWW per server_id)
     let mut placement = load_placement(admin).await?;
     let mut placement_changed = false;
     for (srv_id, incoming) in &bundle.placement {
         let should_take = match placement.get(srv_id) {
             None => true,
-            Some(existing) => incoming.updated_at_ms > existing.updated_at_ms,
+            Some(existing) => incoming.stamp().is_newer_than(&existing.stamp()),
         };
         if should_take {
             placement.insert(srv_id.clone(), incoming.clone());
@@ -496,20 +1198,101 @@ async fn apply_sync_bundle(
         save_placement(admin, &placement).await?;
     }
 
-    // 2. Merge servers + cached tool schemas (LWW; never auto-spawns stdio/http servers).
-    let mut merged_servers = 0usize;
-    let mut merged_tools = 0usize;
-    for item in &bundle.servers {
+    // 3. Apply server tombstones (skip LocalOnly)
+    let mut deleted_servers = 0usize;
+    let mut changed_server_ids = Vec::new();
+    for tomb in tombstones.values() {
+        if tomb.kind != TombstoneKind::Server {
+            continue;
+        }
         if matches!(
-            placement.get(&item.server_id).map(|p| &p.mode),
+            placement.get(&tomb.entity_id).map(|p| p.mode),
             Some(PlacementMode::LocalOnly)
         ) {
             continue;
         }
+        if let Some(existing) = repos
+            .installed_server
+            .get_by_server_id(&space_str, &tomb.entity_id)
+            .await?
+        {
+            let existing_stamp = LwwStamp {
+                updated_at_ms: existing.updated_at.timestamp_millis(),
+                updated_by_node_id: String::new(),
+            };
+            if tomb.stamp().is_newer_than(&existing_stamp) {
+                repos.installed_server.uninstall(&existing.id).await?;
+                let _ = repos
+                    .server_feature
+                    .delete_for_server(&space_str, &tomb.entity_id)
+                    .await;
+                let key = beacongw_gateway::ServerKey::new(space_id, tomb.entity_id.clone());
+                admin
+                    .control
+                    .pool_service
+                    .remove_instance(space_id, &tomb.entity_id);
+                admin.control.server_manager.set_disconnected(&key).await;
+                deleted_servers += 1;
+                changed_server_ids.push(tomb.entity_id.clone());
+            }
+        }
+    }
+
+    // 4. Merge servers + cached tool schemas + WASM definitions
+    let mut merged_servers = 0usize;
+    let mut merged_tools = 0usize;
+    let mut missing_blob_set: BTreeSet<String> = BTreeSet::new();
+
+    for item in &bundle.servers {
+        if matches!(
+            placement.get(&item.server_id).map(|p| p.mode),
+            Some(PlacementMode::LocalOnly)
+        ) {
+            continue;
+        }
+        let item_stamp = item.stamp(&bundle.node_id);
+        let tomb_key = format!("{}:{}", TombstoneKind::Server.prefix(), item.server_id);
+        if let Some(tomb) = tombstones.get(&tomb_key) {
+            if !item_stamp.is_newer_than(&tomb.stamp()) {
+                continue;
+            }
+            // Item is strictly newer than tombstone -> resurrect
+            tombstones.remove(&tomb_key);
+            tombstones_changed = true;
+        }
+
         let secrets = match (&item.encrypted_secrets, accept_secrets) {
             (Some(enc), true) => decrypt_secrets(peer_secret, enc).ok(),
             _ => None,
         };
+
+        let (materialized_def, needed_sha) = if let Some(ref raw_def) = item.cached_definition {
+            wasm_blobs::materialize_definition_from_sync(
+                &data_dir,
+                raw_def,
+                secrets.as_ref().map(|s| s.wasm_host_headers.clone()),
+            )
+        } else {
+            (String::new(), None)
+        };
+        let effective_sha = needed_sha.or_else(|| {
+            item.wasm_sha256
+                .as_deref()
+                .map(|s| s.trim().to_ascii_lowercase())
+                .filter(|s| wasm_blobs::is_valid_sha256(s))
+        });
+        if let Some(ref sha) = effective_sha {
+            if !wasm_blobs::has_blob(&data_dir, sha) {
+                missing_blob_set.insert(sha.clone());
+            }
+        }
+
+        let cached_def_opt = if item.cached_definition.is_some() {
+            Some(materialized_def)
+        } else {
+            None
+        };
+
         let incoming_ts =
             DateTime::from_timestamp_millis(item.updated_at_ms).unwrap_or_else(Utc::now);
         match repos
@@ -523,7 +1306,7 @@ async fn apply_sync_bundle(
                     space_id: space_str.clone(),
                     server_id: item.server_id.clone(),
                     server_name: item.server_name.clone(),
-                    cached_definition: item.cached_definition.clone(),
+                    cached_definition: cached_def_opt,
                     input_values: HashMap::new(),
                     credential_profile_id: None,
                     enabled: item.enabled,
@@ -542,11 +1325,16 @@ async fn apply_sync_bundle(
                 }
                 repos.installed_server.install(&srv).await?;
                 merged_servers += 1;
+                changed_server_ids.push(item.server_id.clone());
             }
             Some(mut existing) => {
-                if item.updated_at_ms > existing.updated_at.timestamp_millis() {
+                let existing_stamp = LwwStamp {
+                    updated_at_ms: existing.updated_at.timestamp_millis(),
+                    updated_by_node_id: String::new(),
+                };
+                if item_stamp.is_newer_than(&existing_stamp) {
                     existing.server_name = item.server_name.clone();
-                    existing.cached_definition = item.cached_definition.clone();
+                    existing.cached_definition = cached_def_opt;
                     existing.args_append = item.args_append.clone();
                     existing.enabled = item.enabled;
                     existing.updated_at = incoming_ts;
@@ -557,11 +1345,12 @@ async fn apply_sync_bundle(
                     }
                     repos.installed_server.update(&existing).await?;
                     merged_servers += 1;
+                    changed_server_ids.push(item.server_id.clone());
                 }
             }
         }
 
-        // Cache tool metadata from peer so lazy discovery works with zero upstream spawn.
+        // Cache tool metadata from peer so lazy discovery works with zero upstream spawn
         if !item.cached_tools.is_empty() {
             let now = Utc::now();
             let features: Vec<ServerFeature> = item
@@ -587,33 +1376,200 @@ async fn apply_sync_bundle(
         }
     }
 
-    // 3. Merge portals (additive for unknown portal IDs).
-    if !bundle.portals.is_empty() {
+    // Evict stale pool instances for modified servers so next call picks up new config/WASM
+    for srv_id in &changed_server_ids {
+        admin.control.pool_service.remove_instance(space_id, srv_id);
+    }
+
+    // 5. Merge portals with LWW stamps + tombstones
+    let mut merged_portals = 0usize;
+    {
         let _lock = admin.lock.lock().await;
-        let (mut portals, bindings) = {
+        let (mut portals, mut bindings) = {
             let guard = admin.policy.read().expect("policy");
             (guard.portals.clone(), guard.bindings.clone())
         };
-        let mut changed = false;
-        for (pid, portal) in &bundle.portals {
-            if !portals.contains_key(pid) && portal.validate().is_ok() {
-                portals.insert(pid.clone(), portal.clone());
-                changed = true;
+        let mut portal_meta = load_portal_meta(admin).await?;
+        let mut portals_changed = false;
+
+        // Apply portal tombstones
+        for tomb in tombstones.values() {
+            if tomb.kind != TombstoneKind::Portal {
+                continue;
+            }
+            let existing_stamp = portal_meta
+                .get(&tomb.entity_id)
+                .cloned()
+                .unwrap_or_default();
+            if portals.contains_key(&tomb.entity_id) && tomb.stamp().is_newer_than(&existing_stamp)
+            {
+                portals.remove(&tomb.entity_id);
+                portal_meta.remove(&tomb.entity_id);
+                bindings.retain(|_, v| v != &tomb.entity_id);
+                portals_changed = true;
             }
         }
-        if changed {
+
+        // Apply incoming portals
+        for (pid, portal) in &bundle.portals {
+            if portal.validate().is_err() {
+                continue;
+            }
+            let incoming_stamp = bundle.portal_meta.get(pid).cloned().unwrap_or(LwwStamp {
+                updated_at_ms: bundle.timestamp_ms,
+                updated_by_node_id: bundle.node_id.clone(),
+            });
+            let tomb_key = format!("{}:{}", TombstoneKind::Portal.prefix(), pid);
+            if let Some(tomb) = tombstones.get(&tomb_key) {
+                if !incoming_stamp.is_newer_than(&tomb.stamp()) {
+                    continue;
+                }
+                tombstones.remove(&tomb_key);
+                tombstones_changed = true;
+            }
+            let should_take = match (portals.get(pid), portal_meta.get(pid)) {
+                (None, _) => true,
+                (Some(_), None) => true,
+                (Some(_), Some(existing_stamp)) => incoming_stamp.is_newer_than(existing_stamp),
+            };
+            if should_take {
+                portals.insert(pid.clone(), portal.clone());
+                portal_meta.insert(pid.clone(), incoming_stamp);
+                portals_changed = true;
+                merged_portals += 1;
+            }
+        }
+
+        if portals_changed {
             repos
                 .app_settings
-                .set(
-                    "headless.portals",
-                    &serde_json::to_string(&(&portals, &bindings))?,
-                )
+                .set(KEY_PORTALS, &serde_json::to_string(&(&portals, &bindings))?)
                 .await?;
-            admin.policy.write().expect("policy").portals = portals;
+            save_portal_meta(admin, &portal_meta).await?;
+            let mut guard = admin.policy.write().expect("policy");
+            guard.portals = portals;
+            guard.bindings = bindings;
         }
     }
 
-    Ok((merged_servers, merged_tools))
+    // 6. Merge synced WASM gateway hooks + tombstones
+    let mut merged_hooks = 0usize;
+    let mut hooks_changed = false;
+    {
+        let mut hooks = load_hooks(admin).await?;
+
+        // Apply hook tombstones
+        for tomb in tombstones.values() {
+            if tomb.kind != TombstoneKind::Hook {
+                continue;
+            }
+            if let Some(existing) = hooks.get(&tomb.entity_id) {
+                if tomb.stamp().is_newer_than(&existing.stamp()) {
+                    hooks.remove(&tomb.entity_id);
+                    hooks_changed = true;
+                }
+            }
+        }
+
+        // Apply incoming hooks
+        for item in &bundle.hooks {
+            if !wasm_blobs::is_valid_sha256(&item.wasm_sha256) {
+                continue;
+            }
+            let item_stamp = item.stamp(&bundle.node_id);
+            let tomb_key = format!("{}:{}", TombstoneKind::Hook.prefix(), item.name);
+            if let Some(tomb) = tombstones.get(&tomb_key) {
+                if !item_stamp.is_newer_than(&tomb.stamp()) {
+                    continue;
+                }
+                tombstones.remove(&tomb_key);
+                tombstones_changed = true;
+            }
+            let should_take = match hooks.get(&item.name) {
+                None => true,
+                Some(existing) => item_stamp.is_newer_than(&existing.stamp()),
+            };
+            if should_take {
+                let mut caps = item.capabilities.clone();
+                let mut env = HashMap::new();
+                if accept_secrets {
+                    if let Some(ref enc) = item.encrypted_secrets {
+                        if let Ok(sec) = decrypt_hook_secrets(peer_secret, enc) {
+                            env = sec.env;
+                            caps.host_headers = sec.host_headers;
+                        }
+                    }
+                }
+                if !wasm_blobs::has_blob(&data_dir, &item.wasm_sha256) {
+                    missing_blob_set.insert(item.wasm_sha256.clone());
+                }
+                hooks.insert(
+                    item.name.clone(),
+                    PersistedHook {
+                        name: item.name.clone(),
+                        wasm_sha256: item.wasm_sha256.clone(),
+                        enabled: item.enabled,
+                        env,
+                        capabilities: caps,
+                        updated_at_ms: item_stamp.updated_at_ms,
+                        updated_by_node_id: item_stamp.updated_by_node_id,
+                    },
+                );
+                hooks_changed = true;
+                merged_hooks += 1;
+            }
+        }
+
+        if hooks_changed {
+            save_hooks(admin, &hooks).await?;
+        }
+    }
+
+    // 7. Merge synced GatewaySettings (preserving machine-local proxy/no_proxy)
+    let mut settings_updated = false;
+    if let Some(ref incoming) = bundle.gateway_settings {
+        let local_stamp = load_settings_stamp(admin).await?;
+        if incoming.stamp().is_newer_than(&local_stamp) {
+            let mut settings = repos
+                .app_settings
+                .get(KEY_GATEWAY_SETTINGS)
+                .await?
+                .and_then(|s| serde_json::from_str::<GatewaySettings>(&s).ok())
+                .unwrap_or_default();
+            settings.unified_mode = incoming.unified_mode;
+            settings.unified_eager_tools = incoming.unified_eager_tools.clone();
+            settings.idle_timeout_secs = incoming.idle_timeout_secs;
+            repos
+                .app_settings
+                .set(KEY_GATEWAY_SETTINGS, &serde_json::to_string(&settings)?)
+                .await?;
+            save_settings_stamp(admin, &incoming.stamp()).await?;
+            let mut policy = admin.policy.write().expect("policy");
+            policy.unified_mode = settings.unified_mode;
+            policy.unified_eager_tools = settings.unified_eager_tools;
+            policy.idle_timeout_secs = settings.idle_timeout_secs;
+            settings_updated = true;
+        }
+    }
+
+    if tombstones_changed {
+        save_tombstones(admin, &tombstones).await?;
+    }
+
+    if hooks_changed {
+        let _ = reload_wasm_hooks(admin).await;
+    }
+
+    Ok(SyncApplyOutcome {
+        merged_servers,
+        merged_tools,
+        deleted_servers,
+        merged_portals,
+        merged_hooks,
+        settings_updated,
+        missing_blobs: missing_blob_set.into_iter().collect(),
+        changed_server_ids,
+    })
 }
 
 async fn authenticate_peer(admin: &Admin, headers: &HeaderMap) -> Option<PeerRecord> {
@@ -637,7 +1593,7 @@ pub(super) async fn peer_pair(
     Json(req): Json<PairRequest>,
 ) -> Response {
     let now = Utc::now().timestamp();
-    let valid = {
+    let valid_token = {
         let mut invites = admin.peers.invites.lock().expect("invites");
         invites.retain(|i| i.expires_at > now);
         if let Some(pos) = invites
@@ -650,10 +1606,10 @@ pub(super) async fn peer_pair(
             false
         }
     };
-    if !valid {
+    if !valid_token {
         return (
             StatusCode::UNAUTHORIZED,
-            Json(json!({"error": "Invalid or expired pairing invite token"})),
+            Json(json!({"error": "invalid or expired pairing invite token"})),
         )
             .into_response();
     }
@@ -663,7 +1619,7 @@ pub(super) async fn peer_pair(
     {
         return (
             StatusCode::BAD_REQUEST,
-            Json(json!({"error": "Invalid peer pairing request"})),
+            Json(json!({"error": "invalid peer pairing request"})),
         )
             .into_response();
     }
@@ -674,7 +1630,7 @@ pub(super) async fn peer_pair(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"error": e.to_string()})),
             )
-                .into_response()
+                .into_response();
         }
     };
     let mut peers = load_peers(&admin).await.unwrap_or_default();
@@ -692,6 +1648,12 @@ pub(super) async fn peer_pair(
         last_error: None,
         remote_servers: Vec::new(),
         remote_tool_count: 0,
+        remote_state_hash: None,
+        in_sync: false,
+        clock_skew_ms: None,
+        consecutive_failures: 0,
+        next_retry_at: None,
+        synced_blob_count: 0,
     });
     if let Err(e) = save_peers(&admin, &peers).await {
         return (
@@ -700,6 +1662,7 @@ pub(super) async fn peer_pair(
         )
             .into_response();
     }
+    admin.peers.notify_change();
     Json(PairResponse {
         node_id: identity.node_id,
         node_name: identity.node_name,
@@ -708,7 +1671,7 @@ pub(super) async fn peer_pair(
     .into_response()
 }
 
-/// Authenticated bi-directional peer sync endpoint.
+/// Authenticated peer-to-peer bidirectional sync endpoint.
 pub(super) async fn peer_sync(
     State(admin): State<Arc<Admin>>,
     headers: HeaderMap,
@@ -717,21 +1680,44 @@ pub(super) async fn peer_sync(
     let Some(peer) = authenticate_peer(&admin, &headers).await else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    if let Err(e) =
-        apply_sync_bundle(&admin, &peer.shared_secret, peer.sync_secrets, &incoming).await
-    {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({"error": e.to_string()})),
-        )
-            .into_response();
-    }
+    let outcome =
+        match apply_sync_bundle(&admin, &peer.shared_secret, peer.sync_secrets, &incoming).await {
+            Ok(o) => o,
+            Err(e) => {
+                return (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(json!({"error": e.to_string()})),
+                )
+                    .into_response();
+            }
+        };
     let remote_servers: Vec<String> = incoming
         .servers
         .iter()
         .map(|s| s.server_id.clone())
         .collect();
     let remote_tool_count: usize = incoming.servers.iter().map(|s| s.cached_tools.len()).sum();
+    let now_ms = Utc::now().timestamp_millis();
+    let skew_ms = incoming.timestamp_ms.saturating_sub(now_ms);
+
+    let bundle = match build_sync_bundle(
+        &admin,
+        &peer.shared_secret,
+        peer.sync_secrets,
+        outcome.missing_blobs,
+    )
+    .await
+    {
+        Ok(b) => b,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({"error": e.to_string()})),
+            )
+                .into_response();
+        }
+    };
+
     if let Ok(mut peers) = load_peers(&admin).await {
         if let Some(p) = peers.iter_mut().find(|p| p.node_id == peer.node_id) {
             p.name = incoming.node_name.clone();
@@ -740,17 +1726,70 @@ pub(super) async fn peer_sync(
             p.last_error = None;
             p.remote_servers = remote_servers;
             p.remote_tool_count = remote_tool_count;
+            p.remote_state_hash = if incoming.state_hash.is_empty() {
+                None
+            } else {
+                Some(incoming.state_hash.clone())
+            };
+            p.in_sync = !incoming.state_hash.is_empty() && incoming.state_hash == bundle.state_hash;
+            p.clock_skew_ms = Some(skew_ms);
+            p.consecutive_failures = 0;
+            p.next_retry_at = None;
+            p.synced_blob_count = incoming.wasm_blobs.len();
             let _ = save_peers(&admin, &peers).await;
         }
     }
-    match build_sync_bundle(&admin, &peer.shared_secret, peer.sync_secrets).await {
-        Ok(bundle) => Json(bundle).into_response(),
-        Err(e) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
+
+    Json(bundle).into_response()
+}
+
+/// Authenticated peer-to-peer WASM blob download endpoint (`GET /peer/v1/blobs/{sha256}`).
+pub(super) async fn peer_blob_get(
+    State(admin): State<Arc<Admin>>,
+    headers: HeaderMap,
+    Path(sha256): Path<String>,
+) -> Response {
+    if authenticate_peer(&admin, &headers).await.is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let normalized = sha256.trim().to_ascii_lowercase();
+    if !wasm_blobs::is_valid_sha256(&normalized) {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid sha256 digest"})),
+        )
+            .into_response();
+    }
+    match wasm_blobs::read_blob(&admin.control.runtime.data_dir, &normalized) {
+        Ok(bytes) => ([(header::CONTENT_TYPE, "application/wasm")], bytes).into_response(),
+        Err(_) => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Authenticated peer-to-peer WASM blob upload endpoint (`POST /peer/v1/blobs/{sha256}`).
+/// Allows peers behind asymmetric NATs to push missing `.wasm` artifacts directly.
+pub(super) async fn peer_blob_put(
+    State(admin): State<Arc<Admin>>,
+    headers: HeaderMap,
+    Path(sha256): Path<String>,
+    body: axum::body::Bytes,
+) -> Response {
+    if authenticate_peer(&admin, &headers).await.is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let normalized = sha256.trim().to_ascii_lowercase();
+    if let Err(e) =
+        wasm_blobs::write_blob_verified(&admin.control.runtime.data_dir, &normalized, &body)
+    {
+        return (
+            StatusCode::BAD_REQUEST,
             Json(json!({"error": e.to_string()})),
         )
-            .into_response(),
+            .into_response();
     }
+    // Reload hooks in case a synced hook was waiting for this blob
+    let _ = reload_wasm_hooks(&admin).await;
+    Json(json!({"ok": true, "sha256": normalized, "size_bytes": body.len()})).into_response()
 }
 
 /// Authenticated peer-to-peer tool call proxy for pinned servers.
@@ -770,10 +1809,14 @@ pub(super) async fn peer_proxy_call(
         )
             .into_response();
     };
-    let Ok(space_id) = default_space_id(&admin).await else {
-        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-    };
     let args = body.get("arguments").cloned().unwrap_or_else(|| json!({}));
+    let Ok(space_id) = default_space_id(&admin).await else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "no default space"})),
+        )
+            .into_response();
+    };
     if let Err(e) = admin.control.startup.wake(space_id, &server_id).await {
         return (
             StatusCode::BAD_GATEWAY,
@@ -791,10 +1834,9 @@ pub(super) async fn peer_proxy_call(
         .await
     {
         Ok(result) => Json(json!({
-            "ok": !result.is_error,
-            "content": result.content,
-            "structured_content": result.structured_content,
+            "ok": true,
             "is_error": result.is_error,
+            "content": result.content,
         }))
         .into_response(),
         Err(e) => (
@@ -805,6 +1847,67 @@ pub(super) async fn peer_proxy_call(
     }
 }
 
+async fn pull_blob_from_peer(
+    admin: &Admin,
+    identity: &NodeIdentity,
+    peer: &PeerRecord,
+    sha256: &str,
+) -> Result<usize> {
+    let endpoint = format!("{}/peer/v1/blobs/{sha256}", peer.url.trim_end_matches('/'));
+    let resp = admin
+        .peers
+        .http
+        .get(&endpoint)
+        .header("X-Beacon-Node-Id", &identity.node_id)
+        .header("Authorization", format!("Bearer {}", peer.shared_secret))
+        .send()
+        .await
+        .with_context(|| format!("fetching wasm blob {sha256} from {}", peer.name))?;
+    ensure!(
+        resp.status().is_success(),
+        "peer {} returned HTTP {} for wasm blob {sha256}",
+        peer.name,
+        resp.status()
+    );
+    let bytes = resp.bytes().await?;
+    wasm_blobs::write_blob_verified(&admin.control.runtime.data_dir, sha256, &bytes)?;
+    Ok(bytes.len())
+}
+
+async fn push_blob_to_peer(
+    admin: &Admin,
+    identity: &NodeIdentity,
+    peer: &PeerRecord,
+    sha256: &str,
+) -> Result<usize> {
+    let bytes = wasm_blobs::read_blob(&admin.control.runtime.data_dir, sha256)?;
+    let len = bytes.len();
+    let endpoint = format!("{}/peer/v1/blobs/{sha256}", peer.url.trim_end_matches('/'));
+    let resp = admin
+        .peers
+        .http
+        .post(&endpoint)
+        .header("X-Beacon-Node-Id", &identity.node_id)
+        .header("Authorization", format!("Bearer {}", peer.shared_secret))
+        .header(header::CONTENT_TYPE, "application/wasm")
+        .body(bytes)
+        .send()
+        .await
+        .with_context(|| format!("pushing wasm blob {sha256} to {}", peer.name))?;
+    ensure!(
+        resp.status().is_success(),
+        "peer {} rejected wasm blob {sha256} with HTTP {}",
+        peer.name,
+        resp.status()
+    );
+    Ok(len)
+}
+
+fn backoff_secs(failures: u32) -> i64 {
+    let shift = failures.min(5);
+    (15i64 << shift).min(300)
+}
+
 pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Value> {
     let identity = load_or_create_identity(admin).await?;
     let mut peers = load_peers(admin).await?;
@@ -813,7 +1916,9 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
         .find(|p| p.node_id == node_id)
         .cloned()
         .context("unknown peer")?;
-    let bundle = build_sync_bundle(admin, &peer.shared_secret, peer.sync_secrets).await?;
+
+    let bundle =
+        build_sync_bundle(admin, &peer.shared_secret, peer.sync_secrets, Vec::new()).await?;
     let started = Instant::now();
     let endpoint = format!("{}/peer/v1/sync", peer.url.trim_end_matches('/'));
     let resp = admin
@@ -826,31 +1931,103 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
         .send()
         .await;
     let latency = started.elapsed().as_millis() as u64;
+
     match resp {
         Ok(r) if r.status().is_success() => {
             let remote: SyncBundle = r.json().await.context("invalid peer sync response")?;
-            let (merged_servers, merged_tools) =
+            let now_ms = Utc::now().timestamp_millis();
+            let skew_ms = remote
+                .timestamp_ms
+                .saturating_sub(now_ms)
+                .saturating_add((latency / 2) as i64);
+
+            // Push any WASM blobs the remote peer told us it is missing
+            let mut pushed_blobs = 0usize;
+            for missing_sha in &remote.missing_blobs {
+                if wasm_blobs::has_blob(&admin.control.runtime.data_dir, missing_sha) {
+                    match push_blob_to_peer(admin, &identity, &peer, missing_sha).await {
+                        Ok(_) => pushed_blobs += 1,
+                        Err(e) => tracing::warn!(
+                            peer = %peer.name,
+                            sha256 = %missing_sha,
+                            error = %e,
+                            "Failed to push missing WASM blob to peer"
+                        ),
+                    }
+                }
+            }
+
+            let outcome =
                 apply_sync_bundle(admin, &peer.shared_secret, peer.sync_secrets, &remote).await?;
+
+            // Pull any WASM blobs we are missing from the remote peer
+            let mut pulled_blobs = 0usize;
+            for missing_sha in &outcome.missing_blobs {
+                match pull_blob_from_peer(admin, &identity, &peer, missing_sha).await {
+                    Ok(_) => pulled_blobs += 1,
+                    Err(e) => tracing::warn!(
+                        peer = %peer.name,
+                        sha256 = %missing_sha,
+                        error = %e,
+                        "Failed to pull missing WASM blob from peer"
+                    ),
+                }
+            }
+            if pulled_blobs > 0 {
+                let _ = reload_wasm_hooks(admin).await;
+                if let Ok(space_id) = default_space_id(admin).await {
+                    for srv_id in &outcome.changed_server_ids {
+                        admin.control.pool_service.remove_instance(space_id, srv_id);
+                    }
+                }
+            }
+
+            // Recompute local state hash after applying remote bundle to check convergence
+            let post_bundle =
+                build_sync_bundle(admin, &peer.shared_secret, peer.sync_secrets, Vec::new())
+                    .await?;
+            let in_sync =
+                !remote.state_hash.is_empty() && post_bundle.state_hash == remote.state_hash;
+
             let remote_servers: Vec<String> =
                 remote.servers.iter().map(|s| s.server_id.clone()).collect();
             let remote_tool_count: usize =
                 remote.servers.iter().map(|s| s.cached_tools.len()).sum();
+
             if let Some(p) = peers.iter_mut().find(|p| p.node_id == node_id) {
-                p.name = remote.node_name;
+                p.name = remote.node_name.clone();
                 p.last_sync_at = Some(Utc::now().timestamp());
                 p.last_status = "online".to_string();
                 p.last_latency_ms = Some(latency);
                 p.last_error = None;
                 p.remote_servers = remote_servers;
                 p.remote_tool_count = remote_tool_count;
+                p.remote_state_hash = if remote.state_hash.is_empty() {
+                    None
+                } else {
+                    Some(remote.state_hash.clone())
+                };
+                p.in_sync = in_sync;
+                p.clock_skew_ms = Some(skew_ms);
+                p.consecutive_failures = 0;
+                p.next_retry_at = None;
+                p.synced_blob_count = remote.wasm_blobs.len();
             }
             save_peers(admin, &peers).await?;
             Ok(json!({
                 "node_id": node_id,
                 "status": "online",
                 "latency_ms": latency,
-                "merged_servers": merged_servers,
-                "merged_tools": merged_tools,
+                "in_sync": in_sync,
+                "clock_skew_ms": skew_ms,
+                "merged_servers": outcome.merged_servers,
+                "deleted_servers": outcome.deleted_servers,
+                "merged_tools": outcome.merged_tools,
+                "merged_portals": outcome.merged_portals,
+                "merged_hooks": outcome.merged_hooks,
+                "settings_updated": outcome.settings_updated,
+                "pulled_blobs": pulled_blobs,
+                "pushed_blobs": pushed_blobs,
             }))
         }
         Ok(r) => {
@@ -859,6 +2036,10 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
                 p.last_status = "error".to_string();
                 p.last_latency_ms = Some(latency);
                 p.last_error = Some(err.clone());
+                p.in_sync = false;
+                p.consecutive_failures = p.consecutive_failures.saturating_add(1);
+                p.next_retry_at =
+                    Some(Utc::now().timestamp() + backoff_secs(p.consecutive_failures));
             }
             save_peers(admin, &peers).await?;
             anyhow::bail!("Peer sync failed: {err}")
@@ -869,6 +2050,10 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
                 p.last_status = "offline".to_string();
                 p.last_latency_ms = None;
                 p.last_error = Some(err.clone());
+                p.in_sync = false;
+                p.consecutive_failures = p.consecutive_failures.saturating_add(1);
+                p.next_retry_at =
+                    Some(Utc::now().timestamp() + backoff_secs(p.consecutive_failures));
             }
             save_peers(admin, &peers).await?;
             anyhow::bail!("Peer unreachable: {err}")
@@ -876,19 +2061,38 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
     }
 }
 
+/// Spawn reactive + periodic anti-entropy peer sync loop.
+///
+/// - Reacts to local mutations (`admin.peers.notify_change()`) with a 1.5s debounce window.
+/// - Runs periodic anti-entropy every 15s with per-peer exponential backoff on failures.
 pub(super) fn spawn_sync_loop(admin: Arc<Admin>) {
     tokio::spawn(async move {
-        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        let mut interval = tokio::time::interval(Duration::from_secs(15));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         interval.tick().await; // skip immediate tick on startup
         loop {
-            interval.tick().await;
+            let reactive = tokio::select! {
+                _ = interval.tick() => false,
+                _ = admin.peers.notify.notified() => {
+                    // Debounce rapid bursts of local mutations into a single mesh sync wave
+                    tokio::time::sleep(Duration::from_millis(1500)).await;
+                    true
+                }
+            };
             let Ok(peers) = load_peers(&admin).await else {
                 continue;
             };
+            let now = Utc::now().timestamp();
             for peer in peers.into_iter().filter(|p| p.enabled) {
-                if let Err(e) = sync_single_peer(&admin, &peer.node_id).await {
-                    tracing::debug!(peer = %peer.name, error = %e, "[peers] periodic sync failed");
+                if !reactive {
+                    if let Some(next_retry) = peer.next_retry_at {
+                        if now < next_retry {
+                            continue;
+                        }
+                    }
+                }
+                if let Err(err) = sync_single_peer(&admin, &peer.node_id).await {
+                    tracing::debug!(peer = %peer.name, error = %err, "Peer sync failed");
                 }
             }
         }
@@ -908,23 +2112,45 @@ fn redact_peer(p: &PeerRecord) -> Value {
         "last_error": p.last_error,
         "remote_servers": p.remote_servers,
         "remote_tool_count": p.remote_tool_count,
+        "remote_state_hash": p.remote_state_hash,
+        "in_sync": p.in_sync,
+        "clock_skew_ms": p.clock_skew_ms,
+        "consecutive_failures": p.consecutive_failures,
+        "synced_blob_count": p.synced_blob_count,
     })
 }
 
-pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Result<Value> {
+fn redact_hook(h: &PersistedHook, data_dir: &std::path::Path) -> Value {
+    let mut caps = h.capabilities.clone();
+    let host_header_hosts: Vec<String> = caps.host_headers.keys().cloned().collect();
+    caps.host_headers.clear();
+    json!({
+        "name": h.name,
+        "wasm_sha256": h.wasm_sha256,
+        "enabled": h.enabled,
+        "blob_present": wasm_blobs::has_blob(data_dir, &h.wasm_sha256),
+        "env_keys": h.env.keys().cloned().collect::<Vec<_>>(),
+        "host_header_hosts": host_header_hosts,
+        "capabilities": caps,
+        "updated_at_ms": h.updated_at_ms,
+        "updated_by_node_id": h.updated_by_node_id,
+    })
+}
+
+pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Result<Value> {
     match action {
         "peers" => {
             let identity = load_or_create_identity(admin).await?;
             let peers: Vec<Value> = load_peers(admin).await?.iter().map(redact_peer).collect();
             let placement = load_placement(admin).await?;
-            let persisted_settings: GatewaySettings = admin
+            let persisted_settings = admin
                 .control
                 .runtime
                 .repositories
                 .app_settings
                 .get(KEY_GATEWAY_SETTINGS)
                 .await?
-                .and_then(|s| serde_json::from_str(&s).ok())
+                .and_then(|s| serde_json::from_str::<GatewaySettings>(&s).ok())
                 .unwrap_or_default();
             let gateway_settings = {
                 let policy = admin.policy.read().expect("policy");
@@ -951,19 +2177,47 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 .await?
                 .into_iter()
                 .map(|s| {
+                    let is_wasm = s
+                        .cached_definition
+                        .as_deref()
+                        .and_then(|d| {
+                            serde_json::from_str::<beacongw_core::ServerDefinition>(d).ok()
+                        })
+                        .is_some_and(|d| {
+                            matches!(d.transport, beacongw_core::TransportConfig::Wasm { .. })
+                        });
                     json!({
                         "server_id": s.server_id,
-                        "name": s.server_name.unwrap_or_else(|| s.server_id.clone()),
+                        "server_name": s.server_name.unwrap_or_else(|| s.server_id.clone()),
                         "enabled": s.enabled,
+                        "is_wasm": is_wasm,
+                        "placement": placement.get(&s.server_id).cloned().unwrap_or_default(),
                     })
                 })
                 .collect();
+            let data_dir = &admin.control.runtime.data_dir;
+            let blobs = wasm_blobs::list_blobs(data_dir);
+            let hooks: Vec<Value> = load_hooks(admin)
+                .await?
+                .values()
+                .map(|h| redact_hook(h, data_dir))
+                .collect();
+            let tombstones_count = load_tombstones(admin).await?.len();
+            let local_state_hash = build_sync_bundle(admin, "", false, Vec::new())
+                .await
+                .map(|b| b.state_hash)
+                .unwrap_or_default();
             Ok(json!({
                 "identity": identity,
                 "peers": peers,
                 "placement": placement,
-                "gateway_settings": gateway_settings,
                 "local_servers": local_servers,
+                "gateway_settings": gateway_settings,
+                "wasm_blobs": blobs,
+                "hooks": hooks,
+                "tombstones_count": tombstones_count,
+                "local_state_hash": local_state_hash,
+                "protocol_version": SYNC_PROTOCOL_VERSION,
             }))
         }
         "peer-identity" => {
@@ -988,7 +2242,8 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 .app_settings
                 .set(KEY_IDENTITY, &serde_json::to_string(&identity)?)
                 .await?;
-            Ok(json!({ "identity": identity }))
+            admin.peers.notify_change();
+            Ok(json!({"identity": identity}))
         }
         "peer-invite" => {
             let identity = load_or_create_identity(admin).await?;
@@ -1003,9 +2258,8 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 });
             }
             let blob = InviteBlob {
-                v: 1,
                 url: identity.advertise_url.clone(),
-                token,
+                token: token.clone(),
                 node_id: identity.node_id.clone(),
                 node_name: identity.node_name.clone(),
                 expires_at,
@@ -1013,10 +2267,11 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
             let invite_code = encode_invite(&blob)?;
             Ok(json!({
                 "invite_code": invite_code,
-                "expires_at": expires_at,
+                "token": token,
+                "url": identity.advertise_url,
                 "node_id": identity.node_id,
                 "node_name": identity.node_name,
-                "url": identity.advertise_url,
+                "expires_at": expires_at,
             }))
         }
         "peer-pair" => {
@@ -1075,6 +2330,12 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 last_error: None,
                 remote_servers: Vec::new(),
                 remote_tool_count: 0,
+                remote_state_hash: None,
+                in_sync: false,
+                clock_skew_ms: None,
+                consecutive_failures: 0,
+                next_retry_at: None,
+                synced_blob_count: 0,
             });
             save_peers(admin, &peers).await?;
             let sync_result = sync_single_peer(admin, &remote.node_id).await.ok();
@@ -1102,7 +2363,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                     })),
                 }
             }
-            Ok(json!({ "results": results }))
+            Ok(json!({"results": results}))
         }
         "peer-toggle" => {
             let node_id = p["node_id"].as_str().context("missing node_id")?;
@@ -1119,16 +2380,17 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
             }
             let out = redact_peer(peer);
             save_peers(admin, &peers).await?;
-            Ok(json!({ "peer": out }))
+            Ok(json!({"peer": out}))
         }
         "peer-remove" => {
             let node_id = p["node_id"].as_str().context("missing node_id")?;
             let mut peers = load_peers(admin).await?;
             peers.retain(|x| x.node_id != node_id);
             save_peers(admin, &peers).await?;
-            Ok(json!({ "removed": node_id }))
+            Ok(json!({"removed": node_id}))
         }
         "peer-placement" => {
+            let identity = load_or_create_identity(admin).await?;
             let server_id = p["server_id"].as_str().context("missing server_id")?;
             let mode: PlacementMode = serde_json::from_value(p["mode"].clone())?;
             let owner_node_id = p["owner_node_id"]
@@ -1142,12 +2404,102 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                     mode,
                     owner_node_id,
                     updated_at_ms: Utc::now().timestamp_millis(),
+                    updated_by_node_id: identity.node_id,
                 },
             );
             save_placement(admin, &placement).await?;
-            Ok(json!({ "placement": placement }))
+            admin.peers.notify_change();
+            Ok(json!({"placement": placement}))
+        }
+        "peer-hooks" => {
+            let data_dir = &admin.control.runtime.data_dir;
+            let hooks: Vec<Value> = load_hooks(admin)
+                .await?
+                .values()
+                .map(|h| redact_hook(h, data_dir))
+                .collect();
+            let blobs = wasm_blobs::list_blobs(data_dir);
+            Ok(json!({"hooks": hooks, "wasm_blobs": blobs}))
+        }
+        "peer-hook-upsert" => {
+            let identity = load_or_create_identity(admin).await?;
+            let name = p["name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= 64)
+                .context("invalid hook name")?
+                .to_string();
+            let data_dir = admin.control.runtime.data_dir.clone();
+            let wasm_sha256 =
+                if let Some(path_str) = p["wasm_path"].as_str().filter(|s| !s.trim().is_empty()) {
+                    let expected = p["sha256"].as_str();
+                    let (digest, _, _) =
+                        wasm_blobs::ingest_file(&data_dir, &PathBuf::from(path_str), expected)?;
+                    digest
+                } else if let Some(sha) = p["wasm_sha256"].as_str() {
+                    let norm = sha.trim().to_ascii_lowercase();
+                    ensure!(
+                        wasm_blobs::is_valid_sha256(&norm),
+                        "invalid wasm_sha256 digest"
+                    );
+                    ensure!(
+                        wasm_blobs::has_blob(&data_dir, &norm),
+                        "wasm blob {norm} is not present in local store"
+                    );
+                    norm
+                } else {
+                    anyhow::bail!("provide wasm_path or wasm_sha256");
+                };
+            let enabled = p["enabled"].as_bool().unwrap_or(true);
+            let env: HashMap<String, String> = p
+                .get("env")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()?
+                .unwrap_or_default();
+            let capabilities: WasmCapabilities = p
+                .get("capabilities")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()?
+                .unwrap_or_default();
+            let hook = PersistedHook {
+                name: name.clone(),
+                wasm_sha256,
+                enabled,
+                env,
+                capabilities,
+                updated_at_ms: Utc::now().timestamp_millis(),
+                updated_by_node_id: identity.node_id,
+            };
+            let mut hooks = load_hooks(admin).await?;
+            hooks.insert(name.clone(), hook.clone());
+            save_hooks(admin, &hooks).await?;
+            let mut tombstones = load_tombstones(admin).await?;
+            if tombstones
+                .remove(&format!("{}:{}", TombstoneKind::Hook.prefix(), name))
+                .is_some()
+            {
+                save_tombstones(admin, &tombstones).await?;
+            }
+            let loaded = reload_wasm_hooks(admin).await?;
+            admin.peers.notify_change();
+            Ok(json!({
+                "hook": redact_hook(&hook, &data_dir),
+                "loaded_synced_hooks": loaded,
+            }))
+        }
+        "peer-hook-remove" => {
+            let name = p["name"].as_str().context("missing hook name")?;
+            let mut hooks = load_hooks(admin).await?;
+            hooks.remove(name);
+            save_hooks(admin, &hooks).await?;
+            record_tombstone(admin, TombstoneKind::Hook, name).await?;
+            let loaded = reload_wasm_hooks(admin).await?;
+            Ok(json!({"removed": name, "loaded_synced_hooks": loaded}))
         }
         "gateway-settings" => {
+            let identity = load_or_create_identity(admin).await?;
             let existing: GatewaySettings = admin
                 .control
                 .runtime
@@ -1158,14 +2510,18 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or_default();
             let mut settings = existing.clone();
+            let mut synced_field_changed = false;
             if let Some(v) = p.get("unified_mode") {
                 settings.unified_mode = serde_json::from_value(v.clone())?;
+                synced_field_changed = true;
             }
             if let Some(v) = p.get("unified_eager_tools") {
                 settings.unified_eager_tools = serde_json::from_value(v.clone())?;
+                synced_field_changed = true;
             }
             if let Some(v) = p.get("idle_timeout_secs") {
                 settings.idle_timeout_secs = serde_json::from_value(v.clone())?;
+                synced_field_changed = true;
             }
             if let Some(v) = p.get("proxy") {
                 let raw: Option<String> = serde_json::from_value(v.clone())?;
@@ -1200,22 +2556,24 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 .app_settings
                 .set(KEY_GATEWAY_SETTINGS, &serde_json::to_string(&settings)?)
                 .await?;
+            if synced_field_changed {
+                save_settings_stamp(admin, &LwwStamp::now(&identity.node_id)).await?;
+                admin.peers.notify_change();
+            }
             beacongw_core::proxy::set_runtime_overrides(
                 settings.proxy.clone(),
                 settings.no_proxy.clone(),
             );
-            {
-                let mut policy = admin.policy.write().expect("policy");
-                policy.unified_mode = settings.unified_mode;
-                policy.unified_eager_tools = settings.unified_eager_tools.clone();
-                policy.idle_timeout_secs = settings.idle_timeout_secs;
-            }
-            let mut safe = settings.clone();
-            safe.proxy = safe
+            let mut policy = admin.policy.write().expect("policy");
+            policy.unified_mode = settings.unified_mode;
+            policy.unified_eager_tools = settings.unified_eager_tools.clone();
+            policy.idle_timeout_secs = settings.idle_timeout_secs;
+            let mut safe_settings = settings.clone();
+            safe_settings.proxy = safe_settings
                 .proxy
                 .as_deref()
                 .map(beacongw_core::proxy::redact_proxy_url);
-            Ok(json!({ "gateway_settings": safe }))
+            Ok(json!({"gateway_settings": safe_settings}))
         }
         _ => anyhow::bail!("Unknown peer action: {action}"),
     }
@@ -1236,6 +2594,11 @@ mod tests {
         payload
             .extra_headers
             .insert("Authorization".into(), "Bearer tok".into());
+        let mut host_hdr = HashMap::new();
+        host_hdr.insert("X-Token".into(), "wasm-secret".into());
+        payload
+            .wasm_host_headers
+            .insert("api.example.com".into(), host_hdr);
 
         let enc = encrypt_secrets(&secret, &payload).unwrap();
         let dec = decrypt_secrets(&secret, &enc).unwrap();
@@ -1247,14 +2610,29 @@ mod tests {
             dec.extra_headers.get("Authorization").unwrap(),
             "Bearer tok"
         );
+        assert_eq!(
+            dec.wasm_host_headers["api.example.com"]["X-Token"],
+            "wasm-secret"
+        );
         assert!(decrypt_secrets(&other, &enc).is_err());
+    }
+
+    #[test]
+    fn encrypted_hook_secrets_roundtrip_and_domain_separation() {
+        let secret = random_hex(32).unwrap();
+        let mut payload = HookSecretsPayload::default();
+        payload.env.insert("REDACT_SALT".into(), "salt123".into());
+        let enc = encrypt_hook_secrets(&secret, &payload).unwrap();
+        let dec = decrypt_hook_secrets(&secret, &enc).unwrap();
+        assert_eq!(dec.env["REDACT_SALT"], "salt123");
+        // Cross-AAD decryption must fail
+        assert!(decrypt_secrets(&secret, &enc).is_err());
     }
 
     #[test]
     fn invite_blob_encode_decode_roundtrip() {
         let blob = InviteBlob {
-            v: 1,
-            url: "https://mac.tailnet.ts.net".into(),
+            url: "https://mac.tailnet.ts.net:45820".into(),
             token: "abc123".into(),
             node_id: "node-1".into(),
             node_name: "Mac Studio".into(),
@@ -1266,5 +2644,78 @@ mod tests {
         assert_eq!(decoded.url, blob.url);
         assert_eq!(decoded.token, blob.token);
         assert_eq!(decoded.node_id, blob.node_id);
+    }
+
+    #[test]
+    fn lww_stamp_breaks_same_ms_ties_deterministically() {
+        let a = LwwStamp {
+            updated_at_ms: 1_700_000_000_000,
+            updated_by_node_id: "node-a".into(),
+        };
+        let b = LwwStamp {
+            updated_at_ms: 1_700_000_000_000,
+            updated_by_node_id: "node-b".into(),
+        };
+        assert!(b.is_newer_than(&a));
+        assert!(!a.is_newer_than(&b));
+        assert!(!a.is_newer_than(&a));
+    }
+
+    #[test]
+    fn state_hash_is_order_independent_and_deterministic() {
+        let s1 = SyncServerItem {
+            server_id: "alpha".into(),
+            server_name: Some("Alpha".into()),
+            cached_definition: None,
+            args_append: vec![],
+            enabled: true,
+            updated_at_ms: 100,
+            updated_by_node_id: "n1".into(),
+            encrypted_secrets: None,
+            cached_tools: vec![],
+            wasm_sha256: Some("a".repeat(64)),
+            wasm_size_bytes: Some(128),
+        };
+        let s2 = SyncServerItem {
+            server_id: "beta".into(),
+            server_name: Some("Beta".into()),
+            cached_definition: None,
+            args_append: vec![],
+            enabled: true,
+            updated_at_ms: 200,
+            updated_by_node_id: "n1".into(),
+            encrypted_secrets: None,
+            cached_tools: vec![],
+            wasm_sha256: None,
+            wasm_size_bytes: None,
+        };
+        let h1 = compute_state_hash(
+            &[s1.clone(), s2.clone()],
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &[],
+            None,
+            &[],
+        );
+        let h2 = compute_state_hash(
+            &[s2, s1],
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            &[],
+            None,
+            &[],
+        );
+        assert_eq!(h1, h2);
+        assert!(wasm_blobs::is_valid_sha256(&h1));
+    }
+
+    #[test]
+    fn backoff_increases_and_caps_at_300s() {
+        assert_eq!(backoff_secs(1), 30);
+        assert_eq!(backoff_secs(2), 60);
+        assert_eq!(backoff_secs(3), 120);
+        assert_eq!(backoff_secs(4), 240);
+        assert_eq!(backoff_secs(5), 300);
+        assert_eq!(backoff_secs(99), 300);
     }
 }

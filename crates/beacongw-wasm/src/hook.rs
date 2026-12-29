@@ -131,6 +131,10 @@ impl WasmHookChain {
         self.hooks.is_empty()
     }
 
+    pub fn hooks(&self) -> &[WasmHookPlugin] {
+        &self.hooks
+    }
+
     /// Run all `before-call` hooks in order. Stops immediately on `Deny`.
     pub async fn run_before(&self, mut ctx: CallContext) -> Result<BeforeDecision, WasmError> {
         let mut rewritten = false;

@@ -1215,12 +1215,18 @@ async function render(ticket) {
     const placement = data.placement || {};
     const localServers = data.local_servers || [];
     const gs = data.gateway_settings || {};
+    const wasmBlobs = data.wasm_blobs || [];
+    const hooks = data.hooks || [];
+    const localHash = data.local_state_hash || '';
     const onlineCount = peers.filter((p) => p.last_status === 'online').length;
+    const inSyncCount = peers.filter((p) => p.in_sync).length;
     const syncedTools = peers.reduce((sum, p) => sum + (p.remote_tool_count || 0), 0);
     stats({
       Node: id.node_name || 'local',
       Peers: peers.length,
-      Online: onlineCount,
+      'In sync': inSyncCount + '/' + onlineCount,
+      'WASM blobs': wasmBlobs.length,
+      'WASM hooks': hooks.length,
       'Synced tools': syncedTools,
       'Unified /mcp': gs.unified_mode || 'standard',
     });
@@ -1333,6 +1339,35 @@ async function render(ticket) {
           'Compact mode cuts unified /mcp prompt overhead to ~2 meta-tools while keeping cached tool schemas searchable. Idle timeout disconnects inactive stdio/HTTP upstreams automatically.'
         )
       ),
+      button('Add WASM Hook', () =>
+        form(
+          'Register synced WASM Gateway Hook',
+          [
+            ['name', 'Hook name (e.g. pii-redactor)'],
+            ['wasm_path', 'Path to .wasm Component file on this node (ingested & synced via SHA-256)'],
+            ['allowed_hosts', 'Allowed outbound hosts (comma-separated, blank = none)', false, true],
+            ['max_memory_mb', 'Max memory MiB (default 64)', false, true],
+            ['timeout_ms', 'Timeout ms (default 10000)', false, true],
+          ],
+          (d) => {
+            const allowed = String(d.allowed_hosts || '')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const caps = { allowed_hosts: allowed };
+            if (Number(d.max_memory_mb) > 0) caps.max_memory_mb = Number(d.max_memory_mb);
+            if (Number(d.timeout_ms) > 0) caps.timeout_ms = Number(d.timeout_ms);
+            return run('manage.peer-hook-upsert', {
+              name: String(d.name || '').trim(),
+              wasm_path: String(d.wasm_path || '').trim(),
+              enabled: true,
+              capabilities: caps,
+            });
+          },
+          { max_memory_mb: '64', timeout_ms: '10000' },
+          'Ingests the local .wasm hook into the content-addressed blob store and syncs both the binary and hook config to all peers.'
+        )
+      ),
       button('Outbound Proxy', () =>
         form(
           'Global Outbound Proxy',
@@ -1367,11 +1402,21 @@ async function render(ticket) {
       const meta = [
         p.url,
         p.last_latency_ms != null ? p.last_latency_ms + 'ms' : null,
+        p.in_sync
+          ? 'converged (' + (localHash ? localHash.slice(0, 8) : 'ok') + ')'
+          : p.remote_state_hash
+            ? 'digest ' + p.remote_state_hash.slice(0, 8)
+            : null,
+        p.clock_skew_ms != null && Math.abs(p.clock_skew_ms) > 1000
+          ? 'skew ' + (p.clock_skew_ms > 0 ? '+' : '') + p.clock_skew_ms + 'ms'
+          : null,
         (p.remote_tool_count || 0) + ' cached tools',
+        p.synced_blob_count ? p.synced_blob_count + ' wasm blobs' : null,
         p.sync_secrets ? 'secrets: on' : 'secrets: off',
         p.last_sync_at
           ? 'synced ' + new Date(p.last_sync_at * 1000).toLocaleTimeString()
           : 'never synced',
+        p.consecutive_failures > 0 ? 'failures: ' + p.consecutive_failures : null,
         p.last_error ? 'err: ' + p.last_error : null,
       ]
         .filter(Boolean)
@@ -1395,13 +1440,38 @@ async function render(ticket) {
           ),
           remove('Remove', 'manage.peer-remove', { node_id: p.node_id }),
         ],
-        p.last_status || 'paired'
+        p.in_sync ? 'in sync' : p.last_status || 'paired'
+      );
+    }
+    for (const h of hooks) {
+      const hMeta = [
+        'sha256: ' + (h.wasm_sha256 || '').slice(0, 12),
+        h.blob_present ? 'blob cached' : 'blob missing',
+        h.env_keys && h.env_keys.length ? 'env: ' + h.env_keys.join(', ') : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      row(
+        'WASM Hook · ' + h.name,
+        hMeta,
+        [
+          button(h.enabled ? 'Disable' : 'Enable', () =>
+            run('manage.peer-hook-upsert', {
+              name: h.name,
+              sha256: h.wasm_sha256,
+              enabled: !h.enabled,
+              capabilities: h.capabilities,
+            })
+          ),
+          remove('Remove', 'manage.peer-hook-remove', { name: h.name }),
+        ],
+        h.enabled ? 'active' : 'disabled'
       );
     }
     for (const s of localServers) {
       const pl = placement[s.server_id] || { mode: 'everywhere', owner_node_id: null };
       row(
-        'Server placement · ' + s.name,
+        'Server placement · ' + s.name + (s.is_wasm ? ' [WASM]' : ''),
         s.server_id +
           ' · mode: ' +
           pl.mode +
