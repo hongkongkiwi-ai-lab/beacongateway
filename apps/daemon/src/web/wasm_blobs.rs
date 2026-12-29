@@ -204,10 +204,7 @@ pub struct PreparedWasmExport {
 ///   3. Rewrites `path` to a portable placeholder (`wasm-blob://<sha256>.wasm`) and sets
 ///      `sha256 = Some(digest)`.
 /// - Otherwise returns the definition unchanged with empty `host_headers` and `blob: None`.
-pub fn prepare_definition_for_sync(
-    data_dir: &Path,
-    cached_definition: &str,
-) -> PreparedWasmExport {
+pub fn prepare_definition_for_sync(data_dir: &Path, cached_definition: &str) -> PreparedWasmExport {
     let Ok(mut def) = serde_json::from_str::<ServerDefinition>(cached_definition) else {
         return PreparedWasmExport {
             definition_json: cached_definition.to_string(),
