@@ -1546,3 +1546,10 @@ fieldset input[type='checkbox'] {
 .library-controls select { width: auto; max-width: 100%; font-size: 13px; }
 .library-tags { margin-top: 6px; }
 .library-tags .chip { overflow-wrap: anywhere; white-space: normal; padding: 3px 9px; }
+
+#localLogin > p { margin: 6px 0 20px; }
+#rememberLabel { display: flex; align-items: center; gap: 8px; margin: 14px 0; }
+#remember { width: auto; margin: 0; }
+#usePasskey { margin-top: 10px; width: 100%; }
+#devices { padding: 5px 8px; font-size: 12px; }
+aside footer { flex-wrap: wrap; }

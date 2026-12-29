@@ -69,11 +69,89 @@ export BEACONGW_ADMIN_TOKEN_FILE="$PWD/.beacongw-secrets/admin.token"
 export BEACONGW_WEB_CALLBACK=1
 ```
 
-Open [the console](http://127.0.0.1:45820) and paste the token from the file.
-The browser keeps it in memory until sign-out or reload. Replace the file
-and recreate the container or restart the daemon to rotate it. Omit
-`BEACONGW_ADMIN_TOKEN_FILE` to disable the console. Native installations can
-set `BEACONGW_ADMIN_PORT` to change the listener port.
+Open [the console](http://127.0.0.1:45820) and enter the administrator token.
+The browser exchanges it for an in-memory session lasting up to eight hours.
+Set `BEACONGW_ADMIN_PORT` to change the listener port. To disable the console,
+unset `BEACONGW_ADMIN_AUTH`, `BEACONGW_ADMIN_TOKEN_FILE` and `BEACONGW_WEB_CALLBACK`.
+
+### Remember a browser or use a passkey
+
+Use **Remember this browser for 30 days** only in a private browser profile on a
+trusted computer. The browser stores a non-extractable signing key in IndexedDB.
+The daemon stores the public key and checks a new challenge on each return.
+Browser trust ends after 30 days even with regular use. The administrator token
+is never saved by the console in browser storage. Anyone who can use that
+browser profile can administer the daemon during this time.
+
+For passkeys, open [localhost](http://localhost:45820) on the daemon host
+or use the configured HTTPS domain. Sign in, select **Trusted devices**,
+then **Add passkey**, name it and confirm your administrator token.
+Use **Sign in with a passkey** on the same origin. Your browser and
+authenticator choose how to verify you, for example with Touch ID. Use a
+browser with WebAuthn JSON support. IP addresses cannot be passkey domains.
+Remembered browsers are separate for localhost and 127.0.0.1. Both features
+require loopback or HTTPS. Avoid sending administrator tokens over plain LAN HTTP.
+
+**Trusted devices** lists registered browsers and passkeys. **Revoke**
+removes a registration and ends its active sessions. **Sign out** ends the
+current session and forgets the current remembered browser. Signing out of
+a passkey session leaves the passkey registered. Restarting the daemon ends
+in-memory sessions. To invalidate every local registration, replace the
+administrator token with a fresh random value and restart. Never reuse
+a retired token. Existing local API clients can continue sending the token
+as a bearer credential.
+
+### Use one external identity provider
+
+Set `BEACONGW_ADMIN_AUTH` explicitly to **cloudflare**, **google** or **oidc**
+and restart. These modes replace local sign-in, including local bearer tokens,
+remembered browsers and passkeys. Set `BEACONGW_ADMIN_EMAILS` to a comma-separated
+list of exact administrator email addresses. Every listed identity has full
+console access. Keep the list small, require MFA at the provider and protect
+the console listener from direct public access. Configure the provider in
+the daemon environment, outside the web console. Keep MCP client credentials,
+tool approvals and peer authentication separate.
+
+For Cloudflare Access, protect the entire console hostname with a self-hosted
+application. Forward the public Host header and Access assertion to the daemon.
+Configure the following values using your own Access application.
+
+```sh
+export BEACONGW_ADMIN_AUTH=cloudflare
+export BEACONGW_ADMIN_ORIGIN=https://gateway.example.com
+export BEACONGW_ADMIN_EMAILS=admin@example.com
+export BEACONGW_ACCESS_ISSUER=https://your-team.cloudflareaccess.com
+export BEACONGW_ACCESS_AUD=your-application-audience
+```
+
+The console verifies the RS256 signature, issuer, application audience, expiry,
+subject and allowlisted email on every management request. It rejects an email
+header alone. Access handles sign-in and sign-out. Signing keys are cached for
+five minutes. Use a dedicated hostname and restrict any other reverse proxy
+routes, including peer endpoints, to their intended clients.
+
+For Google, create a web OAuth client and register the exact callback
+`http://127.0.0.1:45820/console/callback` for a local daemon. For a remote
+console, use the configured HTTPS origin plus `/console/callback`. Store the
+client secret in a file readable only by the daemon user.
+
+```sh
+export BEACONGW_ADMIN_AUTH=google
+export BEACONGW_ADMIN_ORIGIN=http://127.0.0.1:45820
+export BEACONGW_ADMIN_EMAILS=admin@example.com
+export BEACONGW_OIDC_CLIENT_ID=your-web-client-id
+export BEACONGW_OIDC_SECRET_FILE=/path/to/private/oidc-secret
+```
+
+For another OpenID Connect provider use `BEACONGW_ADMIN_AUTH=oidc` and set
+`BEACONGW_OIDC_ISSUER` to its exact HTTPS issuer. Discovery, authorization
+code with PKCE, and a verified email claim in the ID token are required.
+The console checks the browser binding, single-use state, nonce, signature,
+issuer and audience. Sessions end at ID token expiry or eight hours, whichever
+comes first. Sign-out ends the console session. The provider may still have
+its own active session. Restart the daemon after changing the allowlist.
+
+### Console sections
 
 - **Servers, Catalog, Library and Built-ins** manage installations, features,
   credentials, restarts and upstream sign-in. Configure TOML definitions in

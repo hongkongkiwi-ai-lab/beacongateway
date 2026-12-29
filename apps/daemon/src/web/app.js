@@ -30,13 +30,17 @@ const subtitles = {
 async function api(method, params = {}) {
   const r = await fetch('/api/' + method, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token === 'cloudflare' ? {} : { Authorization: 'Bearer ' + token }),
+    },
     body: JSON.stringify(params),
     redirect: 'error',
   });
   if (r.status === 401) {
     logout();
-    throw Error('Check the administrator token and console origin.');
+    $('#error').textContent = 'Your session ended. Sign in again.';
+    throw Error($('#error').textContent);
   }
   const body = await r.json().catch(() => null);
   if (!r.ok) throw Error(body?.error || 'Request failed (' + r.status + ')');
@@ -2003,33 +2007,6 @@ $('#space').onchange = (e) => {
 $('#refresh').onclick = () => {
   snapshot = '';
   refresh().catch(report);
-};
-$('#logout').onclick = logout;
-$('#signin').onsubmit = async (e) => {
-  e.preventDefault();
-  token = $('#token').value.trim();
-  $('#error').textContent = '';
-  try {
-    await api('ping');
-    $('#login').hidden = true;
-    $('#shell').hidden = false;
-    $('#token').value = '';
-    const target = location.pathname.match(/^\/auth\/([^/]+)$/),
-      id = new URLSearchParams(location.search).get('space') || '';
-    space = id;
-    await openPage('Servers');
-    if (target) {
-      const server_id = decodeURIComponent(target[1]);
-      modal(
-        'Authorize ' + server_id,
-        el('p', 'Start sign-in for the selected server?'),
-        button('Continue', () => signInServer({ space_id: space, server_id }), 'primary')
-      );
-    }
-  } catch (err) {
-    if ($('#login').hidden) report(err);
-    else $('#error').textContent = err.message;
-  }
 };
 function connectWizard(opts = {}) {
   const baseUrl = ($('#health')?.textContent || 'http://127.0.0.1:45818').replace(/\/$/, '');

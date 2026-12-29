@@ -17,10 +17,12 @@ use zeroize::Zeroizing;
 
 mod accounts;
 pub(crate) mod audible;
+mod identity;
 mod library;
 mod manage;
 mod peers;
 mod routes;
+mod sessions;
 use beacongw_gateway::services::{ApprovalBroker, ApprovalRequest};
 type Pending = Arc<std::sync::Mutex<Vec<ApprovalRequest>>>;
 struct Admin {
@@ -30,7 +32,7 @@ struct Admin {
     lock: tokio::sync::Mutex<()>,
     control: Arc<ControlState>,
     policy: LivePolicy,
-    token: Zeroizing<String>,
+    auth: sessions::Auth,
     origin: String,
     peers: peers::PeerRuntime,
 }
@@ -148,19 +150,12 @@ pub async fn start(
         }
     });
     let mut origin = None;
+    let provider = identity::Provider::configured()?;
     ensure!(
-        env::var("BEACONGW_WEB_CALLBACK").as_deref() != Ok("1")
-            || env::var_os("BEACONGW_ADMIN_TOKEN_FILE").is_some(),
-        "BEACONGW_WEB_CALLBACK requires BEACONGW_ADMIN_TOKEN_FILE"
+        env::var("BEACONGW_WEB_CALLBACK").as_deref() != Ok("1") || provider.is_some(),
+        "web callback requires console authentication"
     );
-    if let Some(path) = env::var_os("BEACONGW_ADMIN_TOKEN_FILE") {
-        let raw =
-            Zeroizing::new(std::fs::read_to_string(path).context("reading administrator token")?);
-        let token = Zeroizing::new(raw.trim().to_owned());
-        ensure!(
-            token.len() >= 32 && token.bytes().all(|b| b.is_ascii_graphic()),
-            "use an administrator token of at least 32 printable characters"
-        );
+    if let Some(provider) = provider {
         let host = env::var("BEACONGW_ADMIN_HOST").unwrap_or_else(|_| "127.0.0.1".into());
         let port: u16 = env::var("BEACONGW_ADMIN_PORT")
             .unwrap_or_else(|_| "45820".into())
@@ -223,7 +218,7 @@ pub async fn start(
             lock: Default::default(),
             control: control.clone(),
             policy,
-            token,
+            auth: sessions::Auth::new(provider, &base)?,
             origin: base,
             peers: peers::PeerRuntime::new(),
         });
@@ -255,7 +250,9 @@ pub async fn start(
                             "\n",
                             include_str!("web/library.js"),
                             "\n",
-                            include_str!("web/app.js")
+                            include_str!("web/app.js"),
+                            "\n",
+                            include_str!("web/signin.js")
                         ),
                     )
                 }),
@@ -273,6 +270,11 @@ pub async fn start(
                         include_str!("web/callback.js"),
                     )
                 }),
+            )
+            .route("/console/callback", get(index))
+            .route(
+                "/console/session/{op}",
+                post(sessions::endpoint).layer(axum::extract::DefaultBodyLimit::max(65536)),
             )
             .route("/api/{method}", post(api))
             .route("/peer/v1/pair", post(peers::peer_pair))
@@ -423,16 +425,7 @@ async fn api(
     headers: HeaderMap,
     Json(params): Json<Value>,
 ) -> Response {
-    let token = headers
-        .get("authorization")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|s| s.strip_prefix("Bearer "))
-        .unwrap_or_default();
-    if !bool::from(token.as_bytes().ct_eq(admin.token.as_bytes()))
-        || headers
-            .get("origin")
-            .is_some_and(|v| v.as_bytes() != admin.origin.as_bytes())
-    {
+    if !admin.auth.authorized(&admin.origin, &headers).await {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     if method == "stats" {
