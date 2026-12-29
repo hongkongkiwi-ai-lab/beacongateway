@@ -213,7 +213,9 @@ pub fn build_transport_config_with_profile(
             .any(|k| resolved_env.contains_key(*k));
             let global_proxy = beacongw_core::proxy::ProxyConfig::from_env();
             if !has_server_proxy {
-                if let Some(url) = global_proxy.effective_proxy_url() {
+                if global_proxy.direct {
+                    resolved_env.insert("MCP_PROXY".to_string(), "direct".to_string());
+                } else if let Some(url) = global_proxy.effective_proxy_url() {
                     resolved_env.insert("MCP_PROXY".to_string(), url.to_string());
                 }
             }
@@ -933,5 +935,49 @@ mod tests {
             &installed,
             Some(&profile)
         ));
+    }
+
+    #[test]
+    fn test_direct_global_proxy_propagates_to_stdio_unless_server_defines_proxy() {
+        struct RuntimeProxyReset;
+        impl Drop for RuntimeProxyReset {
+            fn drop(&mut self) {
+                beacongw_core::proxy::set_runtime_overrides(None, None);
+            }
+        }
+        let _reset = RuntimeProxyReset;
+        beacongw_core::proxy::set_runtime_overrides(Some("direct".to_string()), None);
+
+        let transport = RegistryConfig::Stdio {
+            command: "node".to_string(),
+            args: vec!["server.js".to_string()],
+            env: HashMap::new(),
+            metadata: TransportMetadata::default(),
+        };
+
+        // Without a server-specific proxy, global "direct" is injected as MCP_PROXY=direct.
+        let installed = make_installed(HashMap::new());
+        let ResolvedTransport::Stdio { env, .. } =
+            build_transport_config(&transport, &installed, None)
+        else {
+            panic!("Expected Stdio transport");
+        };
+        assert_eq!(env.get("MCP_PROXY").map(String::as_str), Some("direct"));
+
+        // When the server defines its own MCP_PROXY, global "direct" must not overwrite it.
+        let mut with_server_proxy = make_installed(HashMap::new());
+        with_server_proxy.env_overrides.insert(
+            "MCP_PROXY".to_string(),
+            "socks5h://127.0.0.1:1080".to_string(),
+        );
+        let ResolvedTransport::Stdio { env, .. } =
+            build_transport_config(&transport, &with_server_proxy, None)
+        else {
+            panic!("Expected Stdio transport");
+        };
+        assert_eq!(
+            env.get("MCP_PROXY").map(String::as_str),
+            Some("socks5h://127.0.0.1:1080")
+        );
     }
 }

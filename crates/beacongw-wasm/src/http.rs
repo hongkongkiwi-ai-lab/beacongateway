@@ -67,10 +67,16 @@ impl WasmHostState {
         wasi_customizer(&mut builder);
 
         let limits = crate::policy::build_store_limits(&capabilities);
-        let reqwest_client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .build()
-            .unwrap_or_default();
+        let reqwest_client = beacongw_core::proxy::apply_proxy(
+            reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()),
+        )
+        .map_err(|e| {
+            crate::policy::WasmError::Execution(format!("invalid proxy configuration: {e}"))
+        })?
+        .build()
+        .map_err(|e| {
+            crate::policy::WasmError::Execution(format!("failed to build HTTP client: {e}"))
+        })?;
 
         Ok(Self {
             wasi: builder.build(),

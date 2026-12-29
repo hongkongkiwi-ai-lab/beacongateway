@@ -175,6 +175,7 @@ pub struct ProxyConfig {
     pub socks_proxy: Option<String>,
     pub no_proxy: Option<String>,
     pub insecure_tls: bool,
+    pub direct: bool,
 }
 
 impl ProxyConfig {
@@ -232,6 +233,7 @@ impl ProxyConfig {
                     socks_proxy: None,
                     no_proxy,
                     insecure_tls,
+                    direct: true,
                 };
             }
             return Self {
@@ -242,6 +244,7 @@ impl ProxyConfig {
                 socks_proxy: None,
                 no_proxy,
                 insecure_tls,
+                direct: false,
             };
         }
 
@@ -255,6 +258,7 @@ impl ProxyConfig {
                     socks_proxy: None,
                     no_proxy,
                     insecure_tls,
+                    direct: true,
                 };
             }
             return Self {
@@ -265,6 +269,7 @@ impl ProxyConfig {
                 socks_proxy: None,
                 no_proxy,
                 insecure_tls,
+                direct: false,
             };
         }
 
@@ -276,6 +281,7 @@ impl ProxyConfig {
             socks_proxy: env_first(&["SOCKS_PROXY", "socks_proxy"], &lookup),
             no_proxy,
             insecure_tls,
+            direct: false,
         }
     }
 
@@ -515,12 +521,47 @@ mod tests {
         ]);
         let cfg =
             ProxyConfig::from_sources(Some("direct".to_string()), None, |k| env.get(k).cloned());
+        assert!(cfg.direct);
         assert!(cfg.explicit_all.is_none());
         assert!(cfg.http_proxy.is_none());
         assert!(cfg.https_proxy.is_none());
         assert!(cfg.all_proxy.is_none());
         assert!(cfg.socks_proxy.is_none());
         assert!(cfg.effective_proxy_url().is_none());
+
+        let cfg_none =
+            ProxyConfig::from_sources(Some("none".to_string()), None, |k| env.get(k).cloned());
+        assert!(cfg_none.direct);
+        assert!(cfg_none.effective_proxy_url().is_none());
+
+        let env_direct = env_map(&[
+            ("MCP_PROXY", "direct"),
+            ("HTTP_PROXY", "http://127.0.0.1:8081"),
+        ]);
+        let cfg_env_direct = ProxyConfig::from_sources(None, None, |k| env_direct.get(k).cloned());
+        assert!(cfg_env_direct.direct);
+        assert!(cfg_env_direct.effective_proxy_url().is_none());
+
+        let env_none = env_map(&[
+            ("MCP_PROXY", "NONE"),
+            ("HTTPS_PROXY", "http://127.0.0.1:8082"),
+        ]);
+        let cfg_env_none = ProxyConfig::from_sources(None, None, |k| env_none.get(k).cloned());
+        assert!(cfg_env_none.direct);
+        assert!(cfg_env_none.effective_proxy_url().is_none());
+
+        let cfg_url = ProxyConfig::from_sources(Some("http://127.0.0.1:8080".into()), None, |k| {
+            env.get(k).cloned()
+        });
+        assert!(!cfg_url.direct);
+
+        let env_http = env_map(&[("HTTP_PROXY", "http://127.0.0.1:8081")]);
+        let cfg_http = ProxyConfig::from_sources(None, None, |k| env_http.get(k).cloned());
+        assert!(!cfg_http.direct);
+
+        let empty = env_map(&[]);
+        let cfg_empty = ProxyConfig::from_sources(None, None, |k| empty.get(k).cloned());
+        assert!(!cfg_empty.direct);
     }
 
     #[test]
@@ -535,6 +576,7 @@ mod tests {
 
         // Account override wins over runtime override
         let acct = ProxyConfig::for_account(Some("socks5h://acct-proxy:1080"), Some("acct.local"));
+        assert!(!acct.direct);
         assert_eq!(
             acct.effective_proxy_url(),
             Some("socks5h://acct-proxy:1080")
@@ -543,6 +585,7 @@ mod tests {
 
         // Account "direct" bypasses runtime override
         let bypassed = ProxyConfig::for_account(Some("direct"), None);
+        assert!(bypassed.direct);
         assert!(bypassed.effective_proxy_url().is_none());
 
         // Clear runtime overrides so other tests in the process are unaffected
