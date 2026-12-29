@@ -37,6 +37,8 @@ pub struct HttpTransport {
     log_manager: Option<Arc<ServerLogManager>>,
     connect_timeout: Duration,
     event_tx: Option<tokio::sync::broadcast::Sender<beacongw_core::DomainEvent>>,
+    proxy: Option<String>,
+    no_proxy: Option<String>,
 }
 
 impl HttpTransport {
@@ -62,7 +64,16 @@ impl HttpTransport {
             log_manager,
             connect_timeout,
             event_tx,
+            proxy: None,
+            no_proxy: None,
         }
+    }
+
+    /// Override outbound proxy settings for this specific server/account.
+    pub fn with_proxy(mut self, proxy: Option<String>, no_proxy: Option<String>) -> Self {
+        self.proxy = proxy;
+        self.no_proxy = no_proxy;
+        self
     }
 
     /// `text` with this server's URL (which may carry a key in its query)
@@ -494,10 +505,12 @@ impl HttpTransport {
         &self,
         header_map: reqwest::header::HeaderMap,
     ) -> Result<reqwest::Client, String> {
-        beacongw_core::proxy::apply_proxy(
+        beacongw_core::proxy::apply_proxy_for_account(
             reqwest::Client::builder()
                 .default_headers(header_map)
                 .redirect(same_origin_redirects()),
+            self.proxy.as_deref(),
+            self.no_proxy.as_deref(),
         )
         .map_err(|e| {
             let err = format!("Failed to configure HTTP proxy: {}", e);

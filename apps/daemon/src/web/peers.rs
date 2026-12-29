@@ -89,6 +89,10 @@ pub struct GatewaySettings {
     pub unified_eager_tools: Vec<String>,
     #[serde(default)]
     pub idle_timeout_secs: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub proxy: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub no_proxy: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -913,13 +917,28 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
             let identity = load_or_create_identity(admin).await?;
             let peers: Vec<Value> = load_peers(admin).await?.iter().map(redact_peer).collect();
             let placement = load_placement(admin).await?;
+            let persisted_settings: GatewaySettings = admin
+                .control
+                .runtime
+                .repositories
+                .app_settings
+                .get(KEY_GATEWAY_SETTINGS)
+                .await?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
             let gateway_settings = {
                 let policy = admin.policy.read().expect("policy");
+                let proxy_redacted = persisted_settings
+                    .proxy
+                    .as_deref()
+                    .map(beacongw_core::proxy::redact_proxy_url);
                 json!({
                     "unified_mode": policy.unified_mode,
                     "unified_eager_tools": policy.unified_eager_tools,
                     "idle_timeout_secs": policy.idle_timeout_secs,
                     "lazy_start": policy.lazy_start,
+                    "proxy": proxy_redacted,
+                    "no_proxy": persisted_settings.no_proxy,
                 })
             };
             let space_id = default_space_id(admin).await?;
@@ -1129,7 +1148,51 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
             Ok(json!({ "placement": placement }))
         }
         "gateway-settings" => {
-            let settings: GatewaySettings = serde_json::from_value(p)?;
+            let existing: GatewaySettings = admin
+                .control
+                .runtime
+                .repositories
+                .app_settings
+                .get(KEY_GATEWAY_SETTINGS)
+                .await?
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+            let mut settings = existing.clone();
+            if let Some(v) = p.get("unified_mode") {
+                settings.unified_mode = serde_json::from_value(v.clone())?;
+            }
+            if let Some(v) = p.get("unified_eager_tools") {
+                settings.unified_eager_tools = serde_json::from_value(v.clone())?;
+            }
+            if let Some(v) = p.get("idle_timeout_secs") {
+                settings.idle_timeout_secs = serde_json::from_value(v.clone())?;
+            }
+            if let Some(v) = p.get("proxy") {
+                let raw: Option<String> = serde_json::from_value(v.clone())?;
+                let cleaned = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+                let existing_redacted = existing
+                    .proxy
+                    .as_deref()
+                    .map(beacongw_core::proxy::redact_proxy_url);
+                if cleaned.is_some() && cleaned == existing_redacted {
+                    settings.proxy = existing.proxy.clone();
+                } else {
+                    settings.proxy = cleaned;
+                }
+            }
+            if let Some(v) = p.get("no_proxy") {
+                let raw: Option<String> = serde_json::from_value(v.clone())?;
+                settings.no_proxy = raw.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+            }
+            // Validate proxy settings before persisting
+            if settings.proxy.is_some() || settings.no_proxy.is_some() {
+                let _ = beacongw_core::proxy::apply_proxy_for_account(
+                    reqwest::Client::builder(),
+                    settings.proxy.as_deref(),
+                    settings.no_proxy.as_deref(),
+                )
+                .map_err(|e| anyhow::anyhow!("Invalid proxy configuration: {e}"))?;
+            }
             admin
                 .control
                 .runtime
@@ -1137,13 +1200,22 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: Value) -> Resu
                 .app_settings
                 .set(KEY_GATEWAY_SETTINGS, &serde_json::to_string(&settings)?)
                 .await?;
+            beacongw_core::proxy::set_runtime_overrides(
+                settings.proxy.clone(),
+                settings.no_proxy.clone(),
+            );
             {
                 let mut policy = admin.policy.write().expect("policy");
                 policy.unified_mode = settings.unified_mode;
                 policy.unified_eager_tools = settings.unified_eager_tools.clone();
                 policy.idle_timeout_secs = settings.idle_timeout_secs;
             }
-            Ok(json!({ "gateway_settings": settings }))
+            let mut safe = settings.clone();
+            safe.proxy = safe
+                .proxy
+                .as_deref()
+                .map(beacongw_core::proxy::redact_proxy_url);
+            Ok(json!({ "gateway_settings": safe }))
         }
         _ => anyhow::bail!("Unknown peer action: {action}"),
     }
