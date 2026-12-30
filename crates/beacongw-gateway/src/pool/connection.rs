@@ -185,6 +185,7 @@ impl ConnectionService {
             ResolvedTransport::Stdio { .. } => "STDIO",
             ResolvedTransport::Http { .. } => "HTTP",
             ResolvedTransport::Wasm { .. } => "WASM",
+            ResolvedTransport::Rest { .. } => "REST",
         };
         self.log_connection_event(
             &space_id,
@@ -403,6 +404,7 @@ impl ConnectionService {
                     TransportType::Stdio => McpClientConnection::Stdio { client },
                     TransportType::Http => McpClientConnection::Http { client },
                     TransportType::Wasm => McpClientConnection::Wasm { client },
+                    TransportType::Rest => McpClientConnection::Rest { client },
                 };
 
                 instance.mark_connected(discovered_features, connection);
@@ -513,7 +515,7 @@ impl ConnectionService {
                 proxy: http_opts.proxy,
                 no_proxy: http_opts.no_proxy,
             },
-            TransportType::Stdio | TransportType::Wasm => {
+            TransportType::Stdio | TransportType::Wasm | TransportType::Rest => {
                 // Should not happen for OAuth, but fallback to Http if somehow we got here
                 warn!("[ConnectionService] Unexpected non-HTTP transport for OAuth reconnection, defaulting to HTTP");
                 ResolvedTransport::Http {
@@ -578,6 +580,7 @@ impl ConnectionService {
                     TransportType::Stdio => McpClientConnection::Stdio { client },
                     TransportType::Http => McpClientConnection::Http { client },
                     TransportType::Wasm => McpClientConnection::Wasm { client },
+                    TransportType::Rest => McpClientConnection::Rest { client },
                 };
 
                 instance.mark_connected(discovered_features, connection);

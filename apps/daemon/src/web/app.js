@@ -2181,6 +2181,36 @@ async function render(ticket) {
         'BeaconGW enforces these read/write/delete permissions on top of upstream OAuth scopes.'
       );
     };
+    add(
+      button('Import OpenAPI', () => {
+        form(
+          'Import OpenAPI 3.x Spec',
+          [
+            ['spec_url', 'OpenAPI JSON/YAML URL (or leave empty and paste spec below)', 'text', true],
+            ['spec', 'OpenAPI 3.x JSON or YAML spec (optional if URL set)', 'textarea', true],
+            ['base_url', 'Base URL override (optional)', 'text', true],
+            ['server_id', 'Server ID (optional)', 'text', true],
+            ['credential', 'Bearer token / API key (optional)', 'password', true],
+            ['header_name', 'Auth header name (default: Authorization)', 'text', true],
+            ['header_prefix', 'Auth header prefix (default: Bearer )', 'text', true],
+          ],
+          async (d) => {
+            await run('manage.connectors-import-openapi', {
+              ...sp,
+              spec_url: d.spec_url || undefined,
+              spec: d.spec || undefined,
+              base_url: d.base_url || undefined,
+              server_id: d.server_id || undefined,
+              credential: d.credential || undefined,
+              header_name: d.header_name || undefined,
+              header_prefix: d.header_prefix || undefined,
+            });
+          },
+          { header_name: 'Authorization', header_prefix: 'Bearer ' },
+          'Turns any OpenAPI 3.x REST API into a first-class MCP server with zero external processes.'
+        );
+      })
+    );
     for (const c of items) {
       const tierLabel =
         c.support_tier === 'official_mcp'

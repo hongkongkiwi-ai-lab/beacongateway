@@ -42,6 +42,10 @@ pub struct UserServerEntry {
     #[serde(default)]
     pub capabilities: Option<WasmCapabilities>,
 
+    // --- Declarative REST / OpenAPI Transport ---
+    #[serde(default)]
+    pub rest_operations: Option<Vec<crate::connector::RestOperation>>,
+
     // --- Common Metadata ---
     pub name: Option<String>,
     pub description: Option<String>,
@@ -238,6 +242,14 @@ impl UserServerEntry {
                 capabilities: self.capabilities.clone().unwrap_or_default(),
                 metadata: TransportMetadata::default(),
             }
+        } else if let Some(ops) = self.rest_operations.as_ref().filter(|ops| !ops.is_empty()) {
+            // Declarative REST / OpenAPI transport
+            TransportConfig::Rest {
+                base_url: self.url.clone().unwrap_or_default(),
+                headers: self.headers.clone().unwrap_or_default(),
+                operations: ops.clone(),
+                metadata: TransportMetadata::default(),
+            }
         } else if let Some(url) = &self.url {
             // HTTP transport (URL-based)
             TransportConfig::Http {
@@ -292,7 +304,8 @@ impl UserServerEntry {
         match &mut transport {
             TransportConfig::Stdio { metadata, .. }
             | TransportConfig::Http { metadata, .. }
-            | TransportConfig::Wasm { metadata, .. } => {
+            | TransportConfig::Wasm { metadata, .. }
+            | TransportConfig::Rest { metadata, .. } => {
                 metadata.inputs = inputs;
             }
         }
@@ -321,6 +334,17 @@ pub fn discover_transport_inputs(transport: &mut TransportConfig) {
         }
         TransportConfig::Http { url, headers, .. } => {
             for value in std::iter::once(url.as_str()).chain(headers.values().map(String::as_str)) {
+                for cap in INPUT_REGEX.captures_iter(value) {
+                    discovered_ids.insert(cap[1].to_string());
+                }
+            }
+        }
+        TransportConfig::Rest {
+            base_url, headers, ..
+        } => {
+            for value in
+                std::iter::once(base_url.as_str()).chain(headers.values().map(String::as_str))
+            {
                 for cap in INPUT_REGEX.captures_iter(value) {
                     discovered_ids.insert(cap[1].to_string());
                 }
@@ -491,6 +515,17 @@ pub fn move_definition_literals_to_inputs(def: &mut ServerDefinition) -> BTreeMa
                 }
             }
         }
+        TransportConfig::Rest {
+            base_url, headers, ..
+        } => {
+            for val in
+                std::iter::once(base_url.as_str()).chain(headers.values().map(String::as_str))
+            {
+                for cap in INPUT_REGEX.captures_iter(val) {
+                    taken.insert(cap[1].to_string());
+                }
+            }
+        }
         TransportConfig::Wasm {
             env, capabilities, ..
         } => {
@@ -524,7 +559,7 @@ pub fn move_definition_literals_to_inputs(def: &mut ServerDefinition) -> BTreeMa
                 }
             }
         }
-        TransportConfig::Http { headers, .. } => {
+        TransportConfig::Http { headers, .. } | TransportConfig::Rest { headers, .. } => {
             let mut keys: Vec<String> = headers.keys().cloned().collect();
             keys.sort();
             for key in keys {

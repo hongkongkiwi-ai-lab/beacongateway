@@ -116,6 +116,7 @@ pub enum TransportType {
     Stdio,
     Http,
     Wasm,
+    Rest,
 }
 
 /// Default memory limit for a WASM plugin instance in MiB (64 MiB).
@@ -217,6 +218,19 @@ pub enum TransportConfig {
         #[serde(default)]
         metadata: TransportMetadata,
     },
+    /// Declarative REST / OpenAPI connector executed natively as an in-process MCP server.
+    Rest {
+        /// Base URL for REST operations (may contain `${input:xxx}` placeholders).
+        base_url: String,
+        /// Default HTTP headers (e.g. Authorization; may contain `${input:xxx}` placeholders).
+        #[serde(default)]
+        headers: HashMap<String, String>,
+        /// Declarative REST operations exposed as MCP tools.
+        #[serde(default)]
+        operations: Vec<crate::connector::RestOperation>,
+        #[serde(default)]
+        metadata: TransportMetadata,
+    },
 }
 
 impl TransportConfig {
@@ -226,6 +240,7 @@ impl TransportConfig {
             TransportConfig::Stdio { metadata, .. } => metadata,
             TransportConfig::Http { metadata, .. } => metadata,
             TransportConfig::Wasm { metadata, .. } => metadata,
+            TransportConfig::Rest { metadata, .. } => metadata,
         }
     }
 
@@ -235,6 +250,7 @@ impl TransportConfig {
             TransportConfig::Stdio { metadata, .. } => metadata,
             TransportConfig::Http { metadata, .. } => metadata,
             TransportConfig::Wasm { metadata, .. } => metadata,
+            TransportConfig::Rest { metadata, .. } => metadata,
         }
     }
 }

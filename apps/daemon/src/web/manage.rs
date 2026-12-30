@@ -50,9 +50,8 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         | "connectors-permissions-list"
         | "connectors-permissions-get"
         | "connectors-permissions-set"
-        | "connectors-permissions-delete" => {
-            return connectors::manage_action(admin, action, &p).await
-        }
+        | "connectors-permissions-delete"
+        | "connectors-import-openapi" => return connectors::manage_action(admin, action, &p).await,
         "account" | "account-template" => {
             return accounts::run(admin, p, action == "account-template").await
         }

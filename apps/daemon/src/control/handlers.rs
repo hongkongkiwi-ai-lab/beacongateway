@@ -1150,6 +1150,7 @@ async fn servers_inspect(
                     TransportConfig::Stdio { .. } => "stdio",
                     TransportConfig::Http { .. } => "http",
                     TransportConfig::Wasm { .. } => "wasm",
+                    TransportConfig::Rest { .. } => "rest",
                 };
                 let inputs: Vec<&str> = def
                     .transport
@@ -1285,6 +1286,7 @@ async fn registry_catalog(
                 TransportConfig::Stdio { .. } => "stdio",
                 TransportConfig::Http { .. } => "http",
                 TransportConfig::Wasm { .. } => "wasm",
+                TransportConfig::Rest { .. } => "rest",
             };
             let auth = match &s.auth {
                 None => "none",
@@ -1721,6 +1723,9 @@ pub(crate) async fn servers_create(
         entry.insert("url".into(), json!(url.trim()));
         if !p.headers.is_empty() {
             entry.insert("headers".into(), json!(p.headers));
+        }
+        if !p.rest_operations.is_empty() {
+            entry.insert("rest_operations".into(), json!(p.rest_operations));
         }
     }
 
@@ -2545,9 +2550,9 @@ fn resolved_server(
                 headers: resolved_headers,
             }
         }
-        TransportConfig::Wasm { .. } => {
+        TransportConfig::Wasm { .. } | TransportConfig::Rest { .. } => {
             // External MCP clients (Cursor, Claude Desktop, VS Code) cannot run
-            // Beacon Gateway's in-process WASM plugins directly.
+            // Beacon Gateway's in-process WASM plugins or declarative REST connectors directly.
             return None;
         }
     };
@@ -2673,6 +2678,29 @@ async fn config_export_space(
                         }
                     }
                     entry.insert("capabilities".into(), json!(scrubbed));
+                }
+                entry
+            }
+            TransportConfig::Rest {
+                base_url,
+                headers,
+                operations,
+                ..
+            } => {
+                let mut entry = serde_json::Map::new();
+                entry.insert("url".into(), json!(base_url));
+                if !headers.is_empty() {
+                    let mut scrubbed_headers = serde_json::Map::new();
+                    for (k, v) in headers {
+                        scrubbed_headers.insert(k.clone(), json!(as_input_placeholder(k, v)));
+                    }
+                    entry.insert(
+                        "headers".into(),
+                        serde_json::Value::Object(scrubbed_headers),
+                    );
+                }
+                if !operations.is_empty() {
+                    entry.insert("rest_operations".into(), json!(operations));
                 }
                 entry
             }

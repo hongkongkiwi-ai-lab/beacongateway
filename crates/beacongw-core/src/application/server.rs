@@ -596,6 +596,26 @@ impl ServerAppService {
                     );
                 }
             }
+            TransportConfig::Rest {
+                base_url,
+                headers,
+                operations,
+                metadata,
+            } => {
+                entry.insert("url".into(), serde_json::json!(base_url));
+                if !headers.is_empty() {
+                    entry.insert("headers".into(), serde_json::json!(headers));
+                }
+                if !operations.is_empty() {
+                    entry.insert("rest_operations".into(), serde_json::to_value(operations)?);
+                }
+                if !metadata.inputs.is_empty() {
+                    entry.insert(
+                        "metadata".into(),
+                        serde_json::json!({ "inputs": metadata.inputs }),
+                    );
+                }
+            }
         }
 
         servers_map.insert(server_id.to_string(), serde_json::Value::Object(entry));

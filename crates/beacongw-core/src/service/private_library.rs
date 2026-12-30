@@ -567,6 +567,24 @@ impl PrivateLibraryService {
                     *hash = trimmed;
                 }
             }
+            TransportConfig::Rest {
+                base_url,
+                operations,
+                ..
+            } => {
+                let trimmed = base_url.trim().to_string();
+                if trimmed.is_empty() {
+                    return Err(anyhow!("REST connector base_url cannot be empty"));
+                }
+                validate_http_url(&trimmed)?;
+                *base_url = trimmed;
+                if operations.is_empty() {
+                    return Err(anyhow!("REST connector must define at least one operation"));
+                }
+                if def.hosting_type == HostingType::Local {
+                    def.hosting_type = HostingType::Remote;
+                }
+            }
         }
 
         discover_transport_inputs(&mut def.transport);

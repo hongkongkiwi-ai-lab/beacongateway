@@ -6,6 +6,7 @@
 
 mod http;
 pub mod resolution;
+mod rest;
 pub mod shell_env;
 mod stdio;
 mod wasm;
@@ -21,6 +22,7 @@ use beacongw_core::{
 use uuid::Uuid;
 
 pub use http::HttpTransport;
+pub use rest::RestTransport;
 pub use stdio::{
     configure_child_process_platform, is_stdio_disabled, kill_all_stdio_groups, set_stdio_disabled,
     StdioTransport,
@@ -87,6 +89,15 @@ pub enum ResolvedTransport {
         capabilities: WasmCapabilities,
         redact: Vec<String>,
     },
+    /// Declarative REST / OpenAPI connector (in-process MCP server over HTTP)
+    Rest {
+        base_url: String,
+        headers: HashMap<String, String>,
+        operations: Vec<beacongw_core::connector::RestOperation>,
+        proxy: Option<String>,
+        no_proxy: Option<String>,
+        redact: Vec<String>,
+    },
 }
 
 impl ResolvedTransport {
@@ -96,13 +107,15 @@ impl ResolvedTransport {
             ResolvedTransport::Stdio { .. } => TransportType::Stdio,
             ResolvedTransport::Http { .. } => TransportType::Http,
             ResolvedTransport::Wasm { .. } => TransportType::Wasm,
+            ResolvedTransport::Rest { .. } => TransportType::Rest,
         }
     }
 
-    /// Get URL for HTTP transports
+    /// Get URL for HTTP or REST transports
     pub fn url(&self) -> Option<&str> {
         match self {
             ResolvedTransport::Http { url, .. } => Some(url),
+            ResolvedTransport::Rest { base_url, .. } => Some(base_url),
             ResolvedTransport::Stdio { .. } | ResolvedTransport::Wasm { .. } => None,
         }
     }
@@ -167,6 +180,33 @@ impl ResolvedTransport {
                 capabilities.max_memory_mb.hash(&mut hasher);
                 capabilities.timeout_ms.hash(&mut hasher);
                 capabilities.max_fuel.hash(&mut hasher);
+            }
+            ResolvedTransport::Rest {
+                base_url,
+                headers,
+                operations,
+                proxy,
+                no_proxy,
+                ..
+            } => {
+                "rest".hash(&mut hasher);
+                base_url.hash(&mut hasher);
+                proxy.hash(&mut hasher);
+                no_proxy.hash(&mut hasher);
+                let mut header_pairs: Vec<_> = headers.iter().collect();
+                header_pairs.sort_by_key(|(k, _)| *k);
+                for (k, v) in header_pairs {
+                    if !k.eq_ignore_ascii_case("authorization") {
+                        k.hash(&mut hasher);
+                        v.hash(&mut hasher);
+                    }
+                }
+                operations.len().hash(&mut hasher);
+                for op in operations {
+                    op.name.hash(&mut hasher);
+                    op.method.hash(&mut hasher);
+                    op.path.hash(&mut hasher);
+                }
             }
         }
         hasher.finish()
@@ -248,6 +288,27 @@ impl TransportFactory {
                     connect_timeout,
                     event_tx,
                 )
+                .with_redacted_values(redact.clone()),
+            ),
+            ResolvedTransport::Rest {
+                base_url,
+                headers,
+                operations,
+                proxy,
+                no_proxy,
+                redact,
+            } => Box::new(
+                RestTransport::new(
+                    base_url.clone(),
+                    headers.clone(),
+                    operations.clone(),
+                    space_id,
+                    server_id,
+                    log_manager,
+                    connect_timeout,
+                    event_tx,
+                )
+                .with_proxy(proxy.clone(), no_proxy.clone())
                 .with_redacted_values(redact.clone()),
             ),
         }

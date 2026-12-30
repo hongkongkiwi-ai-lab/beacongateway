@@ -339,6 +339,44 @@ pub fn build_transport_config_with_profile(
                 ),
             }
         }
+        RegistryConfig::Rest {
+            base_url,
+            headers,
+            operations,
+            ..
+        } => {
+            let resolved_url = resolve_placeholders(base_url, &effective_values);
+            let mut resolved_headers: HashMap<String, String> = headers
+                .iter()
+                .map(|(k, v)| (k.clone(), resolve_placeholders(v, &effective_values)))
+                .collect();
+            resolved_headers.extend(installed.extra_headers.clone());
+
+            let proxy = installed
+                .env_overrides
+                .get("MCP_PROXY")
+                .or_else(|| installed.env_overrides.get("mcp_proxy"))
+                .cloned();
+            let no_proxy = installed
+                .env_overrides
+                .get("NO_PROXY")
+                .or_else(|| installed.env_overrides.get("no_proxy"))
+                .cloned();
+
+            ResolvedTransport::Rest {
+                base_url: resolved_url,
+                headers: resolved_headers,
+                operations: operations.clone(),
+                proxy,
+                no_proxy,
+                redact: secret_values(
+                    registry_transport,
+                    &effective_values,
+                    installed,
+                    matching_profile,
+                ),
+            }
+        }
     }
 }
 

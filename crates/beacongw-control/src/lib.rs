@@ -552,6 +552,9 @@ pub struct ServersCreateParams {
     /// HTTP request headers.
     #[serde(default)]
     pub headers: std::collections::HashMap<String, String>,
+    /// Declarative REST / OpenAPI operations (when `url` is a REST API base URL).
+    #[serde(default)]
+    pub rest_operations: Vec<beacongw_core::connector::RestOperation>,
     /// Input values (for `${input:...}` placeholders).
     #[serde(default)]
     pub inputs: std::collections::HashMap<String, String>,
