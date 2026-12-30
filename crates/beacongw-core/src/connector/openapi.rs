@@ -583,12 +583,13 @@ fn split_yaml_key_value(s: &str) -> Option<(&str, &str)> {
         match b {
             b'\'' if !in_double => in_single = !in_single,
             b'"' if !in_single => in_double = !in_double,
-            b':' if !in_single && !in_double => {
-                if i + 1 == bytes.len() || bytes[i + 1].is_ascii_whitespace() {
-                    let key = s[..i].trim();
-                    let val = s[i + 1..].trim();
-                    return Some((key, val));
-                }
+            b':' if !in_single
+                && !in_double
+                && (i + 1 == bytes.len() || bytes[i + 1].is_ascii_whitespace()) =>
+            {
+                let key = s[..i].trim();
+                let val = s[i + 1..].trim();
+                return Some((key, val));
             }
             _ => {}
         }

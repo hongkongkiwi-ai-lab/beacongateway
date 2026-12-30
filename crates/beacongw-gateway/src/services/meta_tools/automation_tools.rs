@@ -75,6 +75,10 @@ impl MetaTool for ManageTriggersTool {
         "beacongw_manage_triggers"
     }
 
+    fn is_write(&self) -> bool {
+        true
+    }
+
     fn description(&self) -> &'static str {
         "Create, list, update, delete, enable/disable, or manually fire event triggers (webhooks with HMAC verification, fixed-interval schedules, and 5-field UTC cron jobs)."
     }
@@ -359,6 +363,10 @@ pub struct ManageWorkflowsTool;
 impl MetaTool for ManageWorkflowsTool {
     fn name(&self) -> &'static str {
         "beacongw_manage_workflows"
+    }
+
+    fn is_write(&self) -> bool {
+        true
     }
 
     fn description(&self) -> &'static str {
