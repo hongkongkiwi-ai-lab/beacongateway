@@ -314,10 +314,14 @@ impl PoolService {
                 .connection_service
                 .connect_with_instance(ctx, &instance, &self.feature_service)
                 .await;
-            if matches!(&result, ConnectionResult::Connected { .. }) && !self.is_shutting_down() {
+            if !matches!(&result, ConnectionResult::Failed { .. }) && !self.is_shutting_down() {
                 // Re-insert in case a concurrent `remove_instance` evicted the
-                // entry while reconnection was in flight.
-                instance.touch();
+                // entry while reconnection was in flight. Keep `OAuthRequired`
+                // instances in the pool so `reconnect_instance` can find them
+                // after the OAuth callback completes.
+                if matches!(&result, ConnectionResult::Connected { .. }) {
+                    instance.touch();
+                }
                 self.instances.insert(key.clone(), instance.clone());
             }
             return self.reap_if_shutting_down(&key, &instance, result).await;
@@ -356,8 +360,10 @@ impl PoolService {
             .connect_with_instance(ctx, &instance, &self.feature_service)
             .await;
 
-        if matches!(&result, ConnectionResult::Connected { .. }) && !self.is_shutting_down() {
-            instance.touch();
+        if !matches!(&result, ConnectionResult::Failed { .. }) && !self.is_shutting_down() {
+            if matches!(&result, ConnectionResult::Connected { .. }) {
+                instance.touch();
+            }
             self.instances.insert(key.clone(), instance.clone());
         }
 
