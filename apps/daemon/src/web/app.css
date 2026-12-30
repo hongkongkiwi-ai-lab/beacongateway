@@ -1553,3 +1553,64 @@ fieldset input[type='checkbox'] {
 #usePasskey { margin-top: 10px; width: 100%; }
 #devices { padding: 5px 8px; font-size: 12px; }
 aside footer { flex-wrap: wrap; }
+
+.approval-summary {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-strong);
+  margin: 0 0 12px;
+}
+
+.approval-warn {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--red-soft);
+  border: 1px solid color-mix(in srgb, var(--red) 28%, transparent);
+  font-size: 13px;
+}
+
+.approval-heading {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted, var(--ink));
+  margin: 14px 0 6px;
+}
+
+.approval-kv {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) 1fr;
+  gap: 6px 14px;
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg) 60%, var(--surface));
+  font-size: 13px;
+}
+
+.approval-kv dt {
+  color: var(--ink-muted, var(--ink));
+  font-weight: 500;
+}
+
+.approval-kv dd {
+  margin: 0;
+  color: var(--ink-strong);
+  overflow-wrap: anywhere;
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 12.5px;
+}
+
+.approval-raw {
+  margin: 12px 0;
+}
+
+.approval-raw > summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--ink-muted, var(--ink));
+  user-select: none;
+  margin-bottom: 6px;
+}

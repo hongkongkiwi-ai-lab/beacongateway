@@ -281,6 +281,14 @@ impl ApprovalBroker {
         {
             self.always_allow.insert(pending.grant.clone(), ());
         }
+        // Once a permission is granted, clear any stale missed/expired/cancelled
+        // entries for that (client, tool) so they no longer linger in the UI.
+        if matches!(
+            decision,
+            ApprovalDecision::AllowOnce | ApprovalDecision::AlwaysForThisSessionAndClient
+        ) {
+            self.clear_missed_for(grant_client, grant_tool);
+        }
         pending.tx.send(decision).is_ok()
     }
 
@@ -293,6 +301,30 @@ impl ApprovalBroker {
     /// Newest first, across clients for the current gateway process.
     pub fn missed_approvals(&self) -> impl Serialize {
         self.missed.lock().expect("approval history").clone()
+    }
+
+    fn clear_missed_for(&self, client_id: &str, tool_name: &str) {
+        let mut history = self.missed.lock().expect("approval history");
+        history.retain(|m| !(m.client_id == client_id && m.tool_name == tool_name));
+    }
+
+    /// Dismiss matching missed-approval entries (or all entries when all
+    /// filters are `None`). Returns the number of entries removed.
+    pub fn dismiss_missed(
+        &self,
+        client_id: Option<&str>,
+        tool_name: Option<&str>,
+        ended_at: Option<i64>,
+    ) -> usize {
+        let mut history = self.missed.lock().expect("approval history");
+        let before = history.len();
+        history.retain(|m| {
+            let matches = client_id.is_none_or(|c| m.client_id == c)
+                && tool_name.is_none_or(|t| m.tool_name == t)
+                && ended_at.is_none_or(|e| m.ended_at == e);
+            !matches
+        });
+        before - history.len()
     }
 
     /// List always-allow grants (for the UI to display + revoke).
@@ -358,6 +390,7 @@ impl ApprovalBroker {
                 tool = tool_name,
                 "[ApprovalBroker] always-allow hit; approving without dialog",
             );
+            self.clear_missed_for(client_id, tool_name);
             return Ok(ApprovalDecision::AllowOnce);
         }
 
@@ -969,5 +1002,70 @@ mod tests {
             ApprovalDecision::AlwaysForThisSessionAndClient,
         ));
         assert!(broker.list_always_allow().is_empty());
+    }
+
+    #[tokio::test]
+    async fn granting_approval_clears_matching_missed_requests() {
+        let broker = Arc::new(ApprovalBroker::new().with_timeout(Duration::from_millis(40)));
+        let allow_next = Arc::new(AtomicBool::new(false));
+        let broker_pub = Arc::clone(&broker);
+        let allow_flag = Arc::clone(&allow_next);
+        broker
+            .set_publisher(Arc::new(move |req| {
+                let broker = Arc::clone(&broker_pub);
+                let should_allow = allow_flag.load(Ordering::Relaxed);
+                Box::pin(async move {
+                    if should_allow {
+                        broker.respond(
+                            &req.request_id,
+                            &req.client_id,
+                            &req.payload.tool_name,
+                            ApprovalDecision::AllowOnce,
+                        );
+                    }
+                    true
+                })
+            }))
+            .await;
+
+        // First two requests time out -> recorded in missed history.
+        let _ = broker
+            .request_approval(
+                "client-a",
+                "google-slides_start_google_auth",
+                payload_for(None),
+            )
+            .await;
+        let _ = broker
+            .request_approval(
+                "client-b",
+                "google-slides_start_google_auth",
+                payload_for(None),
+            )
+            .await;
+        let missed = serde_json::to_value(broker.missed_approvals()).unwrap();
+        assert_eq!(missed.as_array().unwrap().len(), 2);
+
+        // Approving client-a's retry clears only client-a's missed entry.
+        allow_next.store(true, Ordering::Relaxed);
+        let decision = broker
+            .request_approval(
+                "client-a",
+                "google-slides_start_google_auth",
+                payload_for(None),
+            )
+            .await
+            .unwrap();
+        assert_eq!(decision, ApprovalDecision::AllowOnce);
+
+        let missed = serde_json::to_value(broker.missed_approvals()).unwrap();
+        let entries = missed.as_array().unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0]["client_id"], "client-b");
+
+        // Explicit dismiss_missed removes the remaining entry.
+        assert_eq!(broker.dismiss_missed(None, None, None), 1);
+        let missed = serde_json::to_value(broker.missed_approvals()).unwrap();
+        assert!(missed.as_array().unwrap().is_empty());
     }
 }
