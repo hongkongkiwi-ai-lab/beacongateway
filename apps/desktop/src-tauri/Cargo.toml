@@ -1,6 +1,6 @@
 [package]
 name = "beacongw"
-version = "0.7.0"
+version = "0.8.0"
 edition.workspace = true
 publish = false
 description = "Beacon Gateway - Centralized MCP Server Management"
