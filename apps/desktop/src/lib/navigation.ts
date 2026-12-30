@@ -17,6 +17,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Home,
+  Store,
   Server,
   Sparkles,
   Compass,
@@ -72,6 +73,13 @@ export const NAV_ZONES: NavZone[] = [
         icon: Sparkles,
         testId: 'nav-builtin-servers',
         hint: 'Capabilities Beacon Gateway itself provides — self-management now; memory & skills next',
+      },
+      {
+        key: 'marketplace',
+        label: 'Marketplace',
+        icon: Store,
+        testId: 'nav-marketplace',
+        hint: 'One-click connectors, OpenAPI importer, and per-account Read/Write/Delete permissions',
       },
       {
         key: 'registry',

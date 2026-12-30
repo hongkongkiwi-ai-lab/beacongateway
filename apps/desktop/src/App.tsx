@@ -24,6 +24,7 @@ import { NAV_ZONES, NAV_SETTINGS } from '@/lib/navigation';
 import { spaceAccentColor } from '@/lib/spaceAccent';
 import { HomePage } from '@/features/home';
 import { RegistryPage } from '@/features/registry';
+import { MarketplacePage } from '@/features/marketplace';
 import { FeatureSetsPage } from '@/features/featuresets';
 import { ClientsPage } from '@/features/clients';
 import { ServersPage } from '@/features/servers';
@@ -400,6 +401,7 @@ function AppContent() {
           </div>
         )}
         {activeNav === 'home' && <HomePage />}
+        {activeNav === 'marketplace' && <MarketplacePage />}
         {activeNav === 'registry' && <RegistryPage />}
         {activeNav === 'servers' && <ServersPage />}
         {activeNav === 'spaces' && <SpacesPage />}
