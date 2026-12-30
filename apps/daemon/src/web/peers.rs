@@ -115,7 +115,7 @@ pub struct PeerRecord {
     pub shared_secret: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     pub sync_secrets: bool,
     pub last_sync_at: Option<i64>,
     #[serde(default = "default_paired")]
@@ -1739,7 +1739,7 @@ pub(super) async fn peer_pair(
         url: req.url.trim_end_matches('/').to_string(),
         shared_secret: req.shared_secret,
         enabled: true,
-        sync_secrets: true,
+        sync_secrets: false,
         last_sync_at: None,
         last_status: "paired".to_string(),
         last_latency_ms: None,
@@ -2508,7 +2508,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
                     url: target_url,
                     shared_secret,
                     enabled: true,
-                    sync_secrets: p["sync_secrets"].as_bool().unwrap_or(true),
+                    sync_secrets: p["sync_secrets"].as_bool().unwrap_or(false),
                     last_sync_at: None,
                     last_status: "paired".to_string(),
                     last_latency_ms: None,

@@ -312,6 +312,7 @@ impl Config {
             }),
             pinned_remote_servers: Default::default(),
             wasm_hooks: Arc::new(beacongw_wasm::WasmHookChain::new(compiled_hooks)),
+            connector_permissions: Default::default(),
         })
     }
 }
@@ -355,6 +356,7 @@ pub async fn watch(
                 next_policy.limits = guard.limits.clone();
                 next_policy.aliases = guard.aliases.clone();
                 next_policy.pinned_remote_servers = guard.pinned_remote_servers.clone();
+                next_policy.connector_permissions = guard.connector_permissions.clone();
                 next_policy.unified_mode = guard.unified_mode;
                 next_policy.unified_eager_tools = guard.unified_eager_tools.clone();
                 if next.idle_timeout_secs == current.idle_timeout_secs {

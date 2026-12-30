@@ -3,7 +3,7 @@
 const RULES: &[(&str, &[&str], &[&str])] = &[
     (
         "subscription revenue",
-        &["revenuecat", "stripe"],
+        &["revenuecat", "stripe", "paddle", "paypal", "square"],
         &[
             "revenue",
             "subscription",
@@ -12,6 +12,8 @@ const RULES: &[(&str, &[&str], &[&str])] = &[
             "transaction",
             "chart",
             "mrr",
+            "payment",
+            "invoice",
         ],
     ),
     (
@@ -21,12 +23,24 @@ const RULES: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "product analytics",
-        &["posthog", "google-analytics"],
-        &["insight", "query", "report", "funnel", "retention"],
+        &[
+            "posthog",
+            "google-analytics",
+            "amplitude",
+            "google-bigquery",
+        ],
+        &[
+            "insight",
+            "query",
+            "report",
+            "funnel",
+            "retention",
+            "cohort",
+        ],
     ),
     (
         "web traffic",
-        &["google-analytics", "posthog"],
+        &["google-analytics", "posthog", "amplitude"],
         &["report", "insight", "query"],
     ),
     ("feature flags", &["posthog"], &["flag"]),
@@ -37,8 +51,23 @@ const RULES: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "build failures",
-        &["github-mcp-repos", "github-actions", "expo"],
-        &["workflow", "action", "run", "job", "build", "logs"],
+        &[
+            "github",
+            "github-mcp-repos",
+            "github-actions",
+            "gitlab",
+            "vercel",
+            "render",
+            "expo",
+        ],
+        &[
+            "workflow", "action", "run", "job", "build", "logs", "deploy",
+        ],
+    ),
+    (
+        "error monitoring",
+        &["sentry", "datadog"],
+        &["error", "issue", "crash", "trace", "metric", "alert", "log"],
     ),
     (
         "mobile releases",
@@ -49,18 +78,48 @@ const RULES: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "team messages",
-        &["slack", "whatsapp"],
-        &["message", "conversation", "search", "template"],
+        &["slack", "whatsapp", "google-chat", "intercom"],
+        &[
+            "message",
+            "conversation",
+            "search",
+            "template",
+            "channel",
+            "thread",
+        ],
+    ),
+    (
+        "email",
+        &["google-gmail", "gmail"],
+        &[
+            "mail", "email", "message", "thread", "draft", "label", "inbox",
+        ],
+    ),
+    (
+        "calendar",
+        &["google-calendar", "calendar"],
+        &["event", "calendar", "schedule", "meeting", "availability"],
     ),
     (
         "documents",
-        &["google-docs", "notion", "lumen", "drive-google-local"],
-        &["doc", "note", "page", "file", "search"],
+        &[
+            "google-docs",
+            "google-drive",
+            "google-slides",
+            "notion",
+            "lumen",
+            "drive-google-local",
+            "box",
+            "atlassian",
+        ],
+        &[
+            "doc", "note", "page", "file", "search", "drive", "slide", "wiki",
+        ],
     ),
     (
         "spreadsheets",
-        &["google-sheets"],
-        &["sheet", "range", "cell"],
+        &["google-sheets", "airtable"],
+        &["sheet", "range", "cell", "table", "record", "base"],
     ),
     (
         "location search",
@@ -72,12 +131,14 @@ const RULES: &[(&str, &[&str], &[&str])] = &[
         &[
             "brave-search",
             "tavily",
+            "exa",
+            "firecrawl",
             "parallel-search",
             "omnisearch",
             "web-search-prime",
             "ddg-search",
         ],
-        &["search"],
+        &["search", "extract", "crawl", "scrape"],
     ),
     (
         "book search",
@@ -86,18 +147,84 @@ const RULES: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "shopping",
-        &["amazon", "iherb", "hktvmall", "carousell"],
-        &["search", "product", "listing"],
+        &["amazon", "iherb", "hktvmall", "carousell", "shopify-dev"],
+        &["search", "product", "listing", "order", "catalog"],
     ),
     (
         "issues",
-        &["linear", "rustrak", "github-mcp-repos"],
-        &["issue", "error"],
+        &[
+            "linear",
+            "atlassian",
+            "github",
+            "gitlab",
+            "rustrak",
+            "github-mcp-repos",
+            "asana",
+            "monday",
+            "google-tasks",
+        ],
+        &[
+            "issue", "error", "ticket", "task", "project", "sprint", "board",
+        ],
     ),
     (
         "database",
-        &["supabase", "planetscale"],
-        &["database", "table", "schema", "sql"],
+        &[
+            "supabase",
+            "neon",
+            "planetscale",
+            "google-bigquery",
+            "cloudflare-bindings",
+        ],
+        &[
+            "database", "table", "schema", "sql", "query", "branch", "dataset",
+        ],
+    ),
+    (
+        "cloud sandboxes",
+        &[
+            "instabox",
+            "digitalocean",
+            "cloudflare-bindings",
+            "vercel",
+            "render",
+        ],
+        &[
+            "box", "sandbox", "vm", "exec", "snapshot", "deploy", "droplet", "worker",
+        ],
+    ),
+    (
+        "design",
+        &["figma", "miro"],
+        &["design", "frame", "component", "token", "board", "diagram"],
+    ),
+    (
+        "documentation",
+        &[
+            "context7",
+            "deepwiki",
+            "cloudflare-docs",
+            "google-developer-knowledge",
+            "postman",
+        ],
+        &["doc", "docs", "library", "api", "wiki", "reference", "spec"],
+    ),
+    (
+        "crm",
+        &["hubspot", "intercom", "google-contacts"],
+        &["contact", "deal", "company", "ticket", "customer"],
+    ),
+    (
+        "browser automation",
+        &["playwright"],
+        &[
+            "navigate",
+            "click",
+            "screenshot",
+            "snapshot",
+            "browser",
+            "page",
+        ],
     ),
     (
         "video research",
@@ -110,7 +237,11 @@ const RULES: &[(&str, &[&str], &[&str])] = &[
         &["state", "device", "entity", "area"],
     ),
     ("forms", &["openform"], &["form", "submission"]),
-    ("domains", &["namecheap"], &["domain", "dns"]),
+    (
+        "domains",
+        &["namecheap", "cloudflare-bindings", "vercel"],
+        &["domain", "dns"],
+    ),
 ];
 
 pub fn labels<'a>(

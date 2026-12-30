@@ -1188,17 +1188,85 @@ impl ServerHandler for BeaconGwGatewayHandler {
         }
 
         // Call tool via routing service (handles auth, pinned peer proxying, and routing)
-        let (pinned_remote, wasm_hooks) = {
+        let perm_server_id = params
+            .name
+            .split_once("__")
+            .or_else(|| params.name.split_once('_'))
+            .map(|(prefix, _)| prefix.to_string())
+            .unwrap_or_else(|| params.name.to_string());
+        let (pinned_remote, wasm_hooks, perm_config) = {
             let guard = handler.policy.read().unwrap_or_else(|e| e.into_inner());
             let pinned = if guard.pinned_remote_servers.is_empty() {
                 None
             } else {
                 Some(guard.pinned_remote_servers.clone())
             };
-            (pinned, Arc::clone(&guard.wasm_hooks))
+            let perm = guard.connector_permissions.get(&perm_server_id).cloned();
+            (pinned, Arc::clone(&guard.wasm_hooks), perm)
         };
         let mut call_args =
             serde_json::to_value(params.arguments.unwrap_or_default()).unwrap_or_default();
+
+        // Enforce per-account capability permissions (read / write / delete -> allowed / approval / disabled)
+        if let Some(ref cfg) = perm_config {
+            let account_display = if cfg.account_label.is_empty() {
+                cfg.server_id.as_str()
+            } else {
+                cfg.account_label.as_str()
+            };
+            match cfg.permissions.evaluate(&params.name, None, None) {
+                beacongw_core::connector::PermissionPolicy::Allowed => {}
+                beacongw_core::connector::PermissionPolicy::Disabled => {
+                    let class = beacongw_core::connector::CapabilityPermissions::classify_tool(
+                        &params.name,
+                        None,
+                        None,
+                    );
+                    return Ok(rmcp::model::CallToolResult::error(vec![
+                        rmcp::model::ContentBlock::text(format!(
+                            "Blocked by BeaconGW account permissions for '{}' ({}): tool '{}' requires {:?} access, which is disabled. Update permissions in the BeaconGW Marketplace or console.",
+                            cfg.server_id, account_display, params.name, class
+                        )),
+                    ])
+                    .into());
+                }
+                beacongw_core::connector::PermissionPolicy::Approval => {
+                    let class = beacongw_core::connector::CapabilityPermissions::classify_tool(
+                        &params.name,
+                        None,
+                        None,
+                    );
+                    let payload = crate::services::ApprovalPayload {
+                        tool_name: params.name.to_string(),
+                        summary: format!(
+                            "Allow {:?} tool '{}' on '{}' ({})",
+                            class, params.name, cfg.server_id, account_display
+                        ),
+                        space_id: Some(space_id),
+                        space_name: None,
+                        diff: None,
+                        action: Some(format!("connector_permission:{:?}", class)),
+                        allow_always: false,
+                        raw_args: call_args.clone(),
+                        affects_other_clients: false,
+                    };
+                    if let Err(err) = handler
+                        .services
+                        .approval_broker
+                        .request_with_policy(&oauth_ctx.client_id, &params.name, payload, true)
+                        .await
+                    {
+                        return Ok(rmcp::model::CallToolResult::error(vec![
+                            rmcp::model::ContentBlock::text(format!(
+                                "Approval required by BeaconGW account permissions for '{}' ({}): tool '{}' requires {:?} approval ({}).",
+                                cfg.server_id, account_display, params.name, class, err
+                            )),
+                        ])
+                        .into());
+                    }
+                }
+            }
+        }
         let hook_server_id = params
             .name
             .split_once('_')

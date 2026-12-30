@@ -1,0 +1,1848 @@
+{
+  "version": "1.0.0",
+  "connectors": [
+    {
+      "id": "google-gmail",
+      "name": "Gmail",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "email",
+      "description": "Search, read, draft, label, and send emails in Gmail via Google's official Workspace MCP server.",
+      "icon": "https://www.gstatic.com/images/branding/product/1x/gmail_2020q4_48dp.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://gmail.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": [
+          "https://www.googleapis.com/auth/gmail.readonly",
+          "https://www.googleapis.com/auth/gmail.compose"
+        ],
+        "instructions": "Sign in with your Google account. BeaconGW enforces read/write/delete permissions on top of Google OAuth scopes.",
+        "requires_approval_protocol": true
+      },
+      "capabilities": [
+        "email",
+        "emails",
+        "inbox",
+        "unread",
+        "email_search",
+        "email_read",
+        "email_draft",
+        "email_send",
+        "messages",
+        "threads",
+        "invoices",
+        "attachments"
+      ],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "homepage_url": "https://mail.google.com",
+      "tags": ["google", "workspace", "email", "mail", "inbox", "messages"],
+      "featured": true
+    },
+    {
+      "id": "google-calendar",
+      "name": "Google Calendar",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "calendar",
+      "description": "List events, check availability, and create or update calendar meetings via Google's official MCP server.",
+      "icon": "https://www.gstatic.com/images/branding/product/1x/calendar_2020q4_48dp.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://calendar.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": [
+          "https://www.googleapis.com/auth/calendar.readonly",
+          "https://www.googleapis.com/auth/calendar.events"
+        ],
+        "instructions": "Sign in with your Google account to access calendar events and availability.",
+        "requires_approval_protocol": true
+      },
+      "capabilities": [
+        "calendar",
+        "events",
+        "meetings",
+        "schedule",
+        "availability",
+        "calendar_search",
+        "calendar_create_event"
+      ],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "homepage_url": "https://calendar.google.com",
+      "tags": ["google", "workspace", "calendar", "meetings", "schedule"],
+      "featured": true
+    },
+    {
+      "id": "google-drive",
+      "name": "Google Drive",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "storage",
+      "description": "Search, inspect, organize, and manage files and folders in Google Drive.",
+      "icon": "https://www.gstatic.com/images/branding/product/1x/drive_2020q4_48dp.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://drive.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/drive.file"],
+        "requires_approval_protocol": true
+      },
+      "capabilities": ["drive", "files", "folders", "cloud_storage", "file_search", "upload"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "homepage_url": "https://drive.google.com",
+      "tags": ["google", "workspace", "drive", "files", "storage"],
+      "featured": true
+    },
+    {
+      "id": "google-docs",
+      "name": "Google Docs",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "documents",
+      "description": "Read, create, and edit Google Docs documents via Google's official MCP server.",
+      "icon": "https://www.gstatic.com/images/branding/product/1x/docs_2020q4_48dp.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://docs.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/documents"],
+        "requires_approval_protocol": true
+      },
+      "capabilities": ["docs", "documents", "writing", "notes", "doc_read", "doc_edit"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "homepage_url": "https://docs.google.com",
+      "tags": ["google", "workspace", "docs", "documents"]
+    },
+    {
+      "id": "google-sheets",
+      "name": "Google Sheets",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "spreadsheets",
+      "description": "Read ranges, append rows, and update spreadsheets in Google Sheets.",
+      "icon": "https://www.gstatic.com/images/branding/product/1x/sheets_2020q4_48dp.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://sheets.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/spreadsheets"],
+        "requires_approval_protocol": true
+      },
+      "capabilities": ["sheets", "spreadsheets", "tables", "rows", "ranges", "summary_sheet", "csv"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "homepage_url": "https://sheets.google.com",
+      "tags": ["google", "workspace", "sheets", "spreadsheets", "tables"],
+      "featured": true
+    },
+    {
+      "id": "google-slides",
+      "name": "Google Slides",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "presentations",
+      "description": "Read and update slide decks in Google Slides via Google's official MCP server.",
+      "icon": "https://www.gstatic.com/images/branding/product/1x/slides_2020q4_48dp.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://slides.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/presentations"],
+        "requires_approval_protocol": true
+      },
+      "capabilities": ["slides", "presentations", "decks"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "homepage_url": "https://slides.google.com",
+      "tags": ["google", "workspace", "slides", "presentations"]
+    },
+    {
+      "id": "google-tasks",
+      "name": "Google Tasks",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "tasks",
+      "description": "List, create, and complete tasks and task lists in Google Tasks.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://tasks.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/tasks"],
+        "requires_approval_protocol": true
+      },
+      "capabilities": ["tasks", "todos", "checklists", "reminders"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "tags": ["google", "workspace", "tasks", "todos"]
+    },
+    {
+      "id": "google-contacts",
+      "name": "Google Contacts",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "contacts",
+      "description": "Search and manage contacts and people directory entries in Google Contacts.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://contacts.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/contacts.readonly"],
+        "requires_approval_protocol": true
+      },
+      "capabilities": ["contacts", "people", "address_book", "directory"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "tags": ["google", "workspace", "contacts", "people"]
+    },
+    {
+      "id": "google-chat",
+      "name": "Google Chat",
+      "provider": "google",
+      "family": "google_workspace",
+      "category": "chat",
+      "description": "Read and post messages in Google Chat spaces and threads.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://chat.mcp.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/chat.messages"],
+        "requires_approval_protocol": true
+      },
+      "capabilities": ["chat", "spaces", "team_messages", "google_chat"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/workspace/guides/configure-mcp-servers",
+      "tags": ["google", "workspace", "chat", "messaging"]
+    },
+    {
+      "id": "google-bigquery",
+      "name": "Google BigQuery",
+      "provider": "google",
+      "family": "infrastructure",
+      "category": "database",
+      "description": "Query datasets, inspect schemas, and run analytics in Google BigQuery via Google's official MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://bigquery.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "scopes": ["https://www.googleapis.com/auth/bigquery.readonly"]
+      },
+      "capabilities": ["bigquery", "sql", "warehouse", "datasets", "analytics"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://cloud.google.com/bigquery/docs",
+      "tags": ["google", "gcp", "bigquery", "sql", "analytics"]
+    },
+    {
+      "id": "google-maps",
+      "name": "Google Maps",
+      "provider": "google",
+      "family": "search_and_data",
+      "category": "maps",
+      "description": "Search places, routes, geocoding, and location grounding via Google Maps official MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mapstools.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "api_key",
+        "header_name": "X-Goog-Api-Key",
+        "obtain_url": "https://console.cloud.google.com/google/maps-apis/credentials"
+      },
+      "capabilities": ["maps", "places", "directions", "nearby", "location", "geocoding"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com/maps",
+      "tags": ["google", "maps", "places", "location"]
+    },
+    {
+      "id": "google-developer-knowledge",
+      "name": "Google Developer Knowledge",
+      "provider": "google",
+      "family": "development",
+      "category": "documentation",
+      "description": "Search official Google Cloud, Android, Firebase, and Chrome developer documentation.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://developerknowledge.googleapis.com/mcp"
+      },
+      "auth": {
+        "type": "api_key",
+        "header_name": "X-Goog-Api-Key",
+        "obtain_url": "https://console.cloud.google.com/apis/credentials"
+      },
+      "capabilities": ["google_docs", "gcp_docs", "android_docs", "firebase_docs", "developer_knowledge"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.google.com",
+      "tags": ["google", "documentation", "gcp", "firebase", "android"]
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "provider": "linear",
+      "family": "development",
+      "category": "issues",
+      "description": "Search, create, update, and triage issues, projects, cycles, and comments in Linear.",
+      "icon": "https://linear.app/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.linear.app/mcp"
+      },
+      "auth": {
+        "type": "oauth2",
+        "instructions": "Sign in with Linear OAuth to access your workspace issues, projects, and cycles."
+      },
+      "capabilities": [
+        "issues",
+        "tickets",
+        "projects",
+        "cycles",
+        "sprint",
+        "bugs",
+        "roadmap",
+        "triage",
+        "linear"
+      ],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://linear.app/docs/mcp",
+      "homepage_url": "https://linear.app",
+      "tags": ["linear", "issues", "project-management", "sprint", "bugs"],
+      "featured": true
+    },
+    {
+      "id": "instabox",
+      "name": "InstaBox",
+      "provider": "instabox",
+      "family": "infrastructure",
+      "category": "sandboxes",
+      "description": "Spin up fast Firecracker Linux MicroVMs, execute commands, manage files, expose ports, and take snapshots via InstaBox's official MCP server.",
+      "icon": "https://instabox.sh/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://api.instabox.sh/mcp"
+      },
+      "auth": {
+        "type": "api_key",
+        "header_name": "X-API-Key",
+        "obtain_url": "https://instabox.sh",
+        "instructions": "Create an InstaBox API key in your InstaBox dashboard and paste it here. Sent as X-API-Key."
+      },
+      "capabilities": [
+        "sandbox",
+        "sandboxes",
+        "microvm",
+        "firecracker",
+        "linux",
+        "vm",
+        "exec",
+        "snapshots",
+        "code_execution",
+        "ports",
+        "instabox"
+      ],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "approval"
+      },
+      "docs_url": "https://instabox.sh",
+      "homepage_url": "https://instabox.sh",
+      "tags": ["instabox", "microvm", "firecracker", "sandbox", "linux", "cloud"],
+      "featured": true
+    },
+    {
+      "id": "github",
+      "name": "GitHub",
+      "provider": "github",
+      "family": "development",
+      "category": "code",
+      "description": "Inspect repositories, pull requests, issues, code search, and GitHub Actions via GitHub's official remote MCP server.",
+      "icon": "https://github.githubassets.com/favicons/favicon.svg",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://api.githubcopilot.com/mcp/"
+      },
+      "auth": {
+        "type": "oauth2",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://github.com/settings/tokens",
+        "instructions": "Sign in with GitHub OAuth or provide a fine-grained Personal Access Token."
+      },
+      "capabilities": [
+        "repos",
+        "repositories",
+        "pull_requests",
+        "prs",
+        "issues",
+        "commits",
+        "actions",
+        "code_search",
+        "github"
+      ],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://github.com/github/github-mcp-server",
+      "homepage_url": "https://github.com",
+      "tags": ["github", "git", "code", "pull-requests", "issues", "ci"],
+      "featured": true
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "provider": "gitlab",
+      "family": "development",
+      "category": "code",
+      "description": "Access GitLab repositories, merge requests, issues, and CI/CD pipelines via GitLab's official MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://gitlab.com/api/v4/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["gitlab", "merge_requests", "pipelines", "repos", "issues"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/",
+      "homepage_url": "https://gitlab.com",
+      "tags": ["gitlab", "git", "ci", "merge-requests"]
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "provider": "sentry",
+      "family": "development",
+      "category": "monitoring",
+      "description": "Inspect errors, stack traces, releases, and performance issues in Sentry.",
+      "icon": "https://sentry.io/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.sentry.dev/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["errors", "crashes", "exceptions", "stack_traces", "releases", "monitoring", "sentry"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://docs.sentry.io/product/sentry-mcp/",
+      "homepage_url": "https://sentry.io",
+      "tags": ["sentry", "errors", "observability", "monitoring"],
+      "featured": true
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "provider": "vercel",
+      "family": "infrastructure",
+      "category": "hosting",
+      "description": "Manage deployments, projects, build logs, domains, and environment settings on Vercel.",
+      "icon": "https://vercel.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.vercel.com"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["deployments", "hosting", "build_logs", "domains", "preview_urls", "vercel"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://vercel.com/docs/mcp/vercel-mcp",
+      "homepage_url": "https://vercel.com",
+      "tags": ["vercel", "hosting", "deployments", "frontend"],
+      "featured": true
+    },
+    {
+      "id": "cloudflare-bindings",
+      "name": "Cloudflare Workers & Bindings",
+      "provider": "cloudflare",
+      "family": "infrastructure",
+      "category": "cloud",
+      "description": "Manage Cloudflare Workers, KV namespaces, R2 buckets, D1 databases, and Hyperdrive bindings.",
+      "icon": "https://www.cloudflare.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://bindings.mcp.cloudflare.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["cloudflare", "workers", "r2", "kv", "d1", "bindings", "edge"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
+      "homepage_url": "https://cloudflare.com",
+      "tags": ["cloudflare", "workers", "r2", "kv", "d1", "cloud"],
+      "featured": true
+    },
+    {
+      "id": "cloudflare-docs",
+      "name": "Cloudflare Docs",
+      "provider": "cloudflare",
+      "family": "development",
+      "category": "documentation",
+      "description": "Search and query official Cloudflare developer documentation.",
+      "icon": "https://www.cloudflare.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://docs.mcp.cloudflare.com/mcp"
+      },
+      "auth": {
+        "type": "none"
+      },
+      "capabilities": ["cloudflare_docs", "documentation", "workers_docs"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.cloudflare.com/mcp",
+      "homepage_url": "https://developers.cloudflare.com",
+      "tags": ["cloudflare", "documentation"]
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "provider": "supabase",
+      "family": "infrastructure",
+      "category": "database",
+      "description": "Manage Supabase projects, Postgres tables, migrations, edge functions, and logs.",
+      "icon": "https://supabase.com/favicon/favicon-32x32.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.supabase.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["supabase", "postgres", "sql", "database", "migrations", "edge_functions"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://supabase.com/docs/guides/getting-started/mcp",
+      "homepage_url": "https://supabase.com",
+      "tags": ["supabase", "postgres", "database", "sql", "backend"],
+      "featured": true
+    },
+    {
+      "id": "neon",
+      "name": "Neon Postgres",
+      "provider": "neon",
+      "family": "infrastructure",
+      "category": "database",
+      "description": "Manage Neon serverless Postgres projects, database branches, and SQL queries.",
+      "icon": "https://neon.tech/favicon/favicon.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.neon.tech/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["neon", "postgres", "sql", "database", "branches"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://neon.tech/docs/ai/neon-mcp-server",
+      "homepage_url": "https://neon.tech",
+      "tags": ["neon", "postgres", "database", "sql"]
+    },
+    {
+      "id": "planetscale",
+      "name": "PlanetScale",
+      "provider": "planetscale",
+      "family": "infrastructure",
+      "category": "database",
+      "description": "Inspect PlanetScale databases, branches, schemas, deploy requests, and query insights.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.psdb.dev/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["planetscale", "mysql", "postgres", "database", "branches", "insights"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://planetscale.com/docs/concepts/mcp-server",
+      "homepage_url": "https://planetscale.com",
+      "tags": ["planetscale", "database", "sql", "mysql", "postgres"]
+    },
+    {
+      "id": "digitalocean",
+      "name": "DigitalOcean",
+      "provider": "digitalocean",
+      "family": "infrastructure",
+      "category": "cloud",
+      "description": "Manage DigitalOcean Droplets, App Platform, Kubernetes, and managed databases.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.digitalocean.com/mcp"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://cloud.digitalocean.com/account/api/tokens"
+      },
+      "capabilities": ["digitalocean", "droplets", "cloud", "app_platform", "databases"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.digitalocean.com",
+      "tags": ["digitalocean", "cloud", "infrastructure", "droplets"]
+    },
+    {
+      "id": "render",
+      "name": "Render",
+      "provider": "render",
+      "family": "infrastructure",
+      "category": "hosting",
+      "description": "Inspect and manage Render services, deploys, logs, and databases.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.render.com/mcp"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://dashboard.render.com/u/settings#api-keys"
+      },
+      "capabilities": ["render", "hosting", "deploys", "logs", "services"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://render.com/docs/mcp-server",
+      "homepage_url": "https://render.com",
+      "tags": ["render", "hosting", "cloud", "deploys"]
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "provider": "figma",
+      "family": "development",
+      "category": "design",
+      "description": "Inspect Figma frames, design tokens, components, and screenshots via Figma's official MCP server.",
+      "icon": "https://static.figma.com/app/icon/1/favicon.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.figma.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["figma", "design", "frames", "components", "tokens", "ui", "screenshots"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://help.figma.com/hc/en-us/articles/32132100833559",
+      "homepage_url": "https://figma.com",
+      "tags": ["figma", "design", "ui", "components"],
+      "featured": true
+    },
+    {
+      "id": "expo",
+      "name": "Expo",
+      "provider": "expo",
+      "family": "development",
+      "category": "mobile",
+      "description": "Access Expo & EAS docs, builds, submissions, and React Native project workflows via Expo's official MCP server.",
+      "icon": "https://expo.dev/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.expo.dev/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["expo", "eas", "react_native", "mobile_builds", "ios", "android"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://docs.expo.dev/eas/ai/mcp/",
+      "homepage_url": "https://expo.dev",
+      "tags": ["expo", "react-native", "mobile", "eas"],
+      "featured": true
+    },
+    {
+      "id": "atlassian",
+      "name": "Atlassian (Jira & Confluence)",
+      "provider": "atlassian",
+      "family": "development",
+      "category": "issues",
+      "description": "Search and manage Jira issues and Confluence pages via Atlassian's official Rovo MCP server.",
+      "icon": "https://wac-cdn.atlassian.com/assets/img/favicons/atlassian/favicon.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.atlassian.com/v1/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["jira", "confluence", "atlassian", "tickets", "wiki", "sprints"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.atlassian.com",
+      "tags": ["atlassian", "jira", "confluence", "project-management"]
+    },
+    {
+      "id": "context7",
+      "name": "Context7 Docs",
+      "provider": "upstash",
+      "family": "development",
+      "category": "documentation",
+      "description": "Fetch up-to-date, version-specific documentation and code examples for any library or framework.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.context7.com/mcp"
+      },
+      "auth": {
+        "type": "optional_api_key",
+        "header_name": "CONTEXT7_API_KEY",
+        "obtain_url": "https://context7.com/dashboard"
+      },
+      "capabilities": ["library_docs", "sdk_docs", "api_docs", "code_examples", "context7"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://context7.com",
+      "tags": ["docs", "documentation", "libraries", "context7"]
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "provider": "cognition",
+      "family": "development",
+      "category": "documentation",
+      "description": "Explore architecture docs and ask questions about public GitHub repositories.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.deepwiki.com/mcp"
+      },
+      "auth": {
+        "type": "none"
+      },
+      "capabilities": ["repo_wiki", "architecture", "open_source_docs", "deepwiki"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://deepwiki.com",
+      "tags": ["wiki", "github", "documentation", "architecture"]
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "provider": "postman",
+      "family": "development",
+      "category": "api",
+      "description": "Access Postman workspaces, collections, environments, and API specifications.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.postman.com/mcp"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://go.postman.co/settings/me/api-keys"
+      },
+      "capabilities": ["postman", "api_collections", "openapi", "requests"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.postman.com",
+      "tags": ["postman", "api", "testing", "collections"]
+    },
+    {
+      "id": "datadog",
+      "name": "Datadog",
+      "provider": "datadog",
+      "family": "infrastructure",
+      "category": "monitoring",
+      "description": "Query Datadog logs, metrics, monitors, incidents, and traces.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.datadoghq.com/api/unstable/mcp-server/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["datadog", "logs", "metrics", "apm", "monitors", "incidents"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.datadoghq.com",
+      "tags": ["datadog", "monitoring", "logs", "observability"]
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "provider": "huggingface",
+      "family": "development",
+      "category": "ai",
+      "description": "Search models, datasets, Spaces, and papers on Hugging Face Hub.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://huggingface.co/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["models", "datasets", "spaces", "papers", "ml", "huggingface"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://huggingface.co",
+      "tags": ["huggingface", "ai", "ml", "models", "datasets"]
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "provider": "notion",
+      "family": "knowledge",
+      "category": "notes",
+      "description": "Search, read, create, and update Notion pages, databases, and comments via Notion's official MCP server.",
+      "icon": "https://www.notion.so/images/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.notion.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["notion", "pages", "wiki", "notes", "databases", "docs"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.notion.com/docs/mcp",
+      "homepage_url": "https://notion.so",
+      "tags": ["notion", "notes", "wiki", "knowledge", "databases"],
+      "featured": true
+    },
+    {
+      "id": "asana",
+      "name": "Asana",
+      "provider": "asana",
+      "family": "knowledge",
+      "category": "tasks",
+      "description": "Manage tasks, projects, portfolios, and comments in Asana.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.asana.com/sse"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["asana", "tasks", "projects", "workflows"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://asana.com",
+      "tags": ["asana", "tasks", "project-management"]
+    },
+    {
+      "id": "monday",
+      "name": "Monday.com",
+      "provider": "monday",
+      "family": "knowledge",
+      "category": "tasks",
+      "description": "Read and update Monday.com boards, items, columns, and updates.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.monday.com/sse"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["monday", "boards", "items", "tasks"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://monday.com",
+      "tags": ["monday", "boards", "project-management"]
+    },
+    {
+      "id": "box",
+      "name": "Box",
+      "provider": "box",
+      "family": "knowledge",
+      "category": "storage",
+      "description": "Search, inspect, and summarize files stored in Box.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.box.com"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["box", "files", "documents", "storage"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.box.com",
+      "tags": ["box", "files", "storage"]
+    },
+    {
+      "id": "miro",
+      "name": "Miro",
+      "provider": "miro",
+      "family": "knowledge",
+      "category": "whiteboard",
+      "description": "Read and create sticky notes, diagrams, and frames on Miro boards.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.miro.com/"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["miro", "whiteboard", "diagrams", "sticky_notes", "boards"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://miro.com",
+      "tags": ["miro", "whiteboard", "diagrams"]
+    },
+    {
+      "id": "airtable",
+      "name": "Airtable",
+      "provider": "airtable",
+      "family": "knowledge",
+      "category": "databases",
+      "description": "Query and update Airtable bases, tables, and records.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.airtable.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["airtable", "bases", "tables", "records", "spreadsheets"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://airtable.com",
+      "tags": ["airtable", "tables", "database"]
+    },
+    {
+      "id": "slack",
+      "name": "Slack",
+      "provider": "slack",
+      "family": "communication",
+      "category": "chat",
+      "description": "Search messages, read channels and threads, and post updates in Slack via Slack's official MCP server.",
+      "icon": "https://a.slack-edge.com/80588/marketing/img/meta/favicon-32.png",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.slack.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["slack", "channels", "messages", "threads", "dm", "team_chat"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://docs.slack.dev/ai/mcp-server/",
+      "homepage_url": "https://slack.com",
+      "tags": ["slack", "chat", "messaging", "communication"],
+      "featured": true
+    },
+    {
+      "id": "intercom",
+      "name": "Intercom",
+      "provider": "intercom",
+      "family": "communication",
+      "category": "support",
+      "description": "Search customer conversations, contacts, and help center articles in Intercom.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.intercom.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["intercom", "support", "conversations", "customers", "tickets"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.intercom.com",
+      "tags": ["intercom", "support", "customer-service"]
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "provider": "stripe",
+      "family": "business",
+      "category": "payments",
+      "description": "Inspect customers, subscriptions, invoices, payment intents, and balances in Stripe.",
+      "icon": "https://stripe.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.stripe.com"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["stripe", "payments", "invoices", "subscriptions", "customers", "billing", "refunds"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://docs.stripe.com/mcp",
+      "homepage_url": "https://stripe.com",
+      "tags": ["stripe", "payments", "billing", "subscriptions", "invoices"],
+      "featured": true
+    },
+    {
+      "id": "revenuecat",
+      "name": "RevenueCat",
+      "provider": "revenuecat",
+      "family": "business",
+      "category": "subscriptions",
+      "description": "Inspect mobile subscriptions, offerings, entitlements, charts, and customer revenue in RevenueCat.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.revenuecat.ai/mcp"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://app.revenuecat.com/settings/api-keys"
+      },
+      "capabilities": ["revenuecat", "subscriptions", "entitlements", "offerings", "iap", "mrr", "revenue"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://www.revenuecat.com/docs/tools/mcp",
+      "homepage_url": "https://www.revenuecat.com",
+      "tags": ["revenuecat", "subscriptions", "iap", "mobile", "billing"],
+      "featured": true
+    },
+    {
+      "id": "hubspot",
+      "name": "HubSpot",
+      "provider": "hubspot",
+      "family": "business",
+      "category": "crm",
+      "description": "Search and manage CRM contacts, companies, deals, and tickets in HubSpot.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.hubspot.com/anthropic"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["hubspot", "crm", "contacts", "deals", "companies", "sales"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.hubspot.com",
+      "tags": ["hubspot", "crm", "sales", "contacts"]
+    },
+    {
+      "id": "paypal",
+      "name": "PayPal",
+      "provider": "paypal",
+      "family": "business",
+      "category": "payments",
+      "description": "Manage PayPal orders, invoices, subscriptions, and disputes.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.paypal.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["paypal", "payments", "invoices", "orders"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.paypal.com",
+      "tags": ["paypal", "payments", "billing"]
+    },
+    {
+      "id": "square",
+      "name": "Square",
+      "provider": "square",
+      "family": "business",
+      "category": "payments",
+      "description": "Access Square catalog, orders, payments, inventory, and customers.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.squareup.com/sse"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["square", "payments", "pos", "orders", "inventory"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://squareup.com",
+      "tags": ["square", "payments", "commerce"]
+    },
+    {
+      "id": "shopify-dev",
+      "name": "Shopify Dev",
+      "provider": "shopify",
+      "family": "business",
+      "category": "commerce",
+      "description": "Query Shopify Admin GraphQL schemas, Liquid docs, and Polaris components.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.shopify.dev/mcp"
+      },
+      "auth": {
+        "type": "none"
+      },
+      "capabilities": ["shopify", "ecommerce", "graphql", "storefront", "docs"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://shopify.dev",
+      "tags": ["shopify", "commerce", "docs"]
+    },
+    {
+      "id": "paddle",
+      "name": "Paddle",
+      "provider": "paddle",
+      "family": "business",
+      "category": "payments",
+      "description": "Inspect Paddle products, prices, subscriptions, and transactions.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.paddle.com/mcp"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://vendors.paddle.com/authentication-v2"
+      },
+      "capabilities": ["paddle", "billing", "subscriptions", "transactions"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.paddle.com",
+      "tags": ["paddle", "billing", "payments"]
+    },
+    {
+      "id": "webflow",
+      "name": "Webflow",
+      "provider": "webflow",
+      "family": "business",
+      "category": "cms",
+      "description": "Manage Webflow sites, CMS collections, items, and publishing.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.webflow.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["webflow", "cms", "sites", "publishing"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://webflow.com",
+      "tags": ["webflow", "cms", "websites"]
+    },
+    {
+      "id": "zapier",
+      "name": "Zapier",
+      "provider": "zapier",
+      "family": "business",
+      "category": "automation",
+      "description": "Trigger Zapier actions and connect thousands of long-tail SaaS apps via Zapier MCP.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.zapier.com/api/mcp/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["zapier", "automation", "workflows", "zaps", "integrations"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://zapier.com",
+      "tags": ["zapier", "automation", "workflows"]
+    },
+    {
+      "id": "posthog",
+      "name": "PostHog",
+      "provider": "posthog",
+      "family": "search_and_data",
+      "category": "analytics",
+      "description": "Query product analytics, funnels, feature flags, insights, and errors in PostHog.",
+      "icon": "https://posthog.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.posthog.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["posthog", "analytics", "funnels", "feature_flags", "insights", "retention"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://posthog.com/docs/model-context-protocol",
+      "homepage_url": "https://posthog.com",
+      "tags": ["posthog", "analytics", "feature-flags", "product"],
+      "featured": true
+    },
+    {
+      "id": "amplitude",
+      "name": "Amplitude",
+      "provider": "amplitude",
+      "family": "search_and_data",
+      "category": "analytics",
+      "description": "Explore Amplitude charts, cohorts, experiments, and product metrics.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.amplitude.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["amplitude", "analytics", "charts", "cohorts", "metrics"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://amplitude.com",
+      "tags": ["amplitude", "analytics", "metrics"]
+    },
+    {
+      "id": "exa",
+      "name": "Exa Search",
+      "provider": "exa",
+      "family": "search_and_data",
+      "category": "search",
+      "description": "Semantic web search, research, and code/company lookup via Exa's official MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.exa.ai/mcp"
+      },
+      "auth": {
+        "type": "optional_api_key",
+        "header_name": "x-api-key",
+        "obtain_url": "https://dashboard.exa.ai/api-keys"
+      },
+      "capabilities": ["web_search", "research", "semantic_search", "exa"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://exa.ai",
+      "tags": ["exa", "search", "web", "research"]
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl",
+      "provider": "firecrawl",
+      "family": "search_and_data",
+      "category": "scraping",
+      "description": "Scrape, crawl, map, and extract structured markdown/JSON from websites.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.firecrawl.dev/mcp"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://www.firecrawl.dev/app/api-keys"
+      },
+      "capabilities": ["scrape", "crawl", "extract", "web_scraping", "firecrawl"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://www.firecrawl.dev",
+      "tags": ["firecrawl", "scraping", "crawling", "web"]
+    },
+    {
+      "id": "tavily",
+      "name": "Tavily Search",
+      "provider": "tavily",
+      "family": "search_and_data",
+      "category": "search",
+      "description": "Real-time AI web search and content extraction via Tavily's official MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.tavily.com/mcp/"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://app.tavily.com/home"
+      },
+      "capabilities": ["web_search", "news", "extract", "tavily"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://tavily.com",
+      "tags": ["tavily", "search", "web"]
+    },
+    {
+      "id": "brave-search",
+      "name": "Brave Search",
+      "provider": "brave",
+      "family": "search_and_data",
+      "category": "search",
+      "description": "Local stdio MCP server for web and local search using the Brave Search API.",
+      "support_tier": "local_helper",
+      "transport": {
+        "type": "local_mcp",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-brave-search"]
+      },
+      "auth": {
+        "type": "api_key",
+        "env_var": "BRAVE_API_KEY",
+        "obtain_url": "https://brave.com/search/api/"
+      },
+      "capabilities": ["web_search", "local_search", "brave"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://brave.com/search/api/",
+      "tags": ["brave", "search", "web", "local"]
+    },
+    {
+      "id": "filesystem",
+      "name": "Local Filesystem",
+      "provider": "modelcontextprotocol",
+      "family": "personal",
+      "category": "files",
+      "description": "Read and write files in explicitly allowed local directories via the official MCP filesystem server.",
+      "support_tier": "local_helper",
+      "transport": {
+        "type": "local_mcp",
+        "command": "npx",
+        "args": ["-y", "@modelcontextprotocol/server-filesystem", "."]
+      },
+      "auth": {
+        "type": "none"
+      },
+      "capabilities": ["local_files", "filesystem", "read_file", "write_file", "directories"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://github.com/modelcontextprotocol/servers",
+      "tags": ["filesystem", "files", "local"]
+    },
+    {
+      "id": "playwright",
+      "name": "Playwright Browser",
+      "provider": "microsoft",
+      "family": "personal",
+      "category": "browser",
+      "description": "Automate browser navigation, screenshots, and web inspection via Microsoft's official Playwright MCP server.",
+      "support_tier": "local_helper",
+      "transport": {
+        "type": "local_mcp",
+        "command": "npx",
+        "args": ["-y", "@playwright/mcp@latest"]
+      },
+      "auth": {
+        "type": "none"
+      },
+      "capabilities": ["browser", "playwright", "screenshots", "web_automation", "testing"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://github.com/microsoft/playwright-mcp",
+      "tags": ["playwright", "browser", "automation", "local"]
+    },
+    {
+      "id": "firebase",
+      "name": "Firebase",
+      "provider": "google",
+      "family": "infrastructure",
+      "category": "backend",
+      "description": "Manage Firebase projects, Auth, Firestore, Crashlytics, Remote Config, App Hosting, and Cloud Messaging via Google's official Firebase MCP server.",
+      "icon": "https://firebase.google.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "local_mcp",
+        "command": "npx",
+        "args": ["-y", "firebase-tools@latest", "mcp"]
+      },
+      "auth": {
+        "type": "none",
+        "instructions": "Run `firebase login` locally so the Firebase CLI has active credentials."
+      },
+      "capabilities": ["firebase", "firestore", "crashlytics", "remote_config", "auth", "push_notifications", "app_hosting"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://firebase.google.com/docs/cli/mcp-server",
+      "homepage_url": "https://firebase.google.com",
+      "tags": ["firebase", "google", "firestore", "crashlytics", "mobile", "backend"],
+      "featured": true
+    },
+    {
+      "id": "chrome-devtools",
+      "name": "Chrome DevTools",
+      "provider": "google",
+      "family": "development",
+      "category": "browser",
+      "description": "Inspect live Chrome tabs, console logs, network requests, DOM, and performance traces via Google's official Chrome DevTools MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "local_mcp",
+        "command": "npx",
+        "args": ["-y", "chrome-devtools-mcp@latest"]
+      },
+      "auth": {
+        "type": "none"
+      },
+      "capabilities": ["chrome", "devtools", "console_logs", "network_requests", "performance", "browser"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://github.com/ChromeDevTools/chrome-devtools-mcp",
+      "tags": ["chrome", "devtools", "browser", "debugging", "google"]
+    },
+    {
+      "id": "resend",
+      "name": "Resend",
+      "provider": "resend",
+      "family": "communication",
+      "category": "email",
+      "description": "Send transactional emails, inspect inbound mail, and manage audiences, broadcasts, and domains via Resend's official MCP server.",
+      "icon": "https://resend.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.resend.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["transactional_email", "resend", "email_send", "audiences", "domains"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://resend.com/docs/knowledge-base/mcp-server",
+      "homepage_url": "https://resend.com",
+      "tags": ["resend", "email", "transactional", "domains"]
+    },
+    {
+      "id": "mobile-mcp",
+      "name": "Mobile MCP (iOS & Android)",
+      "provider": "mobilenext",
+      "family": "development",
+      "category": "mobile",
+      "description": "Automate iOS Simulators, Android Emulators, and physical devices via Mobile MCP.",
+      "support_tier": "local_helper",
+      "transport": {
+        "type": "local_mcp",
+        "command": "npx",
+        "args": ["-y", "@mobilenext/mobile-mcp@latest"]
+      },
+      "auth": {
+        "type": "none"
+      },
+      "capabilities": ["mobile_automation", "ios_simulator", "android_emulator", "screenshots", "ui_testing"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://github.com/mobile-next/mobile-mcp",
+      "tags": ["mobile", "ios", "android", "simulator", "emulator", "testing"]
+    },
+    {
+      "id": "phase",
+      "name": "Phase Secrets",
+      "provider": "phase",
+      "family": "infrastructure",
+      "category": "secrets",
+      "description": "Manage application secrets and environment configurations via Phase's REST API.",
+      "icon": "https://phase.dev/favicon.ico",
+      "support_tier": "api_connector",
+      "transport": {
+        "type": "rest",
+        "base_url": "https://api.phase.dev/v1",
+        "operations": [
+          {
+            "name": "list_secrets",
+            "method": "GET",
+            "path": "/secrets/",
+            "description": "List encrypted/decrypted secrets for an app environment",
+            "read_only": true
+          },
+          {
+            "name": "upsert_secrets",
+            "method": "POST",
+            "path": "/secrets/",
+            "description": "Create or update secrets in an app environment",
+            "read_only": false
+          },
+          {
+            "name": "delete_secrets",
+            "method": "DELETE",
+            "path": "/secrets/",
+            "description": "Delete secrets from an app environment",
+            "read_only": false,
+            "destructive": true
+          }
+        ]
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "obtain_url": "https://console.phase.dev",
+        "instructions": "Provide a Phase service token (pss_service:v2:...) or user token. For self-hosted Phase, override the base URL."
+      },
+      "capabilities": ["secrets", "env_vars", "phase", "configuration"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://phase.dev",
+      "tags": ["phase", "secrets", "env", "security", "infrastructure"]
+    },
+    {
+      "id": "cloudflare-observability",
+      "name": "Cloudflare Observability",
+      "provider": "cloudflare",
+      "family": "infrastructure",
+      "category": "monitoring",
+      "description": "Query Workers logs, traces, and metrics via Cloudflare's official Observability MCP server.",
+      "icon": "https://www.cloudflare.com/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://observability.mcp.cloudflare.com/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["cloudflare", "workers_logs", "observability", "traces", "monitoring"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "disabled",
+        "delete": "disabled"
+      },
+      "docs_url": "https://developers.cloudflare.com/agents/model-context-protocol/mcp-servers-for-cloudflare/",
+      "homepage_url": "https://cloudflare.com",
+      "tags": ["cloudflare", "observability", "logs", "workers"]
+    },
+    {
+      "id": "upstash",
+      "name": "Upstash",
+      "provider": "upstash",
+      "family": "infrastructure",
+      "category": "database",
+      "description": "Manage Upstash Redis databases, QStash queues, and Vector indexes via Upstash's official MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "local_mcp",
+        "command": "npx",
+        "args": ["-y", "@upstash/mcp-server", "run"]
+      },
+      "auth": {
+        "type": "api_key",
+        "env_var": "UPSTASH_API_KEY",
+        "obtain_url": "https://console.upstash.com/account/api"
+      },
+      "capabilities": ["redis", "upstash", "qstash", "vector", "cache"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://upstash.com",
+      "tags": ["upstash", "redis", "cache", "queues", "database"]
+    },
+    {
+      "id": "turso",
+      "name": "Turso",
+      "provider": "turso",
+      "family": "infrastructure",
+      "category": "database",
+      "description": "Manage Turso libSQL databases, organizations, and SQL queries via Turso's official MCP server.",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "https://mcp.turso.tech/mcp"
+      },
+      "auth": {
+        "type": "oauth2"
+      },
+      "capabilities": ["sqlite", "libsql", "turso", "database", "sql"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "homepage_url": "https://turso.tech",
+      "tags": ["turso", "sqlite", "libsql", "database"]
+    },
+    {
+      "id": "home-assistant",
+      "name": "Home Assistant",
+      "provider": "home-assistant",
+      "family": "personal",
+      "category": "smart_home",
+      "description": "Inspect entities, sensors, automations, and control smart home devices via Home Assistant's official MCP Server integration.",
+      "icon": "https://www.home-assistant.io/images/favicon.ico",
+      "support_tier": "official_mcp",
+      "transport": {
+        "type": "mcp",
+        "url": "http://homeassistant.local:8123/mcp_server/sse"
+      },
+      "auth": {
+        "type": "bearer",
+        "header_name": "Authorization",
+        "header_prefix": "Bearer ",
+        "instructions": "Enable the built-in Model Context Protocol Server integration in Home Assistant and create a Long-Lived Access Token."
+      },
+      "capabilities": ["home_assistant", "smart_home", "devices", "sensors", "automations"],
+      "default_permissions": {
+        "read": "allowed",
+        "write": "approval",
+        "delete": "disabled"
+      },
+      "docs_url": "https://www.home-assistant.io/integrations/mcp_server/",
+      "homepage_url": "https://www.home-assistant.io",
+      "tags": ["home-assistant", "smart-home", "iot", "local"]
+    }
+  ]
+}

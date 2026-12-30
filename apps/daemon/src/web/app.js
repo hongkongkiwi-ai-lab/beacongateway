@@ -4,13 +4,14 @@ const needsAttention = (s) =>
 let lastAttention = new Set();
 let currentPolicy = {};
 const groups = {
-  Gateway: ['Servers', 'Peers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
+  Gateway: ['Marketplace', 'Servers', 'Peers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
   Access: ['Clients', 'Credentials', 'Approvals'],
   Routing: ['Portals', 'Spaces', 'Feature sets', 'Workspaces'],
   System: ['Logs', 'Configuration', 'Diagnostics'],
 };
 
 const subtitles = {
+  Marketplace: 'One-click official MCP connectors, multi-account setup, and per-account permissions.',
   Servers: 'Manage installed MCP servers, accounts, OAuth connections and endpoints.',
   Peers: 'Multi-node peer-to-peer mesh, pairing, encrypted secret sync, and server placement.',
   Catalog: 'Browse and install servers from the registry catalog.',
@@ -941,6 +942,7 @@ function serverDialog(s, p, path, managed, paths) {
 }
 
 const queries = {
+  Marketplace: 'manage.connectors-catalog',
   Servers: 'servers.list',
   Peers: 'manage.peers',
   Catalog: 'registry.list',
@@ -964,7 +966,7 @@ async function render(ticket) {
     method = queries[current];
   const data = await api(
     method,
-    ['Servers', 'Logs', 'Feature sets', 'Workspaces', 'Built-ins'].includes(current)
+    ['Marketplace', 'Servers', 'Logs', 'Feature sets', 'Workspaces', 'Built-ins'].includes(current)
       ? sp
       : {}
   );
@@ -1280,7 +1282,7 @@ async function render(ticket) {
               invite_code: d.invite_code,
               sync_secrets: !!d.sync_secrets,
             }),
-          { sync_secrets: true },
+          { sync_secrets: false },
           'Paste the beacon-pair:// code generated on the remote node.'
         )
       ),
@@ -2068,6 +2070,159 @@ async function render(ticket) {
         ),
         remove('Clear logs', 'manage.clear', { ...sp, server_id: s.server_id }),
       ]);
+  } else if (page === 'Marketplace') {
+    const items = data.connectors || [];
+    const families = data.families || [];
+    const connectedCount = items.reduce((n, c) => n + (c.installed_count || 0), 0);
+    const officialCount = items.filter((c) => c.support_tier === 'official_mcp').length;
+    stats({
+      Connectors: items.length,
+      'Official MCPs': officialCount,
+      'Connected accounts': connectedCount,
+    });
+    setFilters(
+      [['All', ''], ['Connected', '__connected__'], ...families.map((f) => [f.name, f.id])],
+      (r, f) =>
+        f === '__connected__'
+          ? Number(r.dataset.connected || 0) > 0
+          : r.dataset.family === f
+    );
+    const permOptions = [
+      ['allowed', 'Allowed'],
+      ['approval', 'Ask approval'],
+      ['disabled', 'Disabled'],
+    ];
+    const scopeOptions = [
+      ['personal', 'Personal'],
+      ['work', 'Work'],
+    ];
+    const connectConnector = (c) => {
+      const authType = c.auth?.type || 'none';
+      const needsKey = ['api_key', 'optional_api_key', 'bearer', 'basic'].includes(authType);
+      const optionalKey = authType === 'optional_api_key';
+      const fields = [
+        ['account_label', 'Account label (optional, e.g. Personal or Work)', 'text', true],
+        ...(needsKey
+          ? [
+              [
+                'credential',
+                (c.auth?.header_name || c.auth?.env_var || 'API Key / Token') +
+                  (optionalKey ? ' (optional)' : ''),
+                'password',
+                optionalKey,
+              ],
+            ]
+          : []),
+        ['account_scope', 'Account scope', scopeOptions],
+        ['read', 'Read operations', permOptions],
+        ['write', 'Write operations', permOptions],
+        ['delete', 'Delete operations', permOptions],
+      ];
+      const hintParts = [];
+      if (c.auth?.instructions) hintParts.push(c.auth.instructions);
+      if (c.auth?.obtain_url) hintParts.push('Get credentials: ' + c.auth.obtain_url);
+      form(
+        (c.installed_count ? 'Add account · ' : 'Connect · ') + c.name,
+        fields,
+        async (d) => {
+          await run('manage.connectors-install', {
+            ...sp,
+            connector_id: c.id,
+            account_label: d.account_label || undefined,
+            credential: d.credential || undefined,
+            account_scope: d.account_scope || 'personal',
+            permissions: {
+              read: d.read || c.default_permissions?.read || 'allowed',
+              write: d.write || c.default_permissions?.write || 'approval',
+              delete: d.delete || c.default_permissions?.delete || 'disabled',
+            },
+          });
+        },
+        {
+          account_scope: 'personal',
+          read: c.default_permissions?.read || 'allowed',
+          write: c.default_permissions?.write || 'approval',
+          delete: c.default_permissions?.delete || 'disabled',
+        },
+        hintParts.join(' · ')
+      );
+    };
+    const editPermissions = (c, acc) => {
+      const p = acc.permissions || c.default_permissions || {};
+      form(
+        'Permissions · ' + acc.name,
+        [
+          ['account_label', 'Account label', 'text', true],
+          ['account_scope', 'Account scope', scopeOptions],
+          ['read', 'Read operations', permOptions],
+          ['write', 'Write operations', permOptions],
+          ['delete', 'Delete operations', permOptions],
+        ],
+        async (d) => {
+          await run('manage.connectors-permissions-set', {
+            server_id: acc.server_id,
+            connector_id: c.id,
+            account_label: d.account_label || undefined,
+            account_scope: d.account_scope || 'personal',
+            permissions: {
+              read: d.read || 'allowed',
+              write: d.write || 'approval',
+              delete: d.delete || 'disabled',
+            },
+          });
+        },
+        {
+          account_label: acc.account_label || '',
+          account_scope: acc.account_scope || 'personal',
+          read: p.read || 'allowed',
+          write: p.write || 'approval',
+          delete: p.delete || 'disabled',
+        },
+        'BeaconGW enforces these read/write/delete permissions on top of upstream OAuth scopes.'
+      );
+    };
+    for (const c of items) {
+      const tierLabel =
+        c.support_tier === 'official_mcp'
+          ? 'Official MCP'
+          : c.support_tier === 'api_connector'
+            ? 'API Connector'
+            : c.support_tier === 'local_helper'
+              ? 'Local Helper'
+              : 'Community';
+      const accNames = (c.installed_accounts || []).map((a) => a.account_label || a.server_id);
+      const subtitle =
+        [
+          tierLabel,
+          c.provider,
+          c.description,
+          accNames.length ? 'Connected: ' + accNames.join(', ') : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+      const actions = [
+        button('Details', () => view(c.name, c)),
+        ...(c.installed_accounts || []).map((acc) =>
+          button(
+            'Permissions' + (acc.account_label ? ' (' + acc.account_label + ')' : ''),
+            () => editPermissions(c, acc)
+          )
+        ),
+        button(
+          c.installed_count ? 'Add account' : 'Connect',
+          () => connectConnector(c),
+          'primary'
+        ),
+      ];
+      const r = row(
+        c.name,
+        subtitle,
+        actions,
+        c.installed_count ? 'installed' : ''
+      );
+      r.dataset.family = c.family;
+      r.dataset.connected = String(c.installed_count || 0);
+    }
   } else if (page === 'Catalog') {
     const installedCount = data.filter((d) => d.installed).length;
     stats({
