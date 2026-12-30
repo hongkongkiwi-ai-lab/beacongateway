@@ -87,6 +87,31 @@ pub fn builtin_servers() -> Vec<BuiltinServerDescriptor> {
                     "Map the current folder to a feature set so it persists (re-run to rebind).",
                 write: true,
             },
+            BuiltinToolDescriptor {
+                name: "beacongw_discover_connectors",
+                description: "Search BeaconGW's built-in catalog of 67+ official MCP servers and API connectors (Gmail, Calendar, Linear, GitHub, InstaBox, Supabase, Stripe, etc.) with install status.",
+                write: false,
+            },
+            BuiltinToolDescriptor {
+                name: "beacongw_manage_connections",
+                description: "List connected accounts and their status in the Space, or generate an in-chat OAuth / API-key connection link for an unconnected service.",
+                write: false,
+            },
+            BuiltinToolDescriptor {
+                name: "beacongw_wait_for_connection",
+                description: "Wait for a server or connector to finish authenticating and become ready so the conversation can resume automatically.",
+                write: false,
+            },
+            BuiltinToolDescriptor {
+                name: "beacongw_get_tool_schemas",
+                description: "Retrieve full JSON input schemas and annotations for one or more qualified tool names in a single call.",
+                write: false,
+            },
+            BuiltinToolDescriptor {
+                name: "beacongw_execute_tools",
+                description: "Execute one or more authorized backend tools in parallel or sequentially with per-call timing and error isolation.",
+                write: false,
+            },
         ],
     }]
 }

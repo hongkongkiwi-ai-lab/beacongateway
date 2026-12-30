@@ -499,7 +499,30 @@ fn search_with_code(
             annotate(json!({"server":server,"name":name,"summary":desc.chars().take(180).collect::<String>()}))
         })
         .collect();
-    Ok(answer(json!({"matches":hits,"total":found.len()})))
+    let mut payload = json!({"matches":hits,"total":found.len()});
+    // When installed tool matches are sparse, suggest relevant connectors from
+    // BeaconGW's built-in catalog so the AI can offer in-chat connection links.
+    if found.len() < 3 && !q.is_empty() {
+        let suggested: Vec<Value> = beacongw_core::connector::ConnectorCatalog::builtin()
+            .search(&q, None, None)
+            .into_iter()
+            .take(3)
+            .map(|c| {
+                json!({
+                    "connector_id": c.id,
+                    "name": c.name,
+                    "provider": c.provider,
+                    "support_tier": c.support_tier,
+                    "description": c.description,
+                    "hint": "Call beacongw_manage_connections(action='connect', connector_id=...) to connect this service in-chat."
+                })
+            })
+            .collect();
+        if !suggested.is_empty() {
+            payload["suggested_connectors"] = Value::Array(suggested);
+        }
+    }
+    Ok(answer(payload))
 }
 
 impl BeaconGwGatewayHandler {

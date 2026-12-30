@@ -49,6 +49,14 @@ pub struct MetaToolContext {
     /// Space. Optional because some dependency builders / tests don't wire it;
     /// when absent the server defaults to ENABLED with all tools on.
     pub builtin_config_repo: Option<Arc<dyn SpaceBuiltinConfigRepository>>,
+    /// Installed server repository (optional; used by connector discovery & connection status tools).
+    pub installed_server_repo: Option<Arc<dyn beacongw_core::InstalledServerRepository>>,
+    /// Live server manager (optional; used to inspect connection status and wait for OAuth completion).
+    pub server_manager: Option<Arc<crate::pool::ServerManager>>,
+    /// Routing service (optional; used by `beacongw_execute_tools` for parallel tool execution).
+    pub routing_service: Option<Arc<crate::pool::RoutingService>>,
+    /// Gateway state (optional; used to build in-chat OAuth / console connect links from `base_url`).
+    pub gateway_state: Option<Arc<tokio::sync::RwLock<crate::server::GatewayState>>>,
 }
 
 /// Per-request metadata threaded through every tool call.
