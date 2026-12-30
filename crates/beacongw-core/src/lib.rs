@@ -13,6 +13,7 @@
 //! - `event_bus` - Central event distribution system
 
 pub mod application;
+pub mod automation;
 pub mod branding;
 pub mod connector;
 pub mod domain;
