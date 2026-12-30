@@ -321,6 +321,14 @@ impl InstanceKey {
             description: format!("wasm:{}", path.display()),
         }
     }
+
+    /// Create instance key for declarative REST / OpenAPI transport.
+    pub fn rest(space_id: Uuid, base_url: &str) -> Self {
+        Self {
+            space_id,
+            description: format!("rest:{}", base_url),
+        }
+    }
 }
 
 /// Connection state for a server instance.
@@ -418,13 +426,18 @@ pub enum McpClientConnection {
     Http { client: McpClient },
     /// WASM transport - in-process Wasmtime sandbox
     Wasm { client: McpClient },
+    /// Declarative REST / OpenAPI transport - in-process MCP server over HTTP
+    Rest { client: McpClient },
 }
 
 impl McpClientConnection {
     /// Get the MCP client for issuing requests.
     pub fn client(&self) -> Option<&McpClient> {
         match self {
-            Self::Stdio { client } | Self::Http { client } | Self::Wasm { client } => Some(client),
+            Self::Stdio { client }
+            | Self::Http { client }
+            | Self::Wasm { client }
+            | Self::Rest { client } => Some(client),
         }
     }
 
@@ -436,7 +449,10 @@ impl McpClientConnection {
     /// process tree down when the transport (or Beacon Gateway itself) goes away.
     pub async fn shutdown(self) {
         let mut client = match self {
-            Self::Stdio { client } | Self::Http { client } | Self::Wasm { client } => client,
+            Self::Stdio { client }
+            | Self::Http { client }
+            | Self::Wasm { client }
+            | Self::Rest { client } => client,
         };
 
         match client.close_with_timeout(CLIENT_SHUTDOWN_TIMEOUT).await {

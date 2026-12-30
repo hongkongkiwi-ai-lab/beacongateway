@@ -53,6 +53,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
         }
         "connectors-permissions-set" => permissions_set(admin, p).await,
         "connectors-permissions-delete" => permissions_delete(admin, p).await,
+        "connectors-import-openapi" => import_openapi(admin, p).await,
         _ => anyhow::bail!("Unknown connector action: {action}"),
     }
 }
@@ -183,6 +184,7 @@ async fn catalog_install(admin: &Admin, p: &Value) -> Result<Value> {
         env: env_map,
         url: spec.url,
         headers: headers_map,
+        rest_operations: spec.operations,
         inputs: HashMap::new(),
         enable,
     };
@@ -288,6 +290,176 @@ async fn permissions_delete(admin: &Admin, p: &Value) -> Result<Value> {
     Ok(json!({
         "server_id": server_id,
         "removed": removed,
+    }))
+}
+
+async fn import_openapi(admin: &Admin, p: &Value) -> Result<Value> {
+    let spec_raw = if let Some(raw) = p["spec"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+        raw.to_owned()
+    } else if let Some(spec_url) = p["spec_url"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        anyhow::ensure!(
+            spec_url.starts_with("http://") || spec_url.starts_with("https://"),
+            "spec_url must start with http:// or https://"
+        );
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(20))
+            .user_agent(concat!("BeaconGW/", env!("CARGO_PKG_VERSION")))
+            .build()?;
+        let resp = client
+            .get(spec_url)
+            .send()
+            .await
+            .with_context(|| format!("Failed to fetch OpenAPI spec from {spec_url}"))?;
+        anyhow::ensure!(
+            resp.status().is_success(),
+            "Fetching OpenAPI spec returned HTTP {}",
+            resp.status().as_u16()
+        );
+        resp.text().await?
+    } else {
+        anyhow::bail!("Provide either 'spec' (OpenAPI JSON/YAML text) or 'spec_url'");
+    };
+
+    let base_url_override = p["base_url"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let max_operations = p["max_operations"].as_u64().map(|n| n as usize);
+
+    let parsed =
+        beacongw_core::connector::parse_openapi_spec(&spec_raw, base_url_override, max_operations)?;
+
+    // Allow dry-run preview without installing.
+    if p["dry_run"].as_bool().unwrap_or(false) {
+        return Ok(json!({
+            "dry_run": true,
+            "parsed": parsed,
+        }));
+    }
+
+    let raw_id = p["server_id"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| {
+            let slug: String = parsed
+                .title
+                .to_ascii_lowercase()
+                .chars()
+                .map(|c: char| if c.is_ascii_alphanumeric() { c } else { '-' })
+                .collect();
+            let trimmed = slug.trim_matches('-').to_string();
+            if trimmed.is_empty() {
+                "openapi-rest".to_string()
+            } else {
+                trimmed
+            }
+        });
+    let server_id = beacongw_core::UserServerEntry::normalize_server_id(&raw_id);
+    anyhow::ensure!(!server_id.is_empty(), "server_id must not be empty");
+
+    let mut headers_map: HashMap<String, String> = if p["headers"].is_object() {
+        serde_json::from_value(p["headers"].clone()).context("Invalid headers map")?
+    } else {
+        HashMap::new()
+    };
+    if let Some(token) = p["credential"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let header_name = p["auth_header"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Authorization");
+        let prefix = p["auth_prefix"].as_str().unwrap_or("Bearer ");
+        let val = if !prefix.is_empty() && !token.starts_with(prefix) {
+            format!("{prefix}{token}")
+        } else {
+            token.to_string()
+        };
+        headers_map.insert(header_name.to_string(), val);
+    }
+
+    let space_id = resolve_space_id(admin, p["space_id"].as_str()).await?;
+    let enable = p["enable"].as_bool().unwrap_or(true);
+    let display_name = p["name"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| parsed.title.clone());
+
+    let params = beacongw_control::ServersCreateParams {
+        server_id: server_id.clone(),
+        space_id: Some(space_id.clone()),
+        name: Some(display_name),
+        description: parsed.description.clone(),
+        alias: None,
+        icon: None,
+        command: None,
+        args: Vec::new(),
+        env: HashMap::new(),
+        url: Some(parsed.base_url.clone()),
+        headers: headers_map,
+        rest_operations: parsed.operations.clone(),
+        inputs: HashMap::new(),
+        enable,
+    };
+
+    let created = handlers::servers_create(&admin.control, params)
+        .await
+        .map_err(|e| anyhow::anyhow!(e.message))?;
+
+    let permissions: CapabilityPermissions = if !p["permissions"].is_null() {
+        serde_json::from_value(p["permissions"].clone()).context("Invalid permissions")?
+    } else {
+        CapabilityPermissions::default()
+    };
+    let account_scope: AccountScope = if !p["account_scope"].is_null() {
+        serde_json::from_value(p["account_scope"].clone()).context("Invalid account_scope")?
+    } else {
+        AccountScope::default()
+    };
+    let account_label = p["account_label"]
+        .as_str()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_owned();
+
+    {
+        let _lock = admin.lock.lock().await;
+        let mut store = load_permissions(admin).await?;
+        store.insert(
+            server_id.clone(),
+            AccountPermissionConfig {
+                server_id: server_id.clone(),
+                connector_id: Some(server_id.clone()),
+                account_label,
+                account_scope,
+                permissions,
+                updated_at: chrono::Utc::now(),
+            },
+        );
+        save_permissions(admin, &store).await?;
+    }
+
+    refresh_routes(admin).await?;
+    admin.peers.notify_change();
+
+    Ok(json!({
+        "installed": created,
+        "server_id": server_id,
+        "space_id": space_id,
+        "base_url": parsed.base_url,
+        "operations_count": parsed.operations.len(),
+        "warnings": parsed.warnings,
     }))
 }
 

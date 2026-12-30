@@ -75,6 +75,7 @@ pub(super) async fn run(admin: &Admin, p: Value, preview: bool) -> Result<Value>
         env: HashMap::new(),
         url: None,
         headers: HashMap::new(),
+        rest_operations: vec![],
         inputs: HashMap::new(),
         enable: false,
     };
@@ -136,6 +137,26 @@ pub(super) async fn run(admin: &Admin, p: Value, preview: bool) -> Result<Value>
         TransportConfig::Wasm { env, .. } => {
             fields.extend(env.into_keys());
             fields.extend(source.env_overrides.keys().cloned());
+        }
+        TransportConfig::Rest {
+            base_url,
+            headers,
+            operations,
+            ..
+        } => {
+            fields.extend(headers.into_keys());
+            fields.extend(source.extra_headers.keys().cloned());
+            needs_url = base_url.contains("${")
+                || url::Url::parse(&base_url).map_or(true, |u| {
+                    u.query().is_some()
+                        || !u.username().is_empty()
+                        || u.password().is_some()
+                        || u.fragment().is_some()
+                });
+            if !needs_url {
+                params.url = Some(base_url);
+            }
+            params.rest_operations = operations;
         }
     }
     let audible = audible::supported(&source, &admin.control.runtime.data_dir);

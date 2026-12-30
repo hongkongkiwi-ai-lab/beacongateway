@@ -171,6 +171,7 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
             beacongw_core::domain::TransportConfig::Stdio { .. } => "stdio",
             beacongw_core::domain::TransportConfig::Http { .. } => "http",
             beacongw_core::domain::TransportConfig::Wasm { .. } => "wasm",
+            beacongw_core::domain::TransportConfig::Rest { .. } => "rest",
         });
         let mut names = tools.remove(&s.server_id).unwrap_or_default();
         names.sort();

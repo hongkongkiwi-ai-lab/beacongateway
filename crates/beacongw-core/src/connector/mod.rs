@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+pub mod openapi;
+pub use openapi::{parse_openapi_spec, OpenApiImportResult};
+
 /// High-level product family for organizing connectors in the marketplace and discovery.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[serde(rename_all = "snake_case")]
@@ -271,6 +274,7 @@ pub struct ConnectorAuth {
 pub struct RestOperation {
     /// Tool name exposed to MCP clients (e.g. "list_issues").
     pub name: String,
+    #[serde(default)]
     pub description: String,
     /// HTTP method: GET, POST, PUT, PATCH, DELETE.
     pub method: String,
@@ -358,6 +362,8 @@ pub struct ConnectorInstallSpec {
     pub command: Option<String>,
     pub args: Vec<String>,
     pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub operations: Vec<RestOperation>,
     pub default_permissions: CapabilityPermissions,
 }
 
@@ -517,6 +523,7 @@ impl ConnectorCatalog {
         let mut command = None;
         let mut args = Vec::new();
         let mut env = BTreeMap::new();
+        let mut operations = Vec::new();
 
         match &def.transport {
             ConnectorTransport::Mcp {
@@ -553,8 +560,13 @@ impl ConnectorCatalog {
                     }
                 }
             }
-            ConnectorTransport::Rest { base_url, .. } => {
+            ConnectorTransport::Rest {
+                base_url,
+                operations: rest_ops,
+                ..
+            } => {
                 url = Some(base_url.clone());
+                operations = rest_ops.clone();
                 if let Some(secret) = credential.map(str::trim).filter(|s| !s.is_empty()) {
                     let header_name = def
                         .auth
@@ -585,6 +597,7 @@ impl ConnectorCatalog {
             command,
             args,
             env,
+            operations,
             default_permissions: def.default_permissions.clone(),
         })
     }

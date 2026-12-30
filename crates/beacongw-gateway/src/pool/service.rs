@@ -332,9 +332,10 @@ impl PoolService {
             ResolvedTransport::Stdio { .. } => TransportType::Stdio,
             ResolvedTransport::Http { .. } => TransportType::Http,
             ResolvedTransport::Wasm { .. } => TransportType::Wasm,
+            ResolvedTransport::Rest { .. } => TransportType::Rest,
         };
 
-        // Use proper InstanceKey constructors that include the URL
+        // Use proper InstanceKey constructors that include the URL / path
         let instance_key = match &ctx.transport {
             ResolvedTransport::Stdio {
                 command, args, env, ..
@@ -343,6 +344,7 @@ impl PoolService {
                 InstanceKey::http(ctx.space_id, url, headers)
             }
             ResolvedTransport::Wasm { path, .. } => InstanceKey::wasm(ctx.space_id, path),
+            ResolvedTransport::Rest { base_url, .. } => InstanceKey::rest(ctx.space_id, base_url),
         };
 
         let instance = Arc::new(ServerInstance::new(
