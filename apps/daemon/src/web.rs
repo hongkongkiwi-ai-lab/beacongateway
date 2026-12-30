@@ -22,6 +22,7 @@ use zeroize::Zeroizing;
 
 mod accounts;
 pub(crate) mod audible;
+pub(crate) mod automation;
 pub(crate) mod connectors;
 mod identity;
 mod library;
@@ -230,6 +231,7 @@ pub async fn start(
         let _ = peers::sync_pinned_policy(&admin).await;
         let _ = peers::reload_wasm_hooks(&admin).await;
         peers::spawn_sync_loop(admin.clone());
+        automation::spawn_scheduler(admin.clone());
         refresh_routes(&admin).await?;
         // CLI and control-socket mutations also happen with the console closed.
         let routes = admin.clone();
@@ -267,6 +269,7 @@ pub async fn start(
                 get(|| async { ([("content-type", "text/css")], include_str!("web/app.css")) }),
             )
             .route("/oauth2redirect", get(callback))
+            .route("/webhooks/{token}", post(automation::webhook_receive))
             .route(
                 "/callback.js",
                 get(|| async {

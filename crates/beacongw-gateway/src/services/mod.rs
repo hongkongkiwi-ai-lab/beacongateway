@@ -6,6 +6,7 @@
 //! - Open for extension, closed for modification (OCP)
 
 mod authorization;
+pub mod automation;
 mod client_metadata_service;
 mod event_emitter;
 mod feature_set_resolver;

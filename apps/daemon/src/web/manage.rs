@@ -52,6 +52,9 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
         | "connectors-permissions-set"
         | "connectors-permissions-delete"
         | "connectors-import-openapi" => return connectors::manage_action(admin, action, &p).await,
+        "triggers-list" | "triggers-upsert" | "triggers-delete" | "triggers-fire"
+        | "workflows-list" | "workflows-upsert" | "workflows-delete" | "workflows-run"
+        | "automation-runs" => return automation::manage_action(admin, action, &p).await,
         "account" | "account-template" => {
             return accounts::run(admin, p, action == "account-template").await
         }

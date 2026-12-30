@@ -112,6 +112,16 @@ pub fn builtin_servers() -> Vec<BuiltinServerDescriptor> {
                 description: "Execute one or more authorized backend tools in parallel or sequentially with per-call timing and error isolation.",
                 write: false,
             },
+            BuiltinToolDescriptor {
+                name: "beacongw_manage_triggers",
+                description: "Create, list, update, delete, enable/disable, or fire webhook, interval, and cron triggers.",
+                write: true,
+            },
+            BuiltinToolDescriptor {
+                name: "beacongw_manage_workflows",
+                description: "Create, list, update, delete, and run reusable multi-step tool workflows.",
+                write: true,
+            },
         ],
     }]
 }

@@ -21,6 +21,7 @@
 //! (`beacongw_`) so the handler can route them before feature-set filtering.
 
 pub mod approval;
+pub mod automation_tools;
 pub mod connector_tools;
 pub mod diff;
 mod registry;
@@ -96,6 +97,8 @@ pub fn build_registry_with_context(ctx: MetaToolContext) -> std::sync::Arc<MetaT
     registry.register(Box::new(connector_tools::WaitForConnectionTool));
     registry.register(Box::new(connector_tools::GetToolSchemasTool));
     registry.register(Box::new(connector_tools::ExecuteToolsTool));
+    registry.register(Box::new(automation_tools::ManageTriggersTool));
+    registry.register(Box::new(automation_tools::ManageWorkflowsTool));
     // Writes — gated by ApprovalBroker.
     registry.register(Box::new(tools::ManageFeatureSetTool));
     registry.register(Box::new(tools::BindCurrentWorkspaceTool));
