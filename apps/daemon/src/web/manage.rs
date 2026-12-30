@@ -275,6 +275,14 @@ pub(super) async fn run(admin: &Admin, action: &str, p: Value) -> Result<Value> 
                 .broker
                 .revoke_always_allow(&serde_json::from_value(p["grant"].clone())?);
         }
+        "dismiss-missed" => {
+            let removed = admin.broker.dismiss_missed(
+                p["client_id"].as_str(),
+                p["tool_name"].as_str(),
+                p["ended_at"].as_i64(),
+            );
+            return Ok(json!({ "removed": removed }));
+        }
         "builtins" => {
             let r = &repos.space_builtin_config;
             let mut rows = vec![];

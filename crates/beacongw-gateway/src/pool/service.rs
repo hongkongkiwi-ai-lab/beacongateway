@@ -314,6 +314,12 @@ impl PoolService {
                 .connection_service
                 .connect_with_instance(ctx, &instance, &self.feature_service)
                 .await;
+            if matches!(&result, ConnectionResult::Connected { .. }) && !self.is_shutting_down() {
+                // Re-insert in case a concurrent `remove_instance` evicted the
+                // entry while reconnection was in flight.
+                instance.touch();
+                self.instances.insert(key.clone(), instance.clone());
+            }
             return self.reap_if_shutting_down(&key, &instance, result).await;
         }
 
@@ -341,18 +347,18 @@ impl PoolService {
             transport_type,
         ));
 
-        // Store instance - keyed by (space_id, server_id) for complete isolation
-        self.instances.insert(key.clone(), instance.clone());
-
-        // Connect through connection service
+        // Connect before inserting into `self.instances` so a concurrent
+        // `remove_instance` during a slow cold-start cannot evict the entry
+        // out from under an in-flight connect and leave `Connected` with a
+        // missing instance in the pool.
         let result = self
             .connection_service
             .connect_with_instance(ctx, &instance, &self.feature_service)
             .await;
 
-        // If connection failed completely, remove the instance
-        if let ConnectionResult::Failed { .. } = &result {
-            self.instances.remove(&key);
+        if matches!(&result, ConnectionResult::Connected { .. }) && !self.is_shutting_down() {
+            instance.touch();
+            self.instances.insert(key.clone(), instance.clone());
         }
 
         self.reap_if_shutting_down(&key, &instance, result).await

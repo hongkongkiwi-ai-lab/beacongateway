@@ -1708,6 +1708,22 @@ async function render(ticket) {
         ]
       );
   } else if (page === 'Approvals') {
+    const formatArgValue = (v) => {
+      if (v === null || v === undefined) return '—';
+      if (typeof v === 'string') return v;
+      if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+      if (Array.isArray(v) && v.every((x) => x === null || typeof x !== 'object'))
+        return v.join(', ');
+      return JSON.stringify(v);
+    };
+    const approvalDetails = (pairs) => {
+      const dl = el('dl', null, 'approval-kv');
+      for (const [label, value] of pairs) {
+        if (value === null || value === undefined || value === '') continue;
+        dl.append(el('dt', label), el('dd', String(value)));
+      }
+      return dl;
+    };
     const consents = data.consents || [],
       requests = data.requests || [],
       missed = data.missed || [],
@@ -1746,13 +1762,24 @@ async function render(ticket) {
                 button('Approve', () => respond(true), 'primary'),
                 button('Deny', () => respond(false), 'danger')
               );
+              const raw = el('details', null, 'approval-raw');
+              raw.append(
+                el('summary', 'Raw JSON'),
+                codeBlock('Request details', JSON.stringify(c, null, 2))
+              );
               modal(
                 'Client sign-in',
                 el(
                   'p',
                   'Approve only a request you started. Match the client ID and callback address.'
                 ),
-                codeBlock('Request details', JSON.stringify(c, null, 2)),
+                approvalDetails([
+                  ['Client', c.name || c.client],
+                  ['Client ID', c.client],
+                  ['Redirect URI', c.redirect],
+                  ['Scope', c.scope],
+                ]),
+                raw,
                 bar
               );
             }),
@@ -1779,42 +1806,108 @@ async function render(ticket) {
                 ] : []),
                 button('Deny', () => decide('deny'), 'danger')
               );
-              modal(
-                'Review request',
-                codeBlock('Payload', JSON.stringify(r, null, 2)),
-                bar
+              const secsLeft = Math.max(
+                0,
+                Math.round(r.expires_at_unix_secs - Date.now() / 1000)
               );
+              const expiresText =
+                new Date(r.expires_at_unix_secs * 1000).toLocaleTimeString() +
+                (secsLeft > 0 ? ' (in ' + secsLeft + 's)' : ' (expired)');
+              const items = [
+                el('p', r.payload.summary, 'approval-summary'),
+              ];
+              if (r.payload.affects_other_clients) {
+                items.push(
+                  el(
+                    'p',
+                    'This change also affects other connected clients.',
+                    'approval-warn'
+                  )
+                );
+              }
+              items.push(
+                approvalDetails([
+                  ['Tool', r.payload.tool_name],
+                  ['Client', r.client_id],
+                  ['Action', r.payload.action],
+                  ['Space', r.payload.space_name || r.payload.space_id],
+                  [
+                    'Scope',
+                    r.payload.allow_always
+                      ? 'Can allow once or remember for this session'
+                      : 'Allow once only',
+                  ],
+                  ['Expires', expiresText],
+                ])
+              );
+              const args = r.payload.raw_args;
+              if (args && typeof args === 'object' && !Array.isArray(args)) {
+                const entries = Object.entries(args);
+                if (entries.length) {
+                  items.push(el('h3', 'Arguments', 'approval-heading'));
+                  items.push(
+                    approvalDetails(
+                      entries.map(([k, v]) => [k, formatArgValue(v)])
+                    )
+                  );
+                }
+              } else if (args != null) {
+                items.push(el('h3', 'Arguments', 'approval-heading'));
+                items.push(el('p', formatArgValue(args)));
+              }
+              if (r.payload.diff != null) {
+                items.push(el('h3', 'Changes', 'approval-heading'));
+                items.push(
+                  codeBlock('Diff', JSON.stringify(r.payload.diff, null, 2))
+                );
+              }
+              const raw = el('details', null, 'approval-raw');
+              raw.append(
+                el('summary', 'Raw JSON'),
+                codeBlock('Payload', JSON.stringify(r, null, 2))
+              );
+              items.push(raw, bar);
+              modal('Review tool request', ...items);
             }),
           ],
           r.payload.allow_always ? 'session' : 'once'
         );
     }
     if (missed.length) {
-      rows.append(sectionHeader('Missed requests · Last 50 since startup', missed.length));
+      const missedHeader = sectionHeader('Missed requests · Last 50 since startup', missed.length);
+      missedHeader.append(
+        button('Clear all', () => run('manage.dismiss-missed', {}))
+      );
+      rows.append(missedHeader);
       for (const r of missed) {
         const ended = new Date(r.ended_at * 1000).toLocaleString();
-        const reason = r.expired
-          ? 'The approval window expired.'
-          : 'The client stopped waiting before you could respond.';
+        const shortReason = r.expired ? 'Expired' : 'Client disconnected';
+        const prompt =
+          'Please check whether ' + r.tool_name +
+          ' already completed. If it is still needed, retry only that operation and wait for my approval.';
         row(
           r.tool_name,
-          r.client_id + ' · ' + ended,
+          r.client_id + ' · ' + ended + ' · ' + shortReason,
           [
-            button('Retry with client', () => {
-              const prompt =
-                'Please check whether ' + r.tool_name +
-                ' already completed. If it is still needed, retry only that operation and wait for my approval.';
-              modal(
-                'Retry ' + r.tool_name,
-                el('p', reason + ' The original request can no longer be approved.'),
-                el('p', 'Send this message to the original client. Close this dialog and review the new request here.'),
-                codeBlock('Message to copy', prompt),
-                button('Back to approvals', () => {
-                  dialog.close();
-                  return refresh();
-                }, 'primary')
-              );
+            button('Copy retry prompt', async () => {
+              try {
+                await navigator.clipboard.writeText(prompt);
+                report('Copied retry prompt — paste into your client to re-send');
+              } catch {
+                modal(
+                  'Retry ' + r.tool_name,
+                  el('p', 'Paste this message into your client to re-send the request:'),
+                  codeBlock('Retry prompt', prompt)
+                );
+              }
             }),
+            button('Dismiss', () =>
+              run('manage.dismiss-missed', {
+                client_id: r.client_id,
+                tool_name: r.tool_name,
+                ended_at: r.ended_at,
+              })
+            ),
           ],
           r.expired ? 'expired' : 'cancelled'
         );
