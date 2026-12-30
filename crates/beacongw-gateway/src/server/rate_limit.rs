@@ -43,6 +43,9 @@ fn peer_key(peer: IpAddr) -> IpAddr {
     }
 }
 
+/// Minimum interval between full-map `prune()` scans.
+const PRUNE_INTERVAL: Duration = Duration::from_secs(5);
+
 /// Shared rate limiter state (clone-friendly via Arc).
 #[derive(Clone)]
 pub struct RateLimiter {
@@ -50,6 +53,10 @@ pub struct RateLimiter {
     buckets: Arc<DashMap<BucketKey, (Instant, u32)>>,
     /// Configuration per route prefix.
     rules: Arc<Vec<(String, RateLimitConfig)>>,
+    /// Timestamp of the last `prune()` run, used to throttle O(N) scans.
+    last_prune: Arc<std::sync::Mutex<Option<Instant>>>,
+    /// Minimum interval between prune runs.
+    prune_interval: Duration,
 }
 
 impl RateLimiter {
@@ -57,21 +64,34 @@ impl RateLimiter {
         Self {
             buckets: Arc::new(DashMap::new()),
             rules: Arc::new(rules),
+            last_prune: Arc::new(std::sync::Mutex::new(None)),
+            prune_interval: PRUNE_INTERVAL,
         }
+    }
+
+    #[cfg(test)]
+    fn with_prune_interval(mut self, interval: Duration) -> Self {
+        self.prune_interval = interval;
+        self
     }
 
     /// Check if the request should be rate limited.
     /// Returns `true` if the request is within limits (allowed).
     fn check(&self, path: &str, peer: Option<IpAddr>) -> bool {
         let peer = peer.map(peer_key);
-        if self.buckets.len() > MAX_BUCKETS {
-            self.prune();
-        }
         for (prefix, config) in self.rules.iter() {
             if path.starts_with(prefix) {
+                let key = (prefix.clone(), peer);
+                if !self.buckets.contains_key(&key) && self.buckets.len() >= MAX_BUCKETS {
+                    self.maybe_prune();
+                    if self.buckets.len() >= MAX_BUCKETS {
+                        return false; // Bucket cap reached; fail closed
+                    }
+                }
+
                 let mut entry = self
                     .buckets
-                    .entry((prefix.clone(), peer))
+                    .entry(key)
                     .or_insert_with(|| (Instant::now(), 0));
                 let (window_start, count) = entry.value_mut();
 
@@ -91,6 +111,24 @@ impl RateLimiter {
             }
         }
         true // No matching rule, allow
+    }
+
+    /// Prune expired buckets at most once per `prune_interval`.
+    fn maybe_prune(&self) {
+        let should_prune = {
+            let mut last = self.last_prune.lock().unwrap_or_else(|e| e.into_inner());
+            let now = Instant::now();
+            match *last {
+                Some(prev) if now.duration_since(prev) < self.prune_interval => false,
+                _ => {
+                    *last = Some(now);
+                    true
+                }
+            }
+        };
+        if should_prune {
+            self.prune();
+        }
     }
 
     /// Drop buckets whose window has passed (for every rule, so the longest
@@ -225,13 +263,40 @@ mod pruning_tests {
 
     #[test]
     fn expired_buckets_are_dropped_once_there_are_many() {
-        let limiter = limiter();
-        for i in 0..=MAX_BUCKETS as u32 {
-            limiter.check("/oauth/token", Some(IpAddr::from(i.to_be_bytes())));
+        let limiter = limiter().with_prune_interval(Duration::from_millis(50));
+        for i in 0..MAX_BUCKETS as u32 {
+            assert!(limiter.check("/oauth/token", Some(IpAddr::from(i.to_be_bytes()))));
         }
-        assert!(limiter.buckets.len() > MAX_BUCKETS);
+        assert_eq!(limiter.buckets.len(), MAX_BUCKETS);
+
+        // Next unique IP while buckets are fresh is rejected and cannot exceed MAX_BUCKETS.
+        assert!(!limiter.check("/oauth/token", Some("192.0.2.1".parse().unwrap())));
+        assert!(limiter.buckets.len() <= MAX_BUCKETS);
+
         std::thread::sleep(Duration::from_millis(60));
-        limiter.check("/oauth/token", Some("192.0.2.1".parse().unwrap()));
+        assert!(limiter.check("/oauth/token", Some("192.0.2.1".parse().unwrap())));
         assert!(limiter.buckets.len() <= 1, "{}", limiter.buckets.len());
+    }
+
+    #[test]
+    fn bucket_map_stays_bounded_under_high_cardinality() {
+        let limiter = RateLimiter::new(vec![(
+            "/oauth/token".to_string(),
+            RateLimitConfig {
+                max_requests: 5,
+                window: Duration::from_secs(60),
+            },
+        )]);
+
+        for i in 0..(MAX_BUCKETS as u32 + 500) {
+            let ip = IpAddr::from(i.to_be_bytes());
+            let allowed = limiter.check("/oauth/token", Some(ip));
+            if (i as usize) < MAX_BUCKETS {
+                assert!(allowed, "expected bucket {i} to be allowed");
+            } else {
+                assert!(!allowed, "expected bucket {i} above cap to be rejected");
+            }
+        }
+        assert_eq!(limiter.buckets.len(), MAX_BUCKETS);
     }
 }

@@ -11,7 +11,7 @@ function timingSafeEqual(a, b) {
 }
 
 function isAuthorized(request, env) {
-  if (!env?.MCP_TOKEN) return true;
+  if (!env?.MCP_TOKEN) return false;
   const auth = request.headers.get('authorization') ?? '';
   return timingSafeEqual(auth, 'Bearer ' + env.MCP_TOKEN);
 }

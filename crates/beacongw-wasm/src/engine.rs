@@ -14,6 +14,12 @@ use wasmtime::{Cache, CacheConfig, Config, Engine, Module};
 /// Epoch tick interval used to enforce wall-clock timeouts.
 pub const EPOCH_TICK_MS: u64 = 50;
 
+/// Maximum number of compiled WASM artifacts kept in the in-memory SHA-256 cache.
+const MAX_CACHED_ARTIFACTS: usize = 128;
+
+/// Generous default fuel budget used when `WasmCapabilities::max_fuel` is `None`.
+const DEFAULT_UNBOUNDED_FUEL: u64 = u64::MAX / 2;
+
 /// Auto-detected execution mode of a loaded `.wasm` artifact.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WasmPluginMode {
@@ -83,7 +89,7 @@ impl WasmEngine {
         config.async_support(true);
         config.wasm_component_model(true);
         config.epoch_interruption(true);
-        config.consume_fuel(false);
+        config.consume_fuel(true);
 
         if let Some(dir) = cache_dir {
             if let Err(e) = std::fs::create_dir_all(dir) {
@@ -146,6 +152,11 @@ impl WasmEngine {
         (timeout_ms / EPOCH_TICK_MS).max(1)
     }
 
+    /// Resolve the initial fuel budget for a store from `WasmCapabilities::max_fuel`.
+    pub fn initial_fuel(max_fuel: Option<u64>) -> u64 {
+        max_fuel.unwrap_or(DEFAULT_UNBOUNDED_FUEL)
+    }
+
     /// Load, verify SHA-256, and compile a `.wasm` file from disk (cached by SHA-256).
     pub fn load_file(
         &self,
@@ -191,7 +202,15 @@ impl WasmEngine {
             },
         };
 
-        self.artifacts.write().insert(sha256, artifact.clone());
+        {
+            let mut cache = self.artifacts.write();
+            if cache.len() >= MAX_CACHED_ARTIFACTS && !cache.contains_key(&sha256) {
+                if let Some(evict_key) = cache.keys().next().cloned() {
+                    cache.remove(&evict_key);
+                }
+            }
+            cache.insert(sha256, artifact.clone());
+        }
         Ok(artifact)
     }
 

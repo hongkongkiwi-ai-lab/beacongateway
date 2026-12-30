@@ -154,13 +154,18 @@ where
 /// Redact `user:pass@` credentials from a proxy URL before logging or returning errors.
 pub fn redact_proxy_url(raw: &str) -> String {
     let trimmed = raw.trim();
-    let Some((scheme, rest)) = trimmed.split_once("://") else {
+    if let Some((scheme, rest)) = trimmed.split_once("://") {
+        let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+        let (authority, suffix) = rest.split_at(authority_end);
+        if let Some((_, host_port)) = authority.rsplit_once('@') {
+            return format!("{scheme}://***@{host_port}{suffix}");
+        }
         return trimmed.to_string();
-    };
-    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    let (authority, suffix) = rest.split_at(authority_end);
+    }
+    let authority_end = trimmed.find(['/', '?', '#']).unwrap_or(trimmed.len());
+    let (authority, suffix) = trimmed.split_at(authority_end);
     if let Some((_, host_port)) = authority.rsplit_once('@') {
-        format!("{scheme}://***@{host_port}{suffix}")
+        format!("***@{host_port}{suffix}")
     } else {
         trimmed.to_string()
     }
@@ -337,11 +342,17 @@ impl ProxyConfig {
             }
         }
 
-        if self.insecure_tls {
+        if self.should_accept_invalid_certs() {
             builder = builder.danger_accept_invalid_certs(true);
         }
 
         Ok(builder)
+    }
+
+    /// Whether `danger_accept_invalid_certs` should be enabled for this config.
+    /// Only active when `insecure_tls` is set AND an outbound proxy is actually in use.
+    pub fn should_accept_invalid_certs(&self) -> bool {
+        self.insecure_tls && !self.direct && self.effective_proxy_url().is_some()
     }
     /// Return the single effective outbound proxy URL if one applies to all schemes
     /// (CLI/runtime override, `MCP_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, `HTTPS_PROXY`, or `HTTP_PROXY`).
@@ -590,5 +601,56 @@ mod tests {
 
         // Clear runtime overrides so other tests in the process are unaffected
         set_runtime_overrides(None, None);
+    }
+
+    #[test]
+    fn insecure_tls_ignored_without_active_proxy_or_in_direct_mode() {
+        let env_insecure_no_proxy = env_map(&[("MCP_PROXY_INSECURE", "1")]);
+        let cfg_none =
+            ProxyConfig::from_sources(None, None, |k| env_insecure_no_proxy.get(k).cloned());
+        assert!(cfg_none.insecure_tls);
+        assert!(
+            !cfg_none.should_accept_invalid_certs(),
+            "insecure_tls must not apply when no proxy is configured"
+        );
+
+        let env_insecure_direct = env_map(&[
+            ("MCP_PROXY_INSECURE", "true"),
+            ("HTTP_PROXY", "http://127.0.0.1:8080"),
+        ]);
+        let cfg_direct = ProxyConfig::from_sources(Some("direct".into()), None, |k| {
+            env_insecure_direct.get(k).cloned()
+        });
+        assert!(cfg_direct.direct);
+        assert!(
+            !cfg_direct.should_accept_invalid_certs(),
+            "insecure_tls must not apply in direct mode"
+        );
+
+        let cfg_proxied =
+            ProxyConfig::from_sources(Some("http://127.0.0.1:8080".into()), None, |k| {
+                env_insecure_no_proxy.get(k).cloned()
+            });
+        assert!(
+            cfg_proxied.should_accept_invalid_certs(),
+            "insecure_tls should apply when an outbound proxy is active"
+        );
+    }
+
+    #[test]
+    fn redact_proxy_url_without_scheme() {
+        assert_eq!(
+            redact_proxy_url("alice:s3cr3t@proxy.example:8080"),
+            "***@proxy.example:8080"
+        );
+        assert_eq!(
+            redact_proxy_url("user:p@ss@proxy.example:8080/path?a=1"),
+            "***@proxy.example:8080/path?a=1"
+        );
+        assert_eq!(redact_proxy_url("proxy.example:8080"), "proxy.example:8080");
+        assert_eq!(
+            redact_proxy_url("proxy.example:8080/user@host"),
+            "proxy.example:8080/user@host"
+        );
     }
 }

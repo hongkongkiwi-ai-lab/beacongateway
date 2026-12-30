@@ -8,7 +8,8 @@
 //! can read the key files. For production deployments, install `gnome-keyring` or another
 //! Secret Service provider.
 
-use std::fs;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -39,9 +40,44 @@ fn set_owner_only_permissions(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Write data to a file with restrictive permissions.
+/// Create the keys directory with restrictive permissions (0700 on Unix) from creation.
+fn create_keys_dir(keys_dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(keys_dir)
+            .with_context(|| format!("Failed to create keys directory: {:?}", keys_dir))?;
+        fs::set_permissions(keys_dir, fs::Permissions::from_mode(0o700))
+            .with_context(|| format!("Failed to set permissions on {:?}", keys_dir))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir_all(keys_dir)
+            .with_context(|| format!("Failed to create keys directory: {:?}", keys_dir))?;
+    }
+    Ok(())
+}
+
+/// Write data to a file with restrictive permissions (0600 on Unix from creation, avoiding TOCTOU).
 fn write_key_file(path: &Path, data: &[u8]) -> Result<()> {
-    fs::write(path, data).with_context(|| format!("Failed to write key file: {:?}", path))?;
+    let mut opts = OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts
+        .open(path)
+        .with_context(|| format!("Failed to create key file: {:?}", path))?;
+    file.write_all(data)
+        .with_context(|| format!("Failed to write key file: {:?}", path))?;
+    file.sync_all()
+        .with_context(|| format!("Failed to sync key file: {:?}", path))?;
+    // Defense-in-depth in case an existing file was truncated with looser permissions.
     set_owner_only_permissions(path)?;
     Ok(())
 }
@@ -57,13 +93,7 @@ impl FileKeyProvider {
     /// Create a new file key provider that stores keys in `<data_dir>/keys/`.
     pub fn new(data_dir: &Path) -> Result<Self> {
         let keys_dir = data_dir.join("keys");
-        fs::create_dir_all(&keys_dir)
-            .with_context(|| format!("Failed to create keys directory: {:?}", keys_dir))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&keys_dir, fs::Permissions::from_mode(0o700))?;
-        }
+        create_keys_dir(&keys_dir)?;
 
         Ok(Self {
             key_path: keys_dir.join(MASTER_KEY_FILE),
@@ -137,13 +167,7 @@ impl FileJwtSecretProvider {
     /// Create a new file JWT secret provider that stores secrets in `<data_dir>/keys/`.
     pub fn new(data_dir: &Path) -> Result<Self> {
         let keys_dir = data_dir.join("keys");
-        fs::create_dir_all(&keys_dir)
-            .with_context(|| format!("Failed to create keys directory: {:?}", keys_dir))?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&keys_dir, fs::Permissions::from_mode(0o700))?;
-        }
+        create_keys_dir(&keys_dir)?;
 
         Ok(Self {
             secret_path: keys_dir.join(JWT_SECRET_FILE),

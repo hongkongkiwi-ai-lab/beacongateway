@@ -2666,7 +2666,13 @@ async fn config_export_space(
                     entry.insert("env".into(), json!(env));
                 }
                 if *capabilities != beacongw_core::WasmCapabilities::default() {
-                    entry.insert("capabilities".into(), json!(capabilities));
+                    let mut scrubbed = capabilities.clone();
+                    for host_map in scrubbed.host_headers.values_mut() {
+                        for (header_key, val) in host_map.iter_mut() {
+                            *val = as_input_placeholder(header_key, val);
+                        }
+                    }
+                    entry.insert("capabilities".into(), json!(scrubbed));
                 }
                 entry
             }
@@ -2814,6 +2820,7 @@ pub(crate) async fn config_import_raw(
 
     // Back up the Space's live config file (if any), then replace it with the
     // imported document and sync through the same path the desktop uses.
+    let _space_guard = space_file_lock().lock().await;
     let backup = if space_config.is_file() {
         let bak = space_config.with_extension("json.beacongw-bak");
         std::fs::copy(&space_config, &bak)
@@ -2822,7 +2829,7 @@ pub(crate) async fn config_import_raw(
     } else {
         None
     };
-    std::fs::write(&space_config, &content)
+    write_space_file_atomically(&space_config, &content)
         .map_err(|e| ApiError::internal(format!("cannot write {}: {e}", space_config.display())))?;
 
     let result = match sync.sync_from_file(&space.to_string(), &space_config).await {

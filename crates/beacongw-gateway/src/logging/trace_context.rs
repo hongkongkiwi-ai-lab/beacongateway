@@ -22,6 +22,18 @@ pub fn generate_trace_id() -> String {
     format!("{:06x}", mixed & 0xFFFFFF)
 }
 
+/// Truncate a UTF-8 string slice to at most `max_bytes` bytes without splitting a character.
+pub(crate) fn truncate_utf8(s: &str, max_bytes: usize) -> &str {
+    if s.len() <= max_bytes {
+        return s;
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 /// Trace context for a single request
 ///
 /// Contains all the correlation data needed to track a request through the system.
@@ -75,19 +87,19 @@ impl TraceContext {
         self.started_at.elapsed().as_millis() as u64
     }
 
-    /// Short client ID for logging (first 8 chars or "anon")
+    /// Short client ID for logging (first 12 bytes at UTF-8 char boundary or "anon")
     pub fn short_client(&self) -> &str {
         self.client_id
-            .as_ref()
-            .map(|c| &c[..c.len().min(12)])
+            .as_deref()
+            .map(|c| truncate_utf8(c, 12))
             .unwrap_or("anon")
     }
 
-    /// Short space ID for logging (first 8 chars)
+    /// Short space ID for logging (first 8 bytes at UTF-8 char boundary)
     pub fn short_space(&self) -> &str {
         self.space_id
-            .as_ref()
-            .map(|s| &s[..s.len().min(8)])
+            .as_deref()
+            .map(|s| truncate_utf8(s, 8))
             .unwrap_or("")
     }
 }

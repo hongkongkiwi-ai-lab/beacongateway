@@ -310,6 +310,18 @@ impl ConnectionService {
             .assign_prefix_for_server(&space_id_str, server_id)
             .await;
 
+        // Preserve HTTP transport options (custom headers, proxy, no_proxy) on the instance
+        // so reconnect_after_oauth retains them.
+        if let ResolvedTransport::Http {
+            headers,
+            proxy,
+            no_proxy,
+            ..
+        } = &ctx.transport
+        {
+            instance.set_http_options(headers.clone(), proxy.clone(), no_proxy.clone());
+        }
+
         // If already healthy, just return
         if instance.is_healthy() && instance.get_features().is_some() {
             // Log reuse to server log
@@ -492,22 +504,23 @@ impl ConnectionService {
 
         instance.mark_connecting();
 
-        // Create transport config with the stored URL, preserving transport type
+        // Create transport config with the stored URL, preserving transport type and HTTP options
+        let http_opts = instance.http_options();
         let config = match instance.transport_type {
             TransportType::Http => ResolvedTransport::Http {
                 url: server_url.clone(),
-                headers: std::collections::HashMap::new(),
-                proxy: None,
-                no_proxy: None,
+                headers: http_opts.headers,
+                proxy: http_opts.proxy,
+                no_proxy: http_opts.no_proxy,
             },
             TransportType::Stdio | TransportType::Wasm => {
                 // Should not happen for OAuth, but fallback to Http if somehow we got here
                 warn!("[ConnectionService] Unexpected non-HTTP transport for OAuth reconnection, defaulting to HTTP");
                 ResolvedTransport::Http {
                     url: server_url.clone(),
-                    headers: std::collections::HashMap::new(),
-                    proxy: None,
-                    no_proxy: None,
+                    headers: http_opts.headers,
+                    proxy: http_opts.proxy,
+                    no_proxy: http_opts.no_proxy,
                 }
             }
         };

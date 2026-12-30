@@ -386,9 +386,51 @@ impl ServerFeatureRepository for SqliteServerFeatureRepository {
     }
 
     async fn upsert_many(&self, features: &[ServerFeature]) -> Result<()> {
-        for feature in features {
-            self.upsert(feature).await?;
+        if features.is_empty() {
+            return Ok(());
         }
+        let db = self.db.lock().await;
+        let conn = db.connection();
+        let tx = conn.unchecked_transaction()?;
+
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO server_features 
+                    (id, space_id, server_id, feature_type, feature_name, 
+                     display_name, description, raw_json, discovered_at, 
+                     last_seen_at, is_available)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                 ON CONFLICT(space_id, server_id, feature_type, feature_name) DO UPDATE SET
+                    display_name = COALESCE(?6, display_name),
+                    description = COALESCE(?7, description),
+                    raw_json = COALESCE(?8, raw_json),
+                    last_seen_at = ?10,
+                    is_available = ?11",
+            )?;
+
+            for feature in features {
+                let raw_json_str = feature
+                    .raw_json
+                    .as_ref()
+                    .map(|s| serde_json::to_string(s).unwrap_or_default());
+
+                stmt.execute(params![
+                    feature.id,
+                    feature.space_id,
+                    feature.server_id,
+                    feature.feature_type.as_str(),
+                    feature.feature_name,
+                    feature.display_name,
+                    feature.description,
+                    raw_json_str,
+                    feature.discovered_at.to_rfc3339(),
+                    feature.last_seen_at.to_rfc3339(),
+                    if feature.is_available { 1 } else { 0 },
+                ])?;
+            }
+        }
+
+        tx.commit()?;
         Ok(())
     }
 
@@ -626,5 +668,36 @@ mod tests {
         let retrieved = retrieved.unwrap();
         assert_eq!(retrieved.feature_name, "read_file");
         assert_eq!(retrieved.display_name, Some("Read File".to_string()));
+    }
+
+    #[tokio::test]
+    async fn test_upsert_many_is_atomic() {
+        let db = setup_test_db().await;
+        let repo = SqliteServerFeatureRepository::new(db);
+
+        // Batch containing a valid feature followed by one with an invalid space_id (FK violation)
+        // must roll back completely so neither row is persisted.
+        let valid = ServerFeature::new_tool(DEFAULT_SPACE_ID, "server1", "tool_a");
+        let invalid = ServerFeature::new_tool("nonexistent-space-id", "server1", "tool_b");
+        assert!(repo.upsert_many(&[valid.clone(), invalid]).await.is_err());
+
+        let remaining = repo
+            .list_by_server(DEFAULT_SPACE_ID, "server1")
+            .await
+            .unwrap();
+        assert!(
+            remaining.is_empty(),
+            "failed upsert_many batch must roll back earlier rows"
+        );
+
+        // Valid batch persists all items together.
+        let f1 = ServerFeature::new_tool(DEFAULT_SPACE_ID, "server1", "tool_1");
+        let f2 = ServerFeature::new_tool(DEFAULT_SPACE_ID, "server1", "tool_2");
+        repo.upsert_many(&[f1, f2]).await.unwrap();
+        let saved = repo
+            .list_by_server(DEFAULT_SPACE_ID, "server1")
+            .await
+            .unwrap();
+        assert_eq!(saved.len(), 2);
     }
 }

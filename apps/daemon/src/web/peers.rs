@@ -16,9 +16,9 @@ use ring::{
     rand::{SecureRandom, SystemRandom},
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 
 const KEY_IDENTITY: &str = "headless.peer.identity";
 const KEY_PEERS: &str = "headless.peer.peers";
@@ -249,32 +249,64 @@ struct PendingInvite {
     expires_at: i64,
 }
 
+static LATEST_STATIC_HOOKS: std::sync::RwLock<Option<Vec<WasmHookPlugin>>> =
+    std::sync::RwLock::new(None);
+
+/// Update the cached static TOML hooks when `gateway.toml` is hot-reloaded.
+pub(crate) fn update_static_hooks(hooks: Vec<WasmHookPlugin>) {
+    *LATEST_STATIC_HOOKS.write().expect("latest static hooks") = Some(hooks);
+}
+
+fn build_peer_http_client() -> reqwest::Client {
+    beacongw_core::proxy::apply_proxy(
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none()),
+    )
+    .map_err(|e| anyhow::anyhow!(e))
+    .and_then(|b| b.build().map_err(anyhow::Error::from))
+    .unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "Failed to build peer HTTP client with proxy; falling back to default");
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::default())
+    })
+}
+
 pub(super) struct PeerRuntime {
     invites: Mutex<Vec<PendingInvite>>,
-    http: reqwest::Client,
+    http: std::sync::RwLock<reqwest::Client>,
     sync_lock: tokio::sync::Mutex<()>,
+    state_lock: tokio::sync::Mutex<()>,
     notify: Arc<tokio::sync::Notify>,
-    static_hooks: OnceLock<Vec<WasmHookPlugin>>,
+    static_hooks: std::sync::RwLock<Option<Vec<WasmHookPlugin>>>,
 }
 
 impl PeerRuntime {
     pub fn new() -> Self {
-        let http = beacongw_core::proxy::apply_proxy(
-            reqwest::Client::builder().timeout(Duration::from_secs(30)),
-        )
-        .map_err(|e| anyhow::anyhow!(e))
-        .and_then(|b| b.build().map_err(anyhow::Error::from))
-        .unwrap_or_else(|e| {
-            tracing::warn!(error = %e, "Failed to build peer HTTP client with proxy; falling back to default");
-            reqwest::Client::default()
-        });
         Self {
             invites: Mutex::new(Vec::new()),
-            http,
+            http: std::sync::RwLock::new(build_peer_http_client()),
             sync_lock: tokio::sync::Mutex::new(()),
+            state_lock: tokio::sync::Mutex::new(()),
             notify: Arc::new(tokio::sync::Notify::new()),
-            static_hooks: OnceLock::new(),
+            static_hooks: std::sync::RwLock::new(None),
         }
+    }
+
+    pub fn http_client(&self) -> reqwest::Client {
+        self.http.read().expect("peer http").clone()
+    }
+
+    pub fn rebuild_http_client(&self) {
+        *self.http.write().expect("peer http") = build_peer_http_client();
+    }
+
+    #[allow(dead_code)]
+    pub fn set_static_hooks(&self, hooks: Vec<WasmHookPlugin>) {
+        *self.static_hooks.write().expect("static hooks") = Some(hooks);
     }
 
     pub fn notify_change(&self) {
@@ -702,17 +734,20 @@ pub(super) async fn record_tombstone(
     entity_id: &str,
 ) -> Result<()> {
     let identity = load_or_create_identity(admin).await?;
-    let mut tombstones = load_tombstones(admin).await?;
-    let now_ms = Utc::now().timestamp_millis();
-    tombstones.retain(|_, t| now_ms.saturating_sub(t.deleted_at_ms) <= TOMBSTONE_TTL_MS);
-    let entry = TombstoneEntry {
-        kind,
-        entity_id: entity_id.to_string(),
-        deleted_at_ms: now_ms,
-        deleted_by_node_id: identity.node_id,
-    };
-    tombstones.insert(entry.key(), entry);
-    save_tombstones(admin, &tombstones).await?;
+    {
+        let _state_guard = admin.peers.state_lock.lock().await;
+        let mut tombstones = load_tombstones(admin).await?;
+        let now_ms = Utc::now().timestamp_millis();
+        tombstones.retain(|_, t| now_ms.saturating_sub(t.deleted_at_ms) <= TOMBSTONE_TTL_MS);
+        let entry = TombstoneEntry {
+            kind,
+            entity_id: entity_id.to_string(),
+            deleted_at_ms: now_ms,
+            deleted_by_node_id: identity.node_id,
+        };
+        tombstones.insert(entry.key(), entry);
+        save_tombstones(admin, &tombstones).await?;
+    }
     admin.peers.notify_change();
     Ok(())
 }
@@ -721,15 +756,18 @@ pub(super) async fn record_tombstone(
 pub(super) async fn record_portal_upsert(admin: &Admin, portal_id: &str) -> Result<()> {
     let identity = load_or_create_identity(admin).await?;
     let stamp = LwwStamp::now(&identity.node_id);
-    let mut meta = load_portal_meta(admin).await?;
-    meta.insert(portal_id.to_string(), stamp);
-    save_portal_meta(admin, &meta).await?;
-    let mut tombstones = load_tombstones(admin).await?;
-    if tombstones
-        .remove(&format!("{}:{}", TombstoneKind::Portal.prefix(), portal_id))
-        .is_some()
     {
-        save_tombstones(admin, &tombstones).await?;
+        let _state_guard = admin.peers.state_lock.lock().await;
+        let mut meta = load_portal_meta(admin).await?;
+        meta.insert(portal_id.to_string(), stamp);
+        save_portal_meta(admin, &meta).await?;
+        let mut tombstones = load_tombstones(admin).await?;
+        if tombstones
+            .remove(&format!("{}:{}", TombstoneKind::Portal.prefix(), portal_id))
+            .is_some()
+        {
+            save_tombstones(admin, &tombstones).await?;
+        }
     }
     admin.peers.notify_change();
     Ok(())
@@ -738,6 +776,7 @@ pub(super) async fn record_portal_upsert(admin: &Admin, portal_id: &str) -> Resu
 /// Clear any server tombstone when a server is re-installed locally, and notify peers.
 pub(super) async fn notify_server_mutation(admin: &Admin, server_id: Option<&str>) {
     if let Some(id) = server_id {
+        let _state_guard = admin.peers.state_lock.lock().await;
         if let Ok(mut tombstones) = load_tombstones(admin).await {
             if tombstones
                 .remove(&format!("{}:{}", TombstoneKind::Server.prefix(), id))
@@ -784,19 +823,35 @@ pub(super) async fn sync_pinned_policy(admin: &Admin) -> Result<()> {
 
 /// Compile and install all enabled persisted WASM hooks (preserving static TOML hooks).
 pub(super) async fn reload_wasm_hooks(admin: &Admin) -> Result<usize> {
-    let static_hooks = admin
-        .peers
-        .static_hooks
-        .get_or_init(|| {
-            admin
-                .policy
-                .read()
-                .expect("policy")
-                .wasm_hooks
-                .hooks()
-                .to_vec()
-        })
-        .clone();
+    let static_hooks = if let Some(latest) = LATEST_STATIC_HOOKS
+        .read()
+        .expect("latest static hooks")
+        .clone()
+    {
+        *admin.peers.static_hooks.write().expect("static hooks") = Some(latest.clone());
+        latest
+    } else {
+        let existing = admin
+            .peers
+            .static_hooks
+            .read()
+            .expect("static hooks")
+            .clone();
+        match existing {
+            Some(hooks) => hooks,
+            None => {
+                let initial = admin
+                    .policy
+                    .read()
+                    .expect("policy")
+                    .wasm_hooks
+                    .hooks()
+                    .to_vec();
+                *admin.peers.static_hooks.write().expect("static hooks") = Some(initial.clone());
+                initial
+            }
+        }
+    };
 
     let persisted = load_hooks(admin).await?;
     let data_dir = admin.control.runtime.data_dir.clone();
@@ -1182,6 +1237,7 @@ async fn apply_sync_bundle(
     bundle: &SyncBundle,
 ) -> Result<SyncApplyOutcome> {
     let _sync_guard = admin.peers.sync_lock.lock().await;
+    let _state_guard = admin.peers.state_lock.lock().await;
     let space_id = default_space_id(admin).await?;
     let space_str = space_id.to_string();
     let repos = &admin.control.runtime.repositories;
@@ -1659,7 +1715,23 @@ pub(super) async fn peer_pair(
                 .into_response();
         }
     };
+    let _state_guard = admin.peers.state_lock.lock().await;
     let mut peers = load_peers(&admin).await.unwrap_or_default();
+    if let Some(existing) = peers.iter().find(|p| p.node_id == req.node_id) {
+        let same_secret = bool::from(
+            existing
+                .shared_secret
+                .as_bytes()
+                .ct_eq(req.shared_secret.as_bytes()),
+        );
+        if !same_secret {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({"error": "peer node_id already paired with a different secret"})),
+            )
+                .into_response();
+        }
+    }
     peers.retain(|p| p.node_id != req.node_id);
     peers.push(PeerRecord {
         node_id: req.node_id,
@@ -1744,25 +1816,29 @@ pub(super) async fn peer_sync(
         }
     };
 
-    if let Ok(mut peers) = load_peers(&admin).await {
-        if let Some(p) = peers.iter_mut().find(|p| p.node_id == peer.node_id) {
-            p.name = incoming.node_name.clone();
-            p.last_sync_at = Some(Utc::now().timestamp());
-            p.last_status = "online".to_string();
-            p.last_error = None;
-            p.remote_servers = remote_servers;
-            p.remote_tool_count = remote_tool_count;
-            p.remote_state_hash = if incoming.state_hash.is_empty() {
-                None
-            } else {
-                Some(incoming.state_hash.clone())
-            };
-            p.in_sync = !incoming.state_hash.is_empty() && incoming.state_hash == bundle.state_hash;
-            p.clock_skew_ms = Some(skew_ms);
-            p.consecutive_failures = 0;
-            p.next_retry_at = None;
-            p.synced_blob_count = incoming.wasm_blobs.len();
-            let _ = save_peers(&admin, &peers).await;
+    {
+        let _state_guard = admin.peers.state_lock.lock().await;
+        if let Ok(mut peers) = load_peers(&admin).await {
+            if let Some(p) = peers.iter_mut().find(|p| p.node_id == peer.node_id) {
+                p.name = incoming.node_name.clone();
+                p.last_sync_at = Some(Utc::now().timestamp());
+                p.last_status = "online".to_string();
+                p.last_error = None;
+                p.remote_servers = remote_servers;
+                p.remote_tool_count = remote_tool_count;
+                p.remote_state_hash = if incoming.state_hash.is_empty() {
+                    None
+                } else {
+                    Some(incoming.state_hash.clone())
+                };
+                p.in_sync =
+                    !incoming.state_hash.is_empty() && incoming.state_hash == bundle.state_hash;
+                p.clock_skew_ms = Some(skew_ms);
+                p.consecutive_failures = 0;
+                p.next_retry_at = None;
+                p.synced_blob_count = incoming.wasm_blobs.len();
+                let _ = save_peers(&admin, &peers).await;
+            }
         }
     }
 
@@ -1818,6 +1894,16 @@ pub(super) async fn peer_blob_put(
     Json(json!({"ok": true, "sha256": normalized, "size_bytes": body.len()})).into_response()
 }
 
+fn is_server_pinned_to_self(
+    placement: &BTreeMap<String, ServerPlacement>,
+    local_node_id: &str,
+    server_id: &str,
+) -> bool {
+    placement.get(server_id).is_some_and(|rule| {
+        rule.mode == PlacementMode::Pinned && rule.owner_node_id.as_deref() == Some(local_node_id)
+    })
+}
+
 /// Authenticated peer-to-peer tool call proxy for pinned servers.
 pub(super) async fn peer_proxy_call(
     State(admin): State<Arc<Admin>>,
@@ -1827,6 +1913,23 @@ pub(super) async fn peer_proxy_call(
 ) -> Response {
     if authenticate_peer(&admin, &headers).await.is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let (Ok(identity), Ok(placement)) = (
+        load_or_create_identity(&admin).await,
+        load_placement(&admin).await,
+    ) else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({"error": "failed to load node identity or placement"})),
+        )
+            .into_response();
+    };
+    if !is_server_pinned_to_self(&placement, &identity.node_id, &server_id) {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "server is not pinned to this node"})),
+        )
+            .into_response();
     }
     let Some(tool_name) = body["tool"].as_str() else {
         return (
@@ -1882,7 +1985,7 @@ async fn pull_blob_from_peer(
     let endpoint = format!("{}/peer/v1/blobs/{sha256}", peer.url.trim_end_matches('/'));
     let resp = admin
         .peers
-        .http
+        .http_client()
         .get(&endpoint)
         .header("X-Beacon-Node-Id", &identity.node_id)
         .header("Authorization", format!("Bearer {}", peer.shared_secret))
@@ -1911,7 +2014,7 @@ async fn push_blob_to_peer(
     let endpoint = format!("{}/peer/v1/blobs/{sha256}", peer.url.trim_end_matches('/'));
     let resp = admin
         .peers
-        .http
+        .http_client()
         .post(&endpoint)
         .header("X-Beacon-Node-Id", &identity.node_id)
         .header("Authorization", format!("Bearer {}", peer.shared_secret))
@@ -1936,7 +2039,7 @@ fn backoff_secs(failures: u32) -> i64 {
 
 pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Value> {
     let identity = load_or_create_identity(admin).await?;
-    let mut peers = load_peers(admin).await?;
+    let peers = load_peers(admin).await?;
     let peer = peers
         .iter()
         .find(|p| p.node_id == node_id)
@@ -1949,7 +2052,7 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
     let endpoint = format!("{}/peer/v1/sync", peer.url.trim_end_matches('/'));
     let resp = admin
         .peers
-        .http
+        .http_client()
         .post(&endpoint)
         .header("X-Beacon-Node-Id", &identity.node_id)
         .header("Authorization", format!("Bearer {}", peer.shared_secret))
@@ -2020,26 +2123,30 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
             let remote_tool_count: usize =
                 remote.servers.iter().map(|s| s.cached_tools.len()).sum();
 
-            if let Some(p) = peers.iter_mut().find(|p| p.node_id == node_id) {
-                p.name = remote.node_name.clone();
-                p.last_sync_at = Some(Utc::now().timestamp());
-                p.last_status = "online".to_string();
-                p.last_latency_ms = Some(latency);
-                p.last_error = None;
-                p.remote_servers = remote_servers;
-                p.remote_tool_count = remote_tool_count;
-                p.remote_state_hash = if remote.state_hash.is_empty() {
-                    None
-                } else {
-                    Some(remote.state_hash.clone())
-                };
-                p.in_sync = in_sync;
-                p.clock_skew_ms = Some(skew_ms);
-                p.consecutive_failures = 0;
-                p.next_retry_at = None;
-                p.synced_blob_count = remote.wasm_blobs.len();
+            {
+                let _state_guard = admin.peers.state_lock.lock().await;
+                let mut peers = load_peers(admin).await?;
+                if let Some(p) = peers.iter_mut().find(|p| p.node_id == node_id) {
+                    p.name = remote.node_name.clone();
+                    p.last_sync_at = Some(Utc::now().timestamp());
+                    p.last_status = "online".to_string();
+                    p.last_latency_ms = Some(latency);
+                    p.last_error = None;
+                    p.remote_servers = remote_servers;
+                    p.remote_tool_count = remote_tool_count;
+                    p.remote_state_hash = if remote.state_hash.is_empty() {
+                        None
+                    } else {
+                        Some(remote.state_hash.clone())
+                    };
+                    p.in_sync = in_sync;
+                    p.clock_skew_ms = Some(skew_ms);
+                    p.consecutive_failures = 0;
+                    p.next_retry_at = None;
+                    p.synced_blob_count = remote.wasm_blobs.len();
+                }
+                save_peers(admin, &peers).await?;
             }
-            save_peers(admin, &peers).await?;
             Ok(json!({
                 "node_id": node_id,
                 "status": "online",
@@ -2058,32 +2165,79 @@ pub(super) async fn sync_single_peer(admin: &Admin, node_id: &str) -> Result<Val
         }
         Ok(r) => {
             let err = format!("HTTP {}", r.status());
-            if let Some(p) = peers.iter_mut().find(|p| p.node_id == node_id) {
-                p.last_status = "error".to_string();
-                p.last_latency_ms = Some(latency);
-                p.last_error = Some(err.clone());
-                p.in_sync = false;
-                p.consecutive_failures = p.consecutive_failures.saturating_add(1);
-                p.next_retry_at =
-                    Some(Utc::now().timestamp() + backoff_secs(p.consecutive_failures));
+            {
+                let _state_guard = admin.peers.state_lock.lock().await;
+                let mut peers = load_peers(admin).await?;
+                if let Some(p) = peers.iter_mut().find(|p| p.node_id == node_id) {
+                    p.last_status = "error".to_string();
+                    p.last_latency_ms = Some(latency);
+                    p.last_error = Some(err.clone());
+                    p.in_sync = false;
+                    p.consecutive_failures = p.consecutive_failures.saturating_add(1);
+                    p.next_retry_at =
+                        Some(Utc::now().timestamp() + backoff_secs(p.consecutive_failures));
+                }
+                save_peers(admin, &peers).await?;
             }
-            save_peers(admin, &peers).await?;
             anyhow::bail!("Peer sync failed: {err}")
         }
         Err(e) => {
             let err = e.to_string();
-            if let Some(p) = peers.iter_mut().find(|p| p.node_id == node_id) {
-                p.last_status = "offline".to_string();
-                p.last_latency_ms = None;
-                p.last_error = Some(err.clone());
-                p.in_sync = false;
-                p.consecutive_failures = p.consecutive_failures.saturating_add(1);
-                p.next_retry_at =
-                    Some(Utc::now().timestamp() + backoff_secs(p.consecutive_failures));
+            {
+                let _state_guard = admin.peers.state_lock.lock().await;
+                let mut peers = load_peers(admin).await?;
+                if let Some(p) = peers.iter_mut().find(|p| p.node_id == node_id) {
+                    p.last_status = "offline".to_string();
+                    p.last_latency_ms = None;
+                    p.last_error = Some(err.clone());
+                    p.in_sync = false;
+                    p.consecutive_failures = p.consecutive_failures.saturating_add(1);
+                    p.next_retry_at =
+                        Some(Utc::now().timestamp() + backoff_secs(p.consecutive_failures));
+                }
+                save_peers(admin, &peers).await?;
             }
-            save_peers(admin, &peers).await?;
             anyhow::bail!("Peer unreachable: {err}")
         }
+    }
+}
+
+/// Garbage-collect WASM blobs not referenced by any installed server or persisted hook.
+async fn gc_unreferenced_wasm_blobs(admin: &Admin) {
+    let mut referenced = HashSet::new();
+    if let Ok(space_id) = default_space_id(admin).await {
+        if let Ok(installed) = admin
+            .control
+            .runtime
+            .repositories
+            .installed_server
+            .list_for_space(&space_id.to_string())
+            .await
+        {
+            for srv in installed {
+                if let Some(raw_def) = srv.cached_definition.as_deref() {
+                    if let Ok(def) =
+                        serde_json::from_str::<beacongw_core::ServerDefinition>(raw_def)
+                    {
+                        if let beacongw_core::TransportConfig::Wasm {
+                            sha256: Some(s), ..
+                        } = def.transport
+                        {
+                            referenced.insert(s.trim().to_ascii_lowercase());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if let Ok(hooks) = load_hooks(admin).await {
+        for hook in hooks.values() {
+            referenced.insert(hook.wasm_sha256.trim().to_ascii_lowercase());
+        }
+    }
+    let removed = wasm_blobs::gc_unreferenced_blobs(&admin.control.runtime.data_dir, &referenced);
+    if removed > 0 {
+        tracing::info!(removed, "Garbage-collected unreferenced WASM blobs");
     }
 }
 
@@ -2105,6 +2259,9 @@ pub(super) fn spawn_sync_loop(admin: Arc<Admin>) {
                     true
                 }
             };
+            if !reactive {
+                gc_unreferenced_wasm_blobs(&admin).await;
+            }
             let Ok(peers) = load_peers(&admin).await else {
                 continue;
             };
@@ -2326,7 +2483,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
             };
             let resp = admin
                 .peers
-                .http
+                .http_client()
                 .post(format!("{target_url}/peer/v1/pair"))
                 .json(&req)
                 .send()
@@ -2341,29 +2498,32 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
                 remote.node_id != identity.node_id,
                 "Cannot pair a node with itself"
             );
-            let mut peers = load_peers(admin).await?;
-            peers.retain(|existing| existing.node_id != remote.node_id);
-            peers.push(PeerRecord {
-                node_id: remote.node_id.clone(),
-                name: remote.node_name.clone(),
-                url: target_url,
-                shared_secret,
-                enabled: true,
-                sync_secrets: p["sync_secrets"].as_bool().unwrap_or(true),
-                last_sync_at: None,
-                last_status: "paired".to_string(),
-                last_latency_ms: None,
-                last_error: None,
-                remote_servers: Vec::new(),
-                remote_tool_count: 0,
-                remote_state_hash: None,
-                in_sync: false,
-                clock_skew_ms: None,
-                consecutive_failures: 0,
-                next_retry_at: None,
-                synced_blob_count: 0,
-            });
-            save_peers(admin, &peers).await?;
+            {
+                let _state_guard = admin.peers.state_lock.lock().await;
+                let mut peers = load_peers(admin).await?;
+                peers.retain(|existing| existing.node_id != remote.node_id);
+                peers.push(PeerRecord {
+                    node_id: remote.node_id.clone(),
+                    name: remote.node_name.clone(),
+                    url: target_url,
+                    shared_secret,
+                    enabled: true,
+                    sync_secrets: p["sync_secrets"].as_bool().unwrap_or(true),
+                    last_sync_at: None,
+                    last_status: "paired".to_string(),
+                    last_latency_ms: None,
+                    last_error: None,
+                    remote_servers: Vec::new(),
+                    remote_tool_count: 0,
+                    remote_state_hash: None,
+                    in_sync: false,
+                    clock_skew_ms: None,
+                    consecutive_failures: 0,
+                    next_retry_at: None,
+                    synced_blob_count: 0,
+                });
+                save_peers(admin, &peers).await?;
+            }
             let sync_result = sync_single_peer(admin, &remote.node_id).await.ok();
             Ok(json!({
                 "paired": {
@@ -2393,6 +2553,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
         }
         "peer-toggle" => {
             let node_id = p["node_id"].as_str().context("missing node_id")?;
+            let _state_guard = admin.peers.state_lock.lock().await;
             let mut peers = load_peers(admin).await?;
             let peer = peers
                 .iter_mut()
@@ -2410,6 +2571,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
         }
         "peer-remove" => {
             let node_id = p["node_id"].as_str().context("missing node_id")?;
+            let _state_guard = admin.peers.state_lock.lock().await;
             let mut peers = load_peers(admin).await?;
             peers.retain(|x| x.node_id != node_id);
             save_peers(admin, &peers).await?;
@@ -2423,17 +2585,21 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned);
-            let mut placement = load_placement(admin).await?;
-            placement.insert(
-                server_id.to_string(),
-                ServerPlacement {
-                    mode,
-                    owner_node_id,
-                    updated_at_ms: Utc::now().timestamp_millis(),
-                    updated_by_node_id: identity.node_id,
-                },
-            );
-            save_placement(admin, &placement).await?;
+            let placement = {
+                let _state_guard = admin.peers.state_lock.lock().await;
+                let mut placement = load_placement(admin).await?;
+                placement.insert(
+                    server_id.to_string(),
+                    ServerPlacement {
+                        mode,
+                        owner_node_id,
+                        updated_at_ms: Utc::now().timestamp_millis(),
+                        updated_by_node_id: identity.node_id,
+                    },
+                );
+                save_placement(admin, &placement).await?;
+                placement
+            };
             admin.peers.notify_change();
             Ok(json!({"placement": placement}))
         }
@@ -2498,15 +2664,18 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
                 updated_at_ms: Utc::now().timestamp_millis(),
                 updated_by_node_id: identity.node_id,
             };
-            let mut hooks = load_hooks(admin).await?;
-            hooks.insert(name.clone(), hook.clone());
-            save_hooks(admin, &hooks).await?;
-            let mut tombstones = load_tombstones(admin).await?;
-            if tombstones
-                .remove(&format!("{}:{}", TombstoneKind::Hook.prefix(), name))
-                .is_some()
             {
-                save_tombstones(admin, &tombstones).await?;
+                let _state_guard = admin.peers.state_lock.lock().await;
+                let mut hooks = load_hooks(admin).await?;
+                hooks.insert(name.clone(), hook.clone());
+                save_hooks(admin, &hooks).await?;
+                let mut tombstones = load_tombstones(admin).await?;
+                if tombstones
+                    .remove(&format!("{}:{}", TombstoneKind::Hook.prefix(), name))
+                    .is_some()
+                {
+                    save_tombstones(admin, &tombstones).await?;
+                }
             }
             let loaded = reload_wasm_hooks(admin).await?;
             admin.peers.notify_change();
@@ -2517,9 +2686,12 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
         }
         "peer-hook-remove" => {
             let name = p["name"].as_str().context("missing hook name")?;
-            let mut hooks = load_hooks(admin).await?;
-            hooks.remove(name);
-            save_hooks(admin, &hooks).await?;
+            {
+                let _state_guard = admin.peers.state_lock.lock().await;
+                let mut hooks = load_hooks(admin).await?;
+                hooks.remove(name);
+                save_hooks(admin, &hooks).await?;
+            }
             record_tombstone(admin, TombstoneKind::Hook, name).await?;
             let loaded = reload_wasm_hooks(admin).await?;
             Ok(json!({"removed": name, "loaded_synced_hooks": loaded}))
@@ -2590,6 +2762,7 @@ pub(super) async fn manage_action(admin: &Admin, action: &str, p: &Value) -> Res
                 settings.proxy.clone(),
                 settings.no_proxy.clone(),
             );
+            admin.peers.rebuild_http_client();
             let mut policy = admin.policy.write().expect("policy");
             policy.unified_mode = settings.unified_mode;
             policy.unified_eager_tools = settings.unified_eager_tools.clone();
@@ -2743,5 +2916,209 @@ mod tests {
         assert_eq!(backoff_secs(4), 240);
         assert_eq!(backoff_secs(5), 300);
         assert_eq!(backoff_secs(99), 300);
+    }
+
+    #[test]
+    fn is_server_pinned_to_self_enforces_pinned_owner() {
+        let mut placement = BTreeMap::new();
+        placement.insert(
+            "local-srv".to_string(),
+            ServerPlacement {
+                mode: PlacementMode::LocalOnly,
+                owner_node_id: Some("self-node".to_string()),
+                updated_at_ms: 1,
+                updated_by_node_id: "self-node".to_string(),
+            },
+        );
+        placement.insert(
+            "everywhere-srv".to_string(),
+            ServerPlacement {
+                mode: PlacementMode::Everywhere,
+                owner_node_id: Some("self-node".to_string()),
+                updated_at_ms: 1,
+                updated_by_node_id: "self-node".to_string(),
+            },
+        );
+        placement.insert(
+            "other-pinned".to_string(),
+            ServerPlacement {
+                mode: PlacementMode::Pinned,
+                owner_node_id: Some("other-node".to_string()),
+                updated_at_ms: 1,
+                updated_by_node_id: "other-node".to_string(),
+            },
+        );
+        placement.insert(
+            "self-pinned".to_string(),
+            ServerPlacement {
+                mode: PlacementMode::Pinned,
+                owner_node_id: Some("self-node".to_string()),
+                updated_at_ms: 1,
+                updated_by_node_id: "self-node".to_string(),
+            },
+        );
+
+        assert!(!is_server_pinned_to_self(
+            &placement,
+            "self-node",
+            "missing"
+        ));
+        assert!(!is_server_pinned_to_self(
+            &placement,
+            "self-node",
+            "local-srv"
+        ));
+        assert!(!is_server_pinned_to_self(
+            &placement,
+            "self-node",
+            "everywhere-srv"
+        ));
+        assert!(!is_server_pinned_to_self(
+            &placement,
+            "self-node",
+            "other-pinned"
+        ));
+        assert!(is_server_pinned_to_self(
+            &placement,
+            "self-node",
+            "self-pinned"
+        ));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn peer_proxy_call_rejects_local_only_and_non_pinned_with_403() {
+        let dir = tempfile::tempdir().unwrap();
+        let runtime = beacongw_runtime::RuntimeBuilder::new()
+            .with_data_dir(dir.path().to_path_buf())
+            .with_key_provider_policy(beacongw_runtime::KeyProviderPolicy::File)
+            .build()
+            .await
+            .unwrap();
+        let gw_config = beacongw_gateway::GatewayConfig {
+            host: "127.0.0.1".to_string(),
+            port: 0,
+            public_base_url: None,
+            enable_cors: true,
+        };
+        let policy: beacongw_gateway::server::LivePolicy = Arc::new(std::sync::RwLock::new(
+            beacongw_gateway::server::GatewayPolicy::default(),
+        ));
+        let server = runtime
+            .build_gateway_server(gw_config)
+            .await
+            .unwrap()
+            .with_policy(policy.clone());
+        let broker = server.approval_broker();
+        let gateway_state = server.state();
+        let control = Arc::new(crate::control::ControlState {
+            runtime: runtime.clone(),
+            gateway_state: gateway_state.clone(),
+            gateway_events: beacongw_core::EventSender::from_broadcast(
+                gateway_state.read().await.domain_event_sender(),
+            ),
+            startup: server.startup_orchestrator(),
+            pool_service: server.pool_service(),
+            feature_service: server.feature_service(),
+            server_manager: server.server_manager(),
+            pid: std::process::id(),
+            version: "test",
+            gateway_origin: "http://127.0.0.1:45818".to_string(),
+            port: 45818,
+        });
+        let admin = Arc::new(super::Admin {
+            control,
+            policy,
+            auth: super::sessions::Auth::new(
+                super::identity::Provider::Local(zeroize::Zeroizing::new("tok".into())),
+                "http://127.0.0.1:45820",
+            )
+            .unwrap(),
+            origin: "http://127.0.0.1:45820".to_string(),
+            peers: PeerRuntime::new(),
+            audible: Default::default(),
+            pending: Default::default(),
+            broker,
+            lock: Default::default(),
+        });
+
+        let identity = load_or_create_identity(&admin).await.unwrap();
+        let peer_secret = random_hex(32).unwrap();
+        save_peers(
+            &admin,
+            &[PeerRecord {
+                node_id: "peer-1".to_string(),
+                name: "Peer 1".to_string(),
+                url: "http://127.0.0.1:45821".to_string(),
+                shared_secret: peer_secret.clone(),
+                enabled: true,
+                sync_secrets: false,
+                last_sync_at: None,
+                last_status: "paired".to_string(),
+                last_latency_ms: None,
+                last_error: None,
+                remote_servers: vec![],
+                remote_tool_count: 0,
+                remote_state_hash: None,
+                in_sync: false,
+                clock_skew_ms: None,
+                consecutive_failures: 0,
+                next_retry_at: None,
+                synced_blob_count: 0,
+            }],
+        )
+        .await
+        .unwrap();
+
+        let mut placement = BTreeMap::new();
+        placement.insert(
+            "secret-local".to_string(),
+            ServerPlacement {
+                mode: PlacementMode::LocalOnly,
+                owner_node_id: Some(identity.node_id.clone()),
+                updated_at_ms: 1,
+                updated_by_node_id: identity.node_id.clone(),
+            },
+        );
+        placement.insert(
+            "everywhere-srv".to_string(),
+            ServerPlacement {
+                mode: PlacementMode::Everywhere,
+                owner_node_id: None,
+                updated_at_ms: 1,
+                updated_by_node_id: identity.node_id.clone(),
+            },
+        );
+        placement.insert(
+            "pinned-other".to_string(),
+            ServerPlacement {
+                mode: PlacementMode::Pinned,
+                owner_node_id: Some("peer-1".to_string()),
+                updated_at_ms: 1,
+                updated_by_node_id: "peer-1".to_string(),
+            },
+        );
+        save_placement(&admin, &placement).await.unwrap();
+
+        let mut headers = HeaderMap::new();
+        headers.insert("X-Beacon-Node-Id", "peer-1".parse().unwrap());
+        headers.insert(
+            "Authorization",
+            format!("Bearer {peer_secret}").parse().unwrap(),
+        );
+
+        for srv_id in ["secret-local", "everywhere-srv", "pinned-other", "unlisted"] {
+            let resp = peer_proxy_call(
+                State(admin.clone()),
+                Path(srv_id.to_string()),
+                headers.clone(),
+                Json(json!({"tool": "ping", "arguments": {}})),
+            )
+            .await;
+            assert_eq!(
+                resp.status(),
+                StatusCode::FORBIDDEN,
+                "expected 403 for server {srv_id}"
+            );
+        }
     }
 }

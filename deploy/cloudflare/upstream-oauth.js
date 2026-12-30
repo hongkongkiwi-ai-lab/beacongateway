@@ -30,6 +30,19 @@ async function fetchJson(url, init = {}, fetchImpl = fetch) {
   return res.json();
 }
 
+function assertHttpsUrl(value, label) {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(`Invalid ${label} URL`);
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`${label} must use HTTPS`);
+  }
+  return value;
+}
+
 export async function discoverOAuthMetadata(mcpUrl, fetchImpl = fetch) {
   const target = new URL(mcpUrl);
   if (target.protocol !== 'https:') throw new Error('Upstream OAuth requires HTTPS URL');
@@ -50,12 +63,15 @@ export async function discoverOAuthMetadata(mcpUrl, fetchImpl = fetch) {
     }
   }
 
-  const issuer = resourceMeta?.authorization_servers?.[0]
-    ? new URL(resourceMeta.authorization_servers[0]).origin
-    : origin;
-  const issuerPath = resourceMeta?.authorization_servers?.[0]
-    ? new URL(resourceMeta.authorization_servers[0]).pathname.replace(/\/+$/, '')
-    : '';
+  let issuer = origin;
+  let issuerPath = '';
+  if (resourceMeta?.authorization_servers?.[0]) {
+    const asUrl = new URL(
+      assertHttpsUrl(resourceMeta.authorization_servers[0], 'OAuth authorization_server')
+    );
+    issuer = asUrl.origin;
+    issuerPath = asUrl.pathname.replace(/\/+$/, '');
+  }
 
   const asCandidates = [
     issuer + '/.well-known/oauth-authorization-server' + issuerPath,
@@ -75,10 +91,15 @@ export async function discoverOAuthMetadata(mcpUrl, fetchImpl = fetch) {
     throw new Error('Could not discover OAuth authorization/token endpoints for ' + mcpUrl);
   }
   return {
-    issuer: asMeta.issuer ?? issuer,
-    authorization_endpoint: asMeta.authorization_endpoint,
-    token_endpoint: asMeta.token_endpoint,
-    registration_endpoint: asMeta.registration_endpoint ?? null,
+    issuer: assertHttpsUrl(asMeta.issuer ?? issuer, 'OAuth issuer'),
+    authorization_endpoint: assertHttpsUrl(
+      asMeta.authorization_endpoint,
+      'OAuth authorization_endpoint'
+    ),
+    token_endpoint: assertHttpsUrl(asMeta.token_endpoint, 'OAuth token_endpoint'),
+    registration_endpoint: asMeta.registration_endpoint
+      ? assertHttpsUrl(asMeta.registration_endpoint, 'OAuth registration_endpoint')
+      : null,
     scopes_supported: resourceMeta?.scopes_supported ?? asMeta.scopes_supported ?? [],
   };
 }

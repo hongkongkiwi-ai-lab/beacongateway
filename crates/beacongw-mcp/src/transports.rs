@@ -479,14 +479,24 @@ impl ServerManager {
     pub async fn disconnect(&self, server_id: &str) -> Result<()> {
         let session = {
             let mut sessions = self.sessions.write().await;
+            if let Some(session_arc) = sessions.get(server_id) {
+                if Arc::strong_count(session_arc) > 1 {
+                    return Err(anyhow::anyhow!("Session still in use"));
+                }
+            }
             sessions.remove(server_id)
         };
 
         if let Some(session_arc) = session {
-            // Get exclusive access to disconnect
-            let session = Arc::try_unwrap(session_arc)
-                .map_err(|_| anyhow::anyhow!("Session still in use"))?
-                .into_inner();
+            // Get exclusive access to disconnect; re-insert if another reference appeared
+            let session = match Arc::try_unwrap(session_arc) {
+                Ok(rw) => rw.into_inner(),
+                Err(session_arc) => {
+                    let mut sessions = self.sessions.write().await;
+                    sessions.entry(server_id.to_string()).or_insert(session_arc);
+                    return Err(anyhow::anyhow!("Session still in use"));
+                }
+            };
             session.disconnect().await?;
         }
 

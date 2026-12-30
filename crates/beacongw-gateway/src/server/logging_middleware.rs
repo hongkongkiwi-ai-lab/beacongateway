@@ -98,9 +98,12 @@ pub fn format_body(bytes: &[u8], redact: bool) -> String {
                 // Compact JSON for other cases
                 return serde_json::to_string(&json).unwrap_or_else(|_| text.to_string());
             }
-            // Truncate long text
+            // Truncate long text safely at a UTF-8 char boundary
             if text.len() > 200 {
-                format!("{}...", &text[..200])
+                format!(
+                    "{}...",
+                    crate::logging::trace_context::truncate_utf8(text, 200)
+                )
             } else {
                 text.to_string()
             }
@@ -284,6 +287,12 @@ async fn collect_response_body_bounded(
 /// Largest request body accepted on routes other than `/mcp`.
 pub const MAX_NON_MCP_REQUEST_BODY: usize = 1024 * 1024;
 
+/// Check whether a request path is an MCP endpoint (`/mcp`, `/mcp/...`, or `.../mcp`
+/// such as `/portals/{id}/mcp` and `/servers/{id}/mcp`).
+fn is_mcp_path(path: &str) -> bool {
+    path == "/mcp" || path.starts_with("/mcp/") || path.ends_with("/mcp")
+}
+
 /// Generates a trace_id and logs a single entry/exit line per request.
 pub async fn http_logging_middleware(request: Request, next: Next) -> Result<Response, StatusCode> {
     let method = request.method().to_string();
@@ -296,8 +305,9 @@ pub async fn http_logging_middleware(request: Request, next: Next) -> Result<Res
     let ctx = TraceContext::new(&method, &path);
 
     // For MCP routes, capture response body for logging only when DEBUG logging is enabled.
-    // `/mcp/…` counts too: its body is capped by the MCP middleware, not here.
-    if path == "/mcp" || path.starts_with("/mcp/") {
+    // `/mcp/…` and `…/mcp` (e.g. `/portals/{id}/mcp`, `/servers/{id}/mcp`) count too:
+    // their bodies are capped by the MCP middleware, not here.
+    if is_mcp_path(&path) {
         // Create span for this request
         let span = RequestSpan::enter(&ctx);
 
@@ -404,8 +414,14 @@ pub async fn http_logging_middleware(request: Request, next: Next) -> Result<Res
             let response = next.run(request).await;
             let status = response.status();
 
-            // Skip buffering response bodies when DEBUG logging is disabled or body logging is skipped.
-            if should_skip_body(&path) || !tracing::enabled!(tracing::Level::DEBUG) {
+            // Skip buffering response bodies for SSE streams, skipped paths, or when DEBUG logging is disabled.
+            let is_streaming = response
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .is_some_and(|ct| ct.contains("text/event-stream"));
+            if is_streaming || should_skip_body(&path) || !tracing::enabled!(tracing::Level::DEBUG)
+            {
                 RequestSpan::log_exit(&ctx, status.as_u16(), None);
                 return Ok(response);
             }
@@ -763,5 +779,62 @@ mod tests {
 
         let collected = response.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(collected.len(), 4096);
+    }
+
+    #[test]
+    fn test_is_mcp_path_matches_portal_and_server_routes() {
+        assert!(is_mcp_path("/mcp"));
+        assert!(is_mcp_path("/mcp/sse"));
+        assert!(is_mcp_path("/portals/p1/mcp"));
+        assert!(is_mcp_path("/servers/s1/mcp"));
+        assert!(!is_mcp_path("/api/data"));
+        assert!(!is_mcp_path("/oauth/token"));
+        assert!(!is_mcp_path("/mcp-other"));
+    }
+
+    #[tokio::test]
+    async fn test_portal_and_server_mcp_routes_get_trace_context() {
+        use axum::{middleware, routing::post, Router};
+        use tower::ServiceExt;
+
+        let app = Router::new()
+            .route(
+                "/portals/p1/mcp",
+                post(|req: Request| async move {
+                    assert!(req.extensions().get::<TraceContext>().is_some());
+                    StatusCode::OK
+                }),
+            )
+            .route(
+                "/servers/s1/mcp",
+                post(|req: Request| async move {
+                    assert!(req.extensions().get::<TraceContext>().is_some());
+                    StatusCode::OK
+                }),
+            )
+            .layer(middleware::from_fn(http_logging_middleware));
+
+        for uri in ["/portals/p1/mcp", "/servers/s1/mcp"] {
+            let req = Request::builder()
+                .method("POST")
+                .uri(uri)
+                .body(Body::empty())
+                .unwrap();
+            let resp = app.clone().oneshot(req).await.unwrap();
+            assert_eq!(resp.status(), StatusCode::OK, "failed for {uri}");
+        }
+    }
+
+    #[test]
+    fn test_format_body_multibyte_utf8_truncation() {
+        // 4-byte emoji repeated 60 times = 240 bytes (> 200), byte 200 is on a boundary;
+        // prefix with 1 ASCII byte so byte 200 falls inside a 4-byte emoji.
+        let mut s = String::from("a");
+        for _ in 0..60 {
+            s.push('🚀');
+        }
+        let formatted = format_body(s.as_bytes(), false);
+        assert!(formatted.ends_with("..."));
+        assert!(formatted.len() <= 203);
     }
 }

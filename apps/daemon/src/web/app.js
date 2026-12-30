@@ -2,6 +2,7 @@
 const needsAttention = (s) =>
   s.enabled && (s.missing_inputs?.length || s.expiring || s.recovery || s.status === 'auth_required' || s.status === 'error');
 let lastAttention = new Set();
+let currentPolicy = {};
 const groups = {
   Gateway: ['Servers', 'Peers', 'Stats', 'Catalog', 'Library', 'Built-ins'],
   Access: ['Clients', 'Credentials', 'Approvals'],
@@ -64,7 +65,8 @@ function form(title, fields, submit, initial = {}, hint = '') {
       node.placeholder =
         key === 'args' ? '["--stdio"]' : kind === 'json' ? '{"KEY": "value"}' : '';
       if (kind !== 'json')
-        node.type = kind === 'number' || kind === 'password' ? kind : 'text';
+        node.type =
+          kind === 'number' || kind === 'password' || kind === 'checkbox' ? kind : 'text';
       if (kind === 'json') {
         node.oninput = () => {
           const v = node.value.trim();
@@ -78,10 +80,12 @@ function form(title, fields, submit, initial = {}, hint = '') {
         };
       }
     }
-    if (key in initial)
-      node.value = kind === 'json' ? JSON.stringify(initial[key], null, 2) : initial[key];
+    if (key in initial) {
+      if (kind === 'checkbox') node.checked = Boolean(initial[key]);
+      else node.value = kind === 'json' ? JSON.stringify(initial[key], null, 2) : initial[key];
+    }
     node.name = key;
-    node.required = !optional;
+    node.required = kind === 'checkbox' ? false : !optional;
     node.autocomplete = 'off';
     l.append(node);
     f.append(l);
@@ -96,6 +100,10 @@ function form(title, fields, submit, initial = {}, hint = '') {
       const data = {};
       for (const [key, node, kind] of inputs) {
         if (node.disabled) continue;
+        if (kind === 'checkbox') {
+          data[key] = node.checked;
+          continue;
+        }
         const v = node.value.trim();
         if (!v) continue;
         data[key] =
@@ -899,7 +907,7 @@ function serverDialog(s, p, path, managed, paths) {
       'Export',
       'config.export',
       [['format', 'Format', ['cursor', 'claude', 'vscode']]],
-      { space_id: space, server_ids: [s.server_id] },
+      { space_id: space, server_id: s.server_id },
       {},
       'Secrets are omitted.'
     )
@@ -966,6 +974,7 @@ async function render(ticket) {
   }
   const policy = await api('policy');
   if (ticket !== epoch) return;
+  currentPolicy = policy || {};
 
   if (current === 'Servers') {
     const index = await api('manage.server-index', sp);
@@ -1914,7 +1923,7 @@ async function render(ticket) {
         edit('Add rule', 'feature-sets.add-member', [
           serverField,
           ['mode', 'Mode', ['include', 'exclude']],
-          ['pattern', 'Name contains', 'text', true],
+          ['name', 'Name contains', 'text', true],
         ], p),
         edit('Remove member', 'feature-sets.remove-member', [['feature_id', 'Feature ID']], p),
         edit('Rename', 'feature-sets.update', [nameField], { id: f.id }, f),
@@ -2184,8 +2193,8 @@ function connectWizard(opts = {}) {
     format: opts.format || 'json',
     transport: opts.transport || 'http',
     endpoint: opts.endpoint || 'unified',
-    portalId: opts.portalId || Object.keys(policy.portals || {})[0] || 'default',
-    serverId: opts.serverId || Object.keys(policy.servers || {})[0] || 'my-server',
+    portalId: opts.portalId || Object.keys(currentPolicy.portals || {})[0] || 'default',
+    serverId: opts.serverId || Object.keys(currentPolicy.servers || {})[0] || 'my-server',
     name: opts.clientName || 'beacongw',
   };
   const wrap = el('div', null, 'modal-list');

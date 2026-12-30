@@ -2,13 +2,23 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { handleRequest } from './worker.js';
 
-async function rpc(path, method, params = {}, env = {}, fetchImpl = fetch, headers = {}) {
+async function rpc(
+  path,
+  method,
+  params = {},
+  env = { MCP_TOKEN: 'test-token' },
+  fetchImpl = fetch,
+  headers = null
+) {
+  const effectiveEnv = Object.hasOwn(env, 'MCP_TOKEN') ? env : { MCP_TOKEN: 'test-token', ...env };
+  const effectiveHeaders =
+    headers ?? (effectiveEnv.MCP_TOKEN ? { authorization: 'Bearer ' + effectiveEnv.MCP_TOKEN } : {});
   const req = new Request('https://rest-mcps.internal' + path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: { 'content-type': 'application/json', ...effectiveHeaders },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   });
-  const res = await handleRequest(req, env, fetchImpl);
+  const res = await handleRequest(req, effectiveEnv, fetchImpl);
   return { status: res.status, body: res.status === 202 ? null : await res.json() };
 }
 
@@ -20,9 +30,11 @@ test('health endpoint lists all hosted REST MCP servers', async () => {
   assert.deepEqual(data.servers, ['brave', 'tavily', 'home-assistant', 'sequential-thinking']);
 });
 
-test('enforces optional MCP_TOKEN bearer auth', async () => {
+test('enforces MCP_TOKEN bearer auth and fails closed when unset', async () => {
+  const unset = await rpc('/brave/mcp', 'tools/list', {}, { MCP_TOKEN: undefined }, fetch, {});
+  assert.equal(unset.status, 401);
   const env = { MCP_TOKEN: 'secret-123' };
-  const unauth = await rpc('/brave/mcp', 'tools/list', {}, env);
+  const unauth = await rpc('/brave/mcp', 'tools/list', {}, env, fetch, {});
   assert.equal(unauth.status, 401);
   const authed = await rpc('/brave/mcp', 'tools/list', {}, env, fetch, {
     authorization: 'Bearer secret-123',

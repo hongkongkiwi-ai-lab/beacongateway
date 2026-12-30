@@ -2,8 +2,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use beacongw_control::{
     read_frame, write_frame, EventEnvelope, Method, RequestEnvelope, ResponseEnvelope,
     PROTOCOL_VERSION,
@@ -22,6 +23,9 @@ use tokio::io::{ReadHalf, WriteHalf};
 use tokio::net::windows::named_pipe::{ClientOptions, NamedPipeClient};
 
 static REQUEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Default per-RPC timeout so the CLI never hangs indefinitely on a stalled daemon.
+pub const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Refuse a socket served by another user than `own_uid`.
 #[cfg(unix)]
@@ -156,6 +160,18 @@ impl ControlClient {
         method: Method,
         params: impl Serialize,
     ) -> Result<serde_json::Value> {
+        self.call_with_timeout(method, params, DEFAULT_RPC_TIMEOUT)
+            .await
+    }
+
+    /// Send one request with an explicit total deadline covering both the
+    /// request write and response read.
+    pub async fn call_with_timeout(
+        &mut self,
+        method: Method,
+        params: impl Serialize,
+        timeout: Duration,
+    ) -> Result<serde_json::Value> {
         let request_id = next_request_id();
         let request = RequestEnvelope {
             version: PROTOCOL_VERSION,
@@ -163,11 +179,28 @@ impl ControlClient {
             method: method.as_str().to_string(),
             params: serde_json::to_value(params)?,
         };
-        write_frame(&mut self.writer, &request).await?;
-
-        let response: ResponseEnvelope = read_frame(&mut self.reader)
+        let deadline = tokio::time::Instant::now() + timeout;
+        tokio::time::timeout_at(deadline, write_frame(&mut self.writer, &request))
             .await
-            .context("daemon closed the control connection")?;
+            .map_err(|_| {
+                anyhow!(
+                    "daemon RPC timed out after {}s sending {}",
+                    timeout.as_secs(),
+                    method.as_str()
+                )
+            })??;
+
+        let response: ResponseEnvelope =
+            tokio::time::timeout_at(deadline, read_frame(&mut self.reader))
+                .await
+                .map_err(|_| {
+                    anyhow!(
+                        "daemon RPC timed out after {}s waiting for {}",
+                        timeout.as_secs(),
+                        method.as_str()
+                    )
+                })?
+                .context("daemon closed the control connection")?;
 
         if response.request_id != request_id {
             bail!(
@@ -201,10 +234,14 @@ impl ControlClient {
             method: Method::EventsSubscribe.as_str().to_string(),
             params: serde_json::json!({}),
         };
-        write_frame(&mut self.writer, &request).await?;
-
-        let ack: ResponseEnvelope = read_frame(&mut self.reader)
+        let deadline = tokio::time::Instant::now() + DEFAULT_RPC_TIMEOUT;
+        tokio::time::timeout_at(deadline, write_frame(&mut self.writer, &request))
             .await
+            .map_err(|_| anyhow!("daemon RPC timed out sending events.subscribe"))??;
+
+        let ack: ResponseEnvelope = tokio::time::timeout_at(deadline, read_frame(&mut self.reader))
+            .await
+            .map_err(|_| anyhow!("daemon RPC timed out waiting for events.subscribe ack"))?
             .context("daemon closed the control connection")?;
         if !ack.ok {
             let message = ack

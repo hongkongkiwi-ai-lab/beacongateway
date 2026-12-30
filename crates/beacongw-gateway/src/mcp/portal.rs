@@ -538,16 +538,7 @@ impl BeaconGwGatewayHandler {
         }
         let (tools, catalog) = portal.catalog(features, scope);
         if portal.mode != Mode::Standard && params.name == QUERY {
-            if !catalog.is_empty() && args["query"] == "@workflows" {
-                return Ok(Some(answer(
-                    json!({"workflows":portal.workflows.keys().collect::<Vec<_>>()}),
-                )));
-            }
-            let reply = search_with_code(&tools, &args, &catalog, &portal.preferred_providers)?;
-            if portal.code_only {
-                super::metrics::discovery(&reply);
-            }
-            return Ok(Some(reply));
+            return handle_query_tools(portal, &tools, &catalog, &args).map(Some);
         }
         let pin = portal.code_only
             && portal.eager_tools.iter().any(|n| n == &params.name)
@@ -878,6 +869,24 @@ impl BeaconGwGatewayHandler {
     }
 }
 
+fn handle_query_tools(
+    portal: &Portal,
+    tools: &[(String, Tool)],
+    catalog: &Catalog,
+    args: &JsonObject,
+) -> Result<CallToolResult, Error> {
+    if !catalog.is_empty() && args.get("query").and_then(Value::as_str) == Some("@workflows") {
+        return Ok(answer(
+            json!({"workflows": portal.workflows.keys().collect::<Vec<_>>()}),
+        ));
+    }
+    let reply = search_with_code(tools, args, catalog, &portal.preferred_providers)?;
+    if portal.code_only {
+        super::metrics::discovery(&reply);
+    }
+    Ok(reply)
+}
+
 #[cfg(test)]
 mod routing_tests {
     use super::*;
@@ -938,5 +947,47 @@ mod tests {
         assert_eq!(call_ann.destructive_hint, Some(true));
         assert_eq!(call_ann.idempotent_hint, Some(false));
         assert_eq!(call_ann.open_world_hint, Some(true));
+    }
+
+    #[test]
+    fn query_tools_missing_query_arg_does_not_panic() {
+        let portal = Portal {
+            space_id: Uuid::nil(),
+            servers: vec!["stripe".to_string()],
+            mode: Mode::Compact,
+            tools: None,
+            eager_tools: vec![],
+            automatic: vec![],
+            automatic_all: false,
+            code_only: false,
+            unified: false,
+            discover_all: false,
+            blocked_servers: vec![],
+            blocked_tools: vec![],
+            code_reads: BTreeMap::from([("stripe".to_string(), vec!["list_plans".to_string()])]),
+            cache_reads: BTreeMap::new(),
+            workflows: BTreeMap::from([("daily".to_string(), "return 1;".to_string())]),
+            preferred_providers: BTreeMap::new(),
+            code_writes: BTreeMap::new(),
+            web_search: false,
+            search_sources: None,
+            max_result_bytes: None,
+        };
+        let tool = Tool::new(
+            "stripe_list_plans",
+            "list plans",
+            Arc::new(JsonObject::new()),
+        );
+        let tools = vec![("stripe".to_string(), tool)];
+        let mut catalog = Catalog::new();
+        catalog.insert(
+            "stripe_list_plans".to_string(),
+            ("stripe".to_string(), "list_plans".to_string(), "read"),
+        );
+
+        let empty_args = JsonObject::new();
+        let err = handle_query_tools(&portal, &tools, &catalog, &empty_args)
+            .expect_err("missing query should return an error, not panic");
+        assert!(err.message.contains("query"));
     }
 }

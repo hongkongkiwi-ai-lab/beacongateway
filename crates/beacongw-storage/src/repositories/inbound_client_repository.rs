@@ -561,16 +561,29 @@ impl InboundClientRepository {
         Ok(approved != 0)
     }
 
-    /// Merge new redirect URIs with existing ones for a client
-    /// Avoids duplicates and preserves existing URIs
+    /// Merge new redirect URIs with existing ones for a client atomically.
+    /// Avoids duplicates and preserves existing URIs.
     pub async fn merge_redirect_uris(
         &self,
         client_id: &str,
         new_uris: Vec<String>,
     ) -> Result<Vec<String>> {
-        // Get existing client
-        let existing_client = self.get_client(client_id).await?;
-        let mut merged_uris = existing_client.map(|c| c.redirect_uris).unwrap_or_default();
+        let db = self.db.lock().await;
+        let conn = db.connection();
+        let tx = conn.unchecked_transaction()?;
+
+        let existing_json: Option<Option<String>> = tx
+            .query_row(
+                "SELECT redirect_uris FROM inbound_clients WHERE client_id = ?1",
+                params![client_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+
+        let mut merged_uris: Vec<String> = existing_json
+            .flatten()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default();
 
         // Add new URIs (avoid duplicates)
         for uri in new_uris {
@@ -579,15 +592,13 @@ impl InboundClientRepository {
             }
         }
 
-        // Update in database
-        let db = self.db.lock().await;
-        let conn = db.connection();
         let uris_json = serde_json::to_string(&merged_uris)?;
         let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-        conn.execute(
+        tx.execute(
             "UPDATE inbound_clients SET redirect_uris = ?1, updated_at = ?2 WHERE client_id = ?3",
             params![uris_json, now, client_id],
         )?;
+        tx.commit()?;
 
         debug!(
             "[OAuth] Merged redirect_uris for client: {} -> {:?}",
@@ -668,7 +679,7 @@ impl InboundClientRepository {
         Ok(())
     }
 
-    /// Get and consume an authorization code (one-time use)
+    /// Get and consume an authorization code atomically (one-time use).
     pub async fn consume_authorization_code(
         &self,
         code: &str,
@@ -676,10 +687,9 @@ impl InboundClientRepository {
         let db = self.db.lock().await;
         let conn = db.connection();
 
-        // Get the code
         let mut stmt = conn.prepare(
-            "SELECT code, client_id, redirect_uri, scope, code_challenge, code_challenge_method, expires_at, created_at
-             FROM oauth_authorization_codes WHERE code = ?1"
+            "DELETE FROM oauth_authorization_codes WHERE code = ?1
+             RETURNING code, client_id, redirect_uri, scope, code_challenge, code_challenge_method, expires_at, created_at"
         )?;
 
         let result = stmt.query_row(params![code], |row| {
@@ -697,11 +707,6 @@ impl InboundClientRepository {
 
         match result {
             Ok(auth_code) => {
-                // Delete the code (one-time use)
-                conn.execute(
-                    "DELETE FROM oauth_authorization_codes WHERE code = ?1",
-                    params![code],
-                )?;
                 debug!(
                     "[OAuth] Consumed authorization code for client: {}",
                     auth_code.client_id
@@ -1168,5 +1173,65 @@ mod tests {
         assert_eq!(hash1, hash2);
         assert_ne!(hash1, hash3);
         assert_eq!(hash1.len(), 64); // SHA-256 hex = 64 chars
+    }
+
+    #[tokio::test]
+    async fn test_consume_authorization_code_is_atomic_single_use() {
+        let db = Arc::new(Mutex::new(Database::open_in_memory().unwrap()));
+        let repo = InboundClientRepository::new(db);
+
+        let now = chrono::Utc::now().to_rfc3339();
+        let client = InboundClient {
+            client_id: "client-atomic".to_string(),
+            client_name: "Atomic Test".to_string(),
+            client_alias: None,
+            registration_type: RegistrationType::Dcr,
+            redirect_uris: vec!["http://127.0.0.1:8080/cb".to_string()],
+            grant_types: vec!["authorization_code".to_string()],
+            response_types: vec!["code".to_string()],
+            token_endpoint_auth_method: "none".to_string(),
+            scope: None,
+            approved: true,
+            logo_uri: None,
+            client_uri: None,
+            software_id: None,
+            software_version: None,
+            metadata_url: None,
+            metadata_cached_at: None,
+            metadata_cache_ttl: None,
+            last_seen: None,
+            created_at: now.clone(),
+            updated_at: now.clone(),
+            reports_roots: false,
+            roots_capability_known: false,
+        };
+        repo.save_client(&client).await.unwrap();
+
+        let code = AuthorizationCode {
+            code: "code-once-123".to_string(),
+            client_id: "client-atomic".to_string(),
+            redirect_uri: "http://127.0.0.1:8080/cb".to_string(),
+            scope: Some("mcp".to_string()),
+            code_challenge: Some("challenge".to_string()),
+            code_challenge_method: Some("S256".to_string()),
+            expires_at: "2099-01-01T00:00:00Z".to_string(),
+            created_at: now,
+        };
+        repo.save_authorization_code(&code).await.unwrap();
+
+        let (r1, r2) = tokio::join!(
+            repo.consume_authorization_code("code-once-123"),
+            repo.consume_authorization_code("code-once-123"),
+        );
+        let hits = [r1.unwrap(), r2.unwrap()]
+            .into_iter()
+            .filter(|r| r.is_some())
+            .count();
+        assert_eq!(hits, 1, "authorization code must be consumed exactly once");
+        assert!(repo
+            .consume_authorization_code("code-once-123")
+            .await
+            .unwrap()
+            .is_none());
     }
 }

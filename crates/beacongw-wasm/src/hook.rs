@@ -72,6 +72,9 @@ impl WasmHookPlugin {
         let mut store = Store::new(self.engine.engine(), host);
         store.limiter(|s| &mut s.limits);
         store.set_epoch_deadline(WasmEngine::timeout_ticks(self.capabilities.timeout_ms));
+        store
+            .set_fuel(WasmEngine::initial_fuel(self.capabilities.max_fuel))
+            .map_err(|e| WasmError::Execution(format!("failed to set fuel: {e}")))?;
 
         let hook = self
             .instance_pre

@@ -52,11 +52,20 @@ pub fn spawn_wasi_stdio_transport(
                 builder.stdout(AsyncStdoutStream::new(64 * 1024, guest_to_host_tx));
             })?;
 
+            let fuel = WasmEngine::initial_fuel(caps.max_fuel);
             tokio::spawn(async move {
                 let mut store = Store::new(engine.engine(), host);
                 store.limiter(|s| &mut s.limits);
                 // Long-running stdio MCP server: allow epochs to advance without killing idle servers.
                 store.epoch_deadline_async_yield_and_update(1);
+                if let Err(e) = store.set_fuel(fuel) {
+                    tracing::warn!(
+                        server_id = %server_id,
+                        error = %e,
+                        "Failed to set fuel for WASI P2 stdio MCP plugin"
+                    );
+                    return;
+                }
 
                 match command_pre.instantiate_async(&mut store).await {
                     Ok(cmd) => {
@@ -106,9 +115,18 @@ pub fn spawn_wasi_stdio_transport(
             builder.stdout(AsyncStdoutStream::new(64 * 1024, guest_to_host_tx));
             let wasi_p1 = builder.build_p1();
 
+            let fuel = WasmEngine::initial_fuel(caps.max_fuel);
             tokio::spawn(async move {
                 let mut store = Store::new(engine.engine(), wasi_p1);
                 store.epoch_deadline_async_yield_and_update(1);
+                if let Err(e) = store.set_fuel(fuel) {
+                    tracing::warn!(
+                        server_id = %server_id,
+                        error = %e,
+                        "Failed to set fuel for WASI P1 stdio MCP plugin"
+                    );
+                    return;
+                }
 
                 match linker.instantiate_async(&mut store, &module).await {
                     Ok(instance) => {

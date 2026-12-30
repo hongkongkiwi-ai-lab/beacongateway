@@ -382,6 +382,15 @@ impl Default for InstanceStats {
     }
 }
 
+/// HTTP transport options preserved on a [`ServerInstance`] so OAuth reconnects
+/// keep custom headers and proxy configuration.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HttpTransportOptions {
+    pub headers: HashMap<String, String>,
+    pub proxy: Option<String>,
+    pub no_proxy: Option<String>,
+}
+
 /// An isolated MCP server instance.
 /// Each (space_id, server_id) pair gets exactly one instance - no sharing.
 pub struct ServerInstance {
@@ -397,6 +406,8 @@ pub struct ServerInstance {
     pub features: RwLock<Option<DiscoveredFeatures>>,
     /// The actual MCP client connection
     client: RwLock<Option<McpClientConnection>>,
+    /// Preserved HTTP transport options (headers, proxy, no_proxy) for OAuth reconnects
+    http_options: RwLock<HttpTransportOptions>,
 }
 
 /// The actual MCP client connection.
@@ -449,7 +460,28 @@ impl ServerInstance {
             stats: RwLock::new(InstanceStats::default()),
             features: RwLock::new(None),
             client: RwLock::new(None),
+            http_options: RwLock::new(HttpTransportOptions::default()),
         }
+    }
+
+    /// Store HTTP transport options (custom headers, proxy, no_proxy) so OAuth
+    /// reconnects preserve them.
+    pub fn set_http_options(
+        &self,
+        headers: HashMap<String, String>,
+        proxy: Option<String>,
+        no_proxy: Option<String>,
+    ) {
+        *self.http_options.write() = HttpTransportOptions {
+            headers,
+            proxy,
+            no_proxy,
+        };
+    }
+
+    /// Get the stored HTTP transport options.
+    pub fn http_options(&self) -> HttpTransportOptions {
+        self.http_options.read().clone()
     }
 
     /// Get the current state.

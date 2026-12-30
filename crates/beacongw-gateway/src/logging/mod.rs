@@ -6,6 +6,6 @@
 //! - File logging with rotation
 //! - Reduced verbosity through consolidation
 
-mod trace_context;
+pub(crate) mod trace_context;
 
 pub use trace_context::{RequestSpan, TraceContext};
