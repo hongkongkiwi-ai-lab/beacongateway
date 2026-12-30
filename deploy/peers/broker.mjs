@@ -1,7 +1,24 @@
 // Separate, opt-in OAuth trust boundary. This Worker never sees sync keys.
 const issuer = 'https://mcp.linear.app';
 const resource = issuer + '/mcp';
+const encoder = new TextEncoder();
 const random = () => crypto.randomUUID().replaceAll('-', '');
+
+async function tokenMatches(header, expected) {
+  if (typeof header !== 'string' || typeof expected !== 'string') return false;
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest('SHA-256', encoder.encode(header)),
+    crypto.subtle.digest('SHA-256', encoder.encode(expected)),
+  ]);
+  const ab = new Uint8Array(a);
+  const bb = new Uint8Array(b);
+  if (typeof crypto.subtle.timingSafeEqual === 'function') {
+    return crypto.subtle.timingSafeEqual(ab, bb);
+  }
+  let diff = 0;
+  for (let i = 0; i < ab.length; i++) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
 function response(status, message = '') {
   return new Response(message, {
     status,
@@ -148,22 +165,27 @@ export default {
     const url = new URL(req.url);
     if (url.origin !== env.ORIGIN || url.protocol !== 'https:') return response(404);
     const auth = req.headers.get('Authorization');
-    const matches = (t) => typeof t === 'string' && t.length >= 32 && auth === 'Bearer ' + t;
+    const matches = async (t) =>
+      typeof t === 'string' && t.length >= 32 && (await tokenMatches(auth, 'Bearer ' + t));
     switch (url.pathname) {
       case '/start':
       case '/disconnect':
-        if (req.method !== 'POST' || !matches(env.ADMIN)) return response(403);
+        if (req.method !== 'POST' || !(await matches(env.ADMIN))) return response(403);
         break;
       case '/callback':
         if (req.method !== 'GET') return response(405);
         break;
-      case '/mcp':
-        if (
-          !['GET', 'POST', 'DELETE'].includes(req.method) ||
-          !Object.values(JSON.parse(env.DEVICES)).some(matches)
-        )
-          return response(403);
+      case '/mcp': {
+        let authorized = false;
+        for (const token of Object.values(JSON.parse(env.DEVICES))) {
+          if (await matches(token)) {
+            authorized = true;
+            break;
+          }
+        }
+        if (!['GET', 'POST', 'DELETE'].includes(req.method) || !authorized) return response(403);
         break;
+      }
       default:
         return response(404);
     }

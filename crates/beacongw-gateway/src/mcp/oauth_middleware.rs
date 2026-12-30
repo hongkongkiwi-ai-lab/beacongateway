@@ -272,8 +272,8 @@ pub async fn mcp_oauth_middleware(
                 // Log single consolidated entry line
                 info!(
                     trace_id = %trace_id,
-                    client = %&client_id[..client_id.len().min(12)],
-                    space = %&space_id.to_string()[..8],
+                    client = %crate::logging::trace_context::truncate_utf8(&client_id, 12),
+                    space = %crate::logging::trace_context::truncate_utf8(&space_id.to_string(), 8),
                     method = method.as_deref().unwrap_or("-"),
                     "→ MCP"
                 );

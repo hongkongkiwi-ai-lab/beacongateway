@@ -105,7 +105,12 @@ export class Gateway extends DurableObject {
     const [row] = this.db
       .exec('SELECT * FROM upstream_oauth WHERE pending_state=?', state)
       .toArray();
-    if (!row || !row.pending_verifier) {
+    if (
+      !row ||
+      !row.pending_verifier ||
+      !row.updated_at ||
+      Date.now() - row.updated_at > 600000
+    ) {
       return { ok: false, error: 'Unknown or expired OAuth state' };
     }
     const resource = this.env.SERVERS?.[row.server_id];
@@ -542,6 +547,39 @@ export class Gateway extends DurableObject {
     }
   }
 }
+async function readLimitedRequest(request, maxBytes) {
+  const cl = request.headers.get('content-length');
+  if (cl !== null) {
+    const n = Number(cl);
+    if (!Number.isFinite(n) || n < 0 || n > maxBytes) return null;
+  }
+  if (!request.body) return request;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body,
+  });
+}
+
 async function route(request, env) {
   const url = new URL(request.url);
   const origin = request.headers.get('origin');
@@ -556,6 +594,8 @@ async function route(request, env) {
     const info = metadata(url);
     if (info) return reply(200, info);
     if (path === '/oauth2redirect') {
+      const ip = request.headers.get('cf-connecting-ip') ?? 'local';
+      if (!(await env.TRAFFIC.limit({ key: ip })).success) return reply(429);
       const code = url.searchParams.get('code');
       const oauthState = url.searchParams.get('state');
       const err = url.searchParams.get('error');
@@ -610,8 +650,9 @@ async function route(request, env) {
       !(await env.LOGIN.limit({ key: path + ':' + ip })).success
     )
       return reply(429);
-    if (Number(request.headers.get('content-length') ?? Infinity) > 8192) return reply(413);
-    return state.fetch(request);
+    const limited = await readLimitedRequest(request, 8192);
+    if (!limited) return reply(413);
+    return state.fetch(limited);
   }
   let access;
   if (path === '/public/mcp') {
@@ -637,9 +678,10 @@ async function route(request, env) {
     if (!access.ids.length) return reply(403);
   }
   if (!(await env.TRAFFIC.limit({ key: access.rateKey ?? 'public' })).success) return reply(429);
-  if (Number(request.headers.get('content-length') ?? Infinity) > 1048576) return reply(413);
+  const limited = await readLimitedRequest(request, 1048576);
+  if (!limited) return reply(413);
   return mcp(
-    request,
+    limited,
     env,
     access.ids,
     (server, outcome) => state.record(access.actor, access.credential, 'Tool call', server, outcome),

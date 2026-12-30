@@ -508,7 +508,7 @@ impl OutboundOAuthManager {
                 "[OAuth] Cancelled pending flow for {} (space={}) (state={})",
                 server_id,
                 space_id,
-                &state[..8]
+                crate::logging::trace_context::truncate_utf8(&state, 8)
             );
             // Remove from pending_by_state - this drops the oneshot sender,
             // causing the waiting task to get an error
@@ -1595,7 +1595,7 @@ impl OutboundOAuthManager {
 
         info!(
             "[OAuth] Auth URL ready, state={}: {}",
-            &state[..8.min(state.len())],
+            crate::logging::trace_context::truncate_utf8(&state, 8),
             beacongw_core::log_redact::url_for_log(&auth_url)
         );
 
@@ -1611,7 +1611,7 @@ impl OutboundOAuthManager {
                 "auth_url": beacongw_core::log_redact::url_for_log(&auth_url),
                 "redirect_uri": redirect_uri,
                 "callback_port": callback_port,
-                "state": &state[..8.min(state.len())]
+                "state": crate::logging::trace_context::truncate_utf8(&state, 8)
             })),
         )
         .await;
@@ -1751,7 +1751,7 @@ impl OutboundOAuthManager {
                         )
                         .with_metadata(serde_json::json!({
                             "code_length": code.len(),
-                            "state": &callback.state[..8.min(callback.state.len())],
+                            "state": crate::logging::trace_context::truncate_utf8(&callback.state, 8),
                             "has_error": callback.error.is_some(),
                         }));
                         let _ = log_manager

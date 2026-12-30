@@ -241,6 +241,9 @@ impl Database {
         let conn = Connection::open(path)
             .with_context(|| format!("Failed to open database at {:?}", path))?;
 
+        // Wait up to 5s when another connection holds a write lock.
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+
         // Enable foreign keys
         conn.pragma_update(None, "foreign_keys", "ON")?;
 
@@ -345,9 +348,30 @@ impl Database {
         // the pragma only takes effect OUTSIDE a transaction, so it must be
         // set here, before any `BEGIN`. The connection-level setting persists
         // across the per-migration transactions until we restore it.
+        // RAII guard so `PRAGMA foreign_keys = ON` is always restored on early
+        // error or panic. Declared before any per-migration transaction so the
+        // transaction rolls back before Drop runs (SQLite ignores the pragma
+        // inside an active transaction).
+        struct FkRestoreGuard<'a> {
+            conn: &'a Connection,
+            active: bool,
+        }
+        impl Drop for FkRestoreGuard<'_> {
+            fn drop(&mut self) {
+                if self.active {
+                    let _ = self.conn.pragma_update(None, "foreign_keys", "ON");
+                }
+            }
+        }
+
         let fk_was_on = self.foreign_keys_enabled();
+        let mut fk_guard = FkRestoreGuard {
+            conn: &self.conn,
+            active: false,
+        };
         if fk_was_on {
             self.conn.pragma_update(None, "foreign_keys", "OFF")?;
+            fk_guard.active = true;
         }
 
         // Run all migrations that haven't been applied yet
@@ -368,10 +392,6 @@ impl Database {
                         migration.name,
                         e
                     );
-                    // Best-effort restore of FK enforcement before bailing.
-                    if fk_was_on {
-                        let _ = self.conn.pragma_update(None, "foreign_keys", "ON");
-                    }
                     return Err(anyhow::anyhow!(
                         "Failed to run migration {} ({}): {}",
                         migration.version,
@@ -401,6 +421,7 @@ impl Database {
         if fk_was_on {
             self.foreign_key_check()?;
             self.conn.pragma_update(None, "foreign_keys", "ON")?;
+            fk_guard.active = false;
         }
 
         Ok(())

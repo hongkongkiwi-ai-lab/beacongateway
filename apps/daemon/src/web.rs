@@ -25,7 +25,7 @@ pub(crate) mod audible;
 mod identity;
 mod library;
 mod manage;
-mod peers;
+pub(crate) mod peers;
 mod routes;
 mod sessions;
 pub(crate) mod wasm_blobs;
@@ -54,7 +54,6 @@ fn is_lan_host(host: &str) -> bool {
                 let octets = v4.octets();
                 v4.is_loopback()
                     || v4.is_private()
-                    || v4.is_link_local()
                     // RFC 6598 / Tailscale CGNAT (100.64.0.0/10)
                     || (octets[0] == 100 && (octets[1] & 0b1100_0000) == 64)
             }
@@ -63,8 +62,6 @@ fn is_lan_host(host: &str) -> bool {
                 v6.is_loopback()
                     // ULA fc00::/7
                     || (seg0 & 0xfe00) == 0xfc00
-                    // Link-local fe80::/10
-                    || (seg0 & 0xffc0) == 0xfe80
             }
         };
     }
@@ -288,13 +285,15 @@ pub async fn start(
             .route("/peer/v1/sync", post(peers::peer_sync))
             .route(
                 "/peer/v1/blobs/{sha256}",
-                get(peers::peer_blob_get).post(peers::peer_blob_put),
+                get(peers::peer_blob_get)
+                    .post(peers::peer_blob_put)
+                    .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024)),
             )
             .route(
                 "/peer/v1/proxy/{server_id}/call",
                 post(peers::peer_proxy_call),
             )
-            .layer(axum::extract::DefaultBodyLimit::max(32 * 1024 * 1024))
+            .layer(axum::extract::DefaultBodyLimit::max(4 * 1024 * 1024))
             .layer(axum::middleware::map_response(secure))
             .with_state(admin);
         tracing::info!(address=%listener.local_addr()?, "Management listener ready");
@@ -508,6 +507,17 @@ async fn api(
     if params.get("include_secrets").is_some_and(|x| x != false) {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if matches!(method.as_str(), "config.import" | "config.validate") {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({
+                "error": format!(
+                    "{method} reads local host files and is disabled over HTTP; use manage.import with inline JSON instead"
+                )
+            })),
+        )
+            .into_response();
+    }
     let installing = matches!(method.as_str(), "servers.create" | "servers.add");
     let account = params["account_name"]
         .as_str()
@@ -698,7 +708,22 @@ async fn notify(
 
 #[cfg(test)]
 mod tests {
-    use super::{admin_default_host, valid_admin_origin, valid_origin};
+    use super::{admin_default_host, is_lan_host, valid_admin_origin, valid_origin};
+
+    #[test]
+    fn is_lan_host_rejects_link_local() {
+        assert!(!is_lan_host("169.254.169.254"));
+        assert!(!is_lan_host("169.254.0.1"));
+        assert!(!is_lan_host("fe80::1"));
+        assert!(!is_lan_host("[fe80::1]"));
+        assert!(valid_admin_origin("http://169.254.169.254").is_err());
+        assert!(valid_admin_origin("http://[fe80::1]:45820").is_err());
+        assert!(is_lan_host("127.0.0.1"));
+        assert!(is_lan_host("192.168.1.20"));
+        assert!(is_lan_host("100.64.0.10"));
+        assert!(is_lan_host("::1"));
+        assert!(is_lan_host("fd00::1"));
+    }
 
     #[test]
     fn admin_origin_allows_https_loopback_and_lan_only() {

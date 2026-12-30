@@ -99,15 +99,24 @@ fn load_config(data_dir: &Path) -> Result<SyncConfig> {
 }
 
 fn write_private_file(path: &Path, content: &[u8]) -> Result<()> {
+    use std::io::Write;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(path, content)?;
+    let mut opts = fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(path)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
     }
+    file.write_all(content)?;
     Ok(())
 }
 
@@ -310,6 +319,7 @@ fn build_merged_space(
 
 fn run_git(repo: &Path, args: &[&str]) -> Result<String> {
     let out = ProcessCommand::new("git")
+        .env("GIT_TERMINAL_PROMPT", "0")
         .current_dir(repo)
         .args(args)
         .output()
@@ -332,8 +342,43 @@ fn run_git(repo: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
+fn git_pull_rebase_allowing_missing_remote_branch(repo: &Path) -> Result<()> {
+    match run_git(repo, &["pull", "--rebase", "--autostash"]) {
+        Ok(_) => Ok(()),
+        Err(e) => {
+            let msg = e.to_string().to_lowercase();
+            if msg.contains("couldn't find remote ref")
+                || msg.contains("no tracking information")
+                || msg.contains("no such ref was fetched")
+                || msg.contains("does not have any commits yet")
+            {
+                Ok(())
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+fn load_existing_bundle(repo: &Path, key: &[u8; 32]) -> Result<Option<SyncBundle>> {
+    let path = repo.join("bundle.enc");
+    let raw = match fs::read_to_string(&path) {
+        Ok(s) => s,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("cannot read {}", path.display())),
+    };
+    let env: EncryptedEnvelope = serde_json::from_str(&raw)
+        .with_context(|| format!("invalid encrypted bundle envelope in {}", path.display()))?;
+    let plain =
+        decrypt_json(key, &env).with_context(|| format!("failed to decrypt {}", path.display()))?;
+    let bundle: SyncBundle = serde_json::from_slice(&plain)
+        .with_context(|| format!("invalid bundle JSON inside {}", path.display()))?;
+    Ok(Some(bundle))
+}
+
 fn git_has_remote(repo: &Path) -> bool {
     ProcessCommand::new("git")
+        .env("GIT_TERMINAL_PROMPT", "0")
         .current_dir(repo)
         .args(["remote", "get-url", "origin"])
         .output()
@@ -417,13 +462,14 @@ pub async fn run(
                         fs::create_dir_all(parent)?;
                     }
                     let status = ProcessCommand::new("git")
-                        .args(["clone", url, &repo_path.to_string_lossy()])
+                        .env("GIT_TERMINAL_PROMPT", "0")
+                        .args(["clone", "--", url, &repo_path.to_string_lossy()])
                         .status()
                         .context("failed to run git clone")?;
                     if !status.success() {
                         fs::create_dir_all(&repo_path)?;
                         run_git(&repo_path, &["init", "-b", "main"])?;
-                        run_git(&repo_path, &["remote", "add", "origin", url])?;
+                        run_git(&repo_path, &["remote", "add", "--", "origin", url])?;
                     }
                 } else {
                     fs::create_dir_all(&repo_path)?;
@@ -431,9 +477,9 @@ pub async fn run(
                 }
             } else if let Some(url) = remote {
                 if git_has_remote(&repo_path) {
-                    let _ = run_git(&repo_path, &["remote", "set-url", "origin", url]);
+                    run_git(&repo_path, &["remote", "set-url", "--", "origin", url])?;
                 } else {
-                    let _ = run_git(&repo_path, &["remote", "add", "origin", url]);
+                    run_git(&repo_path, &["remote", "add", "--", "origin", url])?;
                 }
             }
 
@@ -496,7 +542,7 @@ pub async fn run(
             let cfg = load_config(&dir)?;
             let key = load_key(&cfg.key_file)?;
             if git_has_remote(&cfg.repo) {
-                let _ = run_git(&cfg.repo, &["pull", "--rebase", "--autostash"]);
+                git_pull_rebase_allowing_missing_remote_branch(&cfg.repo)?;
             }
 
             let mut client = ControlClient::connect(Some(&dir), socket).await?;
@@ -531,16 +577,13 @@ pub async fn run(
             }
 
             // Load existing bundle so a spoke preserves real hub_servers defs.
+            // If bundle.enc exists on disk but cannot be decrypted/parsed, fail
+            // loudly instead of silently overwriting it with an empty bundle.
             let existing_manifest: Option<SyncManifest> =
                 fs::read_to_string(cfg.repo.join("manifest.json"))
                     .ok()
                     .and_then(|s| serde_json::from_str(&s).ok());
-            let existing_bundle: Option<SyncBundle> =
-                fs::read_to_string(cfg.repo.join("bundle.enc"))
-                    .ok()
-                    .and_then(|s| serde_json::from_str::<EncryptedEnvelope>(&s).ok())
-                    .and_then(|env| decrypt_json(&key, &env).ok())
-                    .and_then(|plain| serde_json::from_slice(&plain).ok());
+            let existing_bundle = load_existing_bundle(&cfg.repo, &key)?;
 
             let mut hub_set = cfg.hub_servers.clone();
             if let Some(ref em) = existing_manifest {
@@ -613,10 +656,17 @@ pub async fn run(
             let commit_msg = message
                 .clone()
                 .unwrap_or_else(|| format!("sync: update from {}", manifest.updated_by));
-            let _ = run_git(
-                &cfg.repo,
-                &["-c", "commit.gpgsign=false", "commit", "-m", &commit_msg],
-            );
+            let porcelain = run_git(&cfg.repo, &["status", "--porcelain"])?;
+            if !porcelain.is_empty() {
+                if let Err(e) = run_git(
+                    &cfg.repo,
+                    &["-c", "commit.gpgsign=false", "commit", "-m", &commit_msg],
+                ) {
+                    if !e.to_string().to_lowercase().contains("nothing to commit") {
+                        return Err(e);
+                    }
+                }
+            }
             let mut pushed = false;
             if !*no_git_push && git_has_remote(&cfg.repo) {
                 run_git(&cfg.repo, &["push", "-u", "origin", "HEAD"])?;
@@ -859,5 +909,65 @@ mod tests {
         )
         .unwrap();
         assert_eq!(hub["linear"]["url"], "https://mcp.linear.app/mcp");
+    }
+
+    #[test]
+    fn load_existing_bundle_returns_none_when_missing_and_errors_on_corrupt_or_wrong_key() {
+        let dir = std::env::temp_dir().join(format!("beacongw-sync-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let key = generate_key().unwrap();
+        let wrong_key = generate_key().unwrap();
+
+        // Missing file -> Ok(None)
+        assert!(load_existing_bundle(&dir, &key).unwrap().is_none());
+
+        // Valid encrypted bundle -> Ok(Some(...)) with right key, Err with wrong key
+        let mut servers = BTreeMap::new();
+        servers.insert(
+            "linear".into(),
+            json!({ "url": "https://mcp.linear.app/mcp" }),
+        );
+        let bundle = SyncBundle {
+            mcp_servers: servers,
+        };
+        let plain = serde_json::to_vec(&bundle).unwrap();
+        let env = encrypt_json(&key, &plain).unwrap();
+        fs::write(dir.join("bundle.enc"), serde_json::to_string(&env).unwrap()).unwrap();
+
+        let loaded = load_existing_bundle(&dir, &key).unwrap().unwrap();
+        assert!(loaded.mcp_servers.contains_key("linear"));
+        assert!(load_existing_bundle(&dir, &wrong_key).is_err());
+
+        // Corrupt JSON -> Err
+        fs::write(dir.join("bundle.enc"), "{not valid json").unwrap();
+        assert!(load_existing_bundle(&dir, &key).is_err());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_file_creates_with_0600_and_tightens_existing() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("beacongw-sync-priv-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let fresh = dir.join("sync.key");
+        write_private_file(&fresh, b"secret").unwrap();
+        let mode = fs::metadata(&fresh).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+
+        let existing = dir.join("existing.key");
+        fs::write(&existing, b"old").unwrap();
+        fs::set_permissions(&existing, fs::Permissions::from_mode(0o644)).unwrap();
+        write_private_file(&existing, b"new").unwrap();
+        let mode = fs::metadata(&existing).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(fs::read_to_string(&existing).unwrap(), "new");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

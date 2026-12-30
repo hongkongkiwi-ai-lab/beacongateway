@@ -111,3 +111,20 @@ test('registerDynamicClient, buildAuthorizeUrl, exchangeCodeForToken, and refres
   assert.equal(refreshed.access_token, 'tok_2');
   assert.equal(refreshed.refresh_token, 'ref_1');
 });
+
+test('discoverOAuthMetadata rejects non-HTTPS OAuth endpoints', async () => {
+  const fakeFetch = async (url) => {
+    if (url === 'https://mcp.example.com/.well-known/oauth-authorization-server') {
+      return Response.json({
+        issuer: 'https://auth.example.com',
+        authorization_endpoint: 'http://auth.example.com/authorize',
+        token_endpoint: 'https://auth.example.com/token',
+      });
+    }
+    return new Response('', { status: 404 });
+  };
+  await assert.rejects(
+    () => discoverOAuthMetadata('https://mcp.example.com/v1/mcp', fakeFetch),
+    /must use HTTPS/
+  );
+});

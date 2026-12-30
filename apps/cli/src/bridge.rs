@@ -87,6 +87,8 @@ pub async fn run(target: BridgeTarget<'_>, key_file: &Path, port: u16) -> Result
     let client = reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(std::time::Duration::from_secs(10))
+        .timeout(std::time::Duration::from_secs(120))
         .build()?;
     let mut transport = StreamableHttpClientTransport::with_client(client, cfg);
     // Blocking stdin must not keep the Tokio runtime alive after disconnection.

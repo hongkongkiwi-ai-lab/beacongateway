@@ -1446,14 +1446,14 @@ fn render_library_saved(value: &Value) -> Result<()> {
 // =============================================================================
 
 /// How long the old daemon may take to drain and exit after SIGTERM.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const RESTART_EXIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 /// How long the replacement daemon may take to answer on its control socket.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 const RESTART_READY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 async fn daemon_restart(
     mut client: ControlClient,
     socket_override: Option<&std::path::Path>,
@@ -1554,21 +1554,36 @@ async fn daemon_restart(
                 args.join(" ")
             );
         }
-        if let Ok(mut fresh) = ControlClient::connect(None, Some(&socket_path)).await {
-            if let Ok(status) = fresh.call(Method::Status, json!({})).await {
-                if str_at(&status, "pid") == new_pid.to_string() {
-                    break;
-                }
-            }
-        }
-        if tokio::time::Instant::now() >= deadline {
+        let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) else {
             bail!(
                 "replacement daemon (pid {new_pid}) did not answer on {} within {}s",
                 socket_path.display(),
                 RESTART_READY_TIMEOUT.as_secs()
             );
+        };
+        if let Ok(Ok(mut fresh)) =
+            tokio::time::timeout(remaining, ControlClient::connect(None, Some(&socket_path))).await
+        {
+            let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if !remaining.is_zero() {
+                if let Ok(status) = fresh
+                    .call_with_timeout(Method::Status, json!({}), remaining)
+                    .await
+                {
+                    if str_at(&status, "pid") == new_pid.to_string() {
+                        break;
+                    }
+                }
+            }
         }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let Some(remaining) = deadline.checked_duration_since(tokio::time::Instant::now()) else {
+            bail!(
+                "replacement daemon (pid {new_pid}) did not answer on {} within {}s",
+                socket_path.display(),
+                RESTART_READY_TIMEOUT.as_secs()
+            );
+        };
+        tokio::time::sleep(remaining.min(std::time::Duration::from_millis(100))).await;
     }
 
     let summary = json!({
@@ -1582,7 +1597,7 @@ async fn daemon_restart(
 }
 
 /// The systemd service unit supervising a process.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 struct SystemdUnit {
     name: String,
     /// Started by the per-user manager (`systemctl --user`).
@@ -1592,7 +1607,7 @@ struct SystemdUnit {
 /// The `.service` unit whose cgroup holds `pid`, unless this CLI runs in
 /// that same cgroup (then the daemon was started by hand from this session,
 /// e.g. inside a terminal multiplexer that itself runs as a service).
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn supervising_systemd_unit(pid: u32) -> Option<SystemdUnit> {
     let daemon = unified_cgroup(&format!("/proc/{pid}/cgroup"))?;
     if unified_cgroup("/proc/self/cgroup").as_deref() == Some(daemon.as_str()) {
@@ -1606,7 +1621,7 @@ fn supervising_systemd_unit(pid: u32) -> Option<SystemdUnit> {
 }
 
 /// The cgroup v2 path (`0::<path>`) from a `/proc/<pid>/cgroup` file.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn unified_cgroup(path: &str) -> Option<String> {
     std::fs::read_to_string(path)
         .ok()?
@@ -1616,7 +1631,7 @@ fn unified_cgroup(path: &str) -> Option<String> {
 
 /// Wait until `pid` has exited. A zombie (exited, not yet reaped by its
 /// parent) counts as exited: it holds no locks, sockets or ports.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 async fn wait_for_exit(pid: u32, timeout: std::time::Duration) -> bool {
     let deadline = tokio::time::Instant::now() + timeout;
     loop {
@@ -1630,7 +1645,7 @@ async fn wait_for_exit(pid: u32, timeout: std::time::Duration) -> bool {
     }
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn process_alive(pid: u32) -> bool {
     let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
         return false;
@@ -1642,18 +1657,16 @@ fn process_alive(pid: u32) -> bool {
     !matches!(state, Some('Z') | Some('X') | None)
 }
 
-#[cfg(not(unix))]
+#[cfg(not(target_os = "linux"))]
 async fn daemon_restart(
     _client: ControlClient,
     _socket_override: Option<&std::path::Path>,
     _mode: &OutputMode,
 ) -> Result<ExitCode> {
-    bail!(
-        "daemon restart is only supported on unix; use the supervisor (systemd, launchd) instead"
-    );
+    bail!("daemon restart is only supported on Linux (use `launchctl` on macOS)");
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn render_restart(value: &Value) -> Result<()> {
     println!(
         "restarted: previous_pid={} new_pid={} binary={}",

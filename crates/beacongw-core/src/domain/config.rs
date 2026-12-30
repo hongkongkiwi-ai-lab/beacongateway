@@ -71,6 +71,35 @@ impl UserSpaceConfig {
             .map(|(id, entry)| entry.to_server_definition(id, space_id, file_path.clone()))
             .collect()
     }
+
+    /// Convert all entries to [`ServerDefinition`]s, returning an error if any
+    /// server key has an empty normalized ID or if two keys normalize to the
+    /// same server ID.
+    pub fn try_to_server_definitions(
+        &self,
+        space_id: &str,
+        file_path: std::path::PathBuf,
+    ) -> Result<Vec<ServerDefinition>, String> {
+        let mut seen: HashMap<String, String> = HashMap::new();
+        let mut defs = Vec::with_capacity(self.servers.len());
+        for (raw_id, entry) in &self.servers {
+            if !UserServerEntry::has_valid_normalized_id(raw_id) {
+                return Err(format!(
+                    "server key '{}' normalizes to an empty server ID",
+                    raw_id
+                ));
+            }
+            let def = entry.to_server_definition(raw_id, space_id, file_path.clone());
+            if let Some(existing_raw) = seen.insert(def.id.clone(), raw_id.clone()) {
+                return Err(format!(
+                    "duplicate normalized server ID '{}': keys '{}' and '{}' collide",
+                    def.id, existing_raw, raw_id
+                ));
+            }
+            defs.push(def);
+        }
+        Ok(defs)
+    }
 }
 
 impl UserServerEntry {
@@ -145,11 +174,20 @@ impl UserServerEntry {
         }
     }
 
+    /// Returns `true` if `id` contains at least one character retained by
+    /// [`Self::normalize_server_id`].
+    pub fn has_valid_normalized_id(id: &str) -> bool {
+        id.chars()
+            .any(|c| c.is_alphanumeric() || c == '-' || c == '.')
+    }
+
     /// Normalize a server ID for prefix compatibility
     /// Removes spaces and special characters, converts to lowercase
     /// IMPORTANT: No underscores - underscore is reserved as delimiter in qualified names (prefix_toolname)
+    /// If the input contains no valid ID characters, returns a deterministic non-empty fallback ID.
     pub fn normalize_server_id(id: &str) -> String {
-        id.chars()
+        let normalized: String = id
+            .chars()
             .filter_map(|c| {
                 if c.is_alphanumeric() {
                     Some(c.to_ascii_lowercase())
@@ -159,7 +197,18 @@ impl UserServerEntry {
                     None // Remove spaces, underscores, and other special chars
                 }
             })
-            .collect()
+            .collect();
+        if normalized.is_empty() {
+            // Deterministic FNV-1a 32-bit fallback so empty/symbol-only keys never produce an empty ID.
+            let mut hash: u32 = 0x811c_9dc5;
+            for b in id.as_bytes() {
+                hash ^= u32::from(*b);
+                hash = hash.wrapping_mul(0x0100_0193);
+            }
+            format!("server-{hash:08x}")
+        } else {
+            normalized
+        }
     }
 
     /// Normalize an alias to be underscore-free
@@ -372,6 +421,29 @@ pub fn move_literal_values_to_inputs(doc: &mut serde_json::Value) -> Vec<MovedIn
                 *value = serde_json::Value::String(format!("${{input:{id}}}"));
             }
         }
+        if let Some(host_headers) = entry
+            .get_mut("capabilities")
+            .and_then(|v| v.as_object_mut())
+            .and_then(|c| c.get_mut("host_headers"))
+            .and_then(|v| v.as_object_mut())
+        {
+            for (_host, hdrs) in host_headers.iter_mut() {
+                let Some(hdr_map) = hdrs.as_object_mut() else {
+                    continue;
+                };
+                for (name, value) in hdr_map.iter_mut() {
+                    let Some(literal) = value.as_str() else {
+                        continue;
+                    };
+                    if literal.is_empty() || literal.contains("${input:") {
+                        continue;
+                    }
+                    let id = unused_input_id(name, &mut taken);
+                    values.insert(id.clone(), literal.to_string());
+                    *value = serde_json::Value::String(format!("${{input:{id}}}"));
+                }
+            }
+        }
         if !values.is_empty() {
             moved.push(MovedInputValues {
                 key: key.clone(),
@@ -437,21 +509,68 @@ pub fn move_definition_literals_to_inputs(def: &mut ServerDefinition) -> BTreeMa
     }
 
     let mut moved = BTreeMap::new();
-    let map = match &mut def.transport {
-        TransportConfig::Stdio { env, .. } | TransportConfig::Wasm { env, .. } => env,
-        TransportConfig::Http { headers, .. } => headers,
-    };
-
-    let mut keys: Vec<String> = map.keys().cloned().collect();
-    keys.sort();
-    for key in keys {
-        if let Some(value) = map.get_mut(&key) {
-            if value.is_empty() || value.contains("${input:") {
-                continue;
+    match &mut def.transport {
+        TransportConfig::Stdio { env, .. } => {
+            let mut keys: Vec<String> = env.keys().cloned().collect();
+            keys.sort();
+            for key in keys {
+                if let Some(value) = env.get_mut(&key) {
+                    if value.is_empty() || value.contains("${input:") {
+                        continue;
+                    }
+                    let id = unused_input_id(&key, &mut taken);
+                    moved.insert(id.clone(), value.clone());
+                    *value = format!("${{input:{id}}}");
+                }
             }
-            let id = unused_input_id(&key, &mut taken);
-            moved.insert(id.clone(), value.clone());
-            *value = format!("${{input:{id}}}");
+        }
+        TransportConfig::Http { headers, .. } => {
+            let mut keys: Vec<String> = headers.keys().cloned().collect();
+            keys.sort();
+            for key in keys {
+                if let Some(value) = headers.get_mut(&key) {
+                    if value.is_empty() || value.contains("${input:") {
+                        continue;
+                    }
+                    let id = unused_input_id(&key, &mut taken);
+                    moved.insert(id.clone(), value.clone());
+                    *value = format!("${{input:{id}}}");
+                }
+            }
+        }
+        TransportConfig::Wasm {
+            env, capabilities, ..
+        } => {
+            let mut keys: Vec<String> = env.keys().cloned().collect();
+            keys.sort();
+            for key in keys {
+                if let Some(value) = env.get_mut(&key) {
+                    if value.is_empty() || value.contains("${input:") {
+                        continue;
+                    }
+                    let id = unused_input_id(&key, &mut taken);
+                    moved.insert(id.clone(), value.clone());
+                    *value = format!("${{input:{id}}}");
+                }
+            }
+            let mut hosts: Vec<String> = capabilities.host_headers.keys().cloned().collect();
+            hosts.sort();
+            for host in hosts {
+                if let Some(hdrs) = capabilities.host_headers.get_mut(&host) {
+                    let mut hkeys: Vec<String> = hdrs.keys().cloned().collect();
+                    hkeys.sort();
+                    for hkey in hkeys {
+                        if let Some(value) = hdrs.get_mut(&hkey) {
+                            if value.is_empty() || value.contains("${input:") {
+                                continue;
+                            }
+                            let id = unused_input_id(&hkey, &mut taken);
+                            moved.insert(id.clone(), value.clone());
+                            *value = format!("${{input:{id}}}");
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1113,5 +1232,99 @@ mod tests {
 
         assert_eq!(deserialized.id, "PORT");
         assert_eq!(deserialized.default, Some("8080".to_string()));
+    }
+
+    #[test]
+    fn move_literal_values_scrubs_capabilities_host_headers() {
+        let mut doc = serde_json::json!({
+            "mcpServers": {
+                "wasm-plugin": {
+                    "wasm": "/plugins/demo.wasm",
+                    "env": {
+                        "EXISTING": "${input:EXISTING}"
+                    },
+                    "capabilities": {
+                        "allowed_hosts": ["api.example.com"],
+                        "host_headers": {
+                            "api.example.com": {
+                                "Authorization": "Bearer super-secret",
+                                "X-Already-Input": "${input:ALREADY}",
+                                "X-Empty": ""
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        let moved = move_literal_values_to_inputs(&mut doc);
+        assert_eq!(moved.len(), 1);
+        assert_eq!(moved[0].server_id, "wasm-plugin");
+        assert_eq!(
+            moved[0].values.get("AUTHORIZATION").map(String::as_str),
+            Some("Bearer super-secret")
+        );
+        assert_eq!(moved[0].values.len(), 1);
+
+        let host_hdrs =
+            &doc["mcpServers"]["wasm-plugin"]["capabilities"]["host_headers"]["api.example.com"];
+        assert_eq!(host_hdrs["Authorization"], "${input:AUTHORIZATION}");
+        assert_eq!(host_hdrs["X-Already-Input"], "${input:ALREADY}");
+        assert_eq!(host_hdrs["X-Empty"], "");
+        assert!(!doc.to_string().contains("super-secret"));
+
+        // Also test move_definition_literals_to_inputs on a WASM ServerDefinition.
+        let mut caps = WasmCapabilities::default();
+        caps.host_headers.insert(
+            "api.example.com".to_string(),
+            HashMap::from([("X-Api-Key".to_string(), "raw-key-123".to_string())]),
+        );
+        let entry = UserServerEntry {
+            wasm: Some(std::path::PathBuf::from("/plugins/demo.wasm")),
+            capabilities: Some(caps),
+            ..Default::default()
+        };
+        let mut def =
+            entry.to_server_definition("wasm-plugin", "space-1", std::path::PathBuf::new());
+        let extracted = move_definition_literals_to_inputs(&mut def);
+        assert_eq!(
+            extracted.get("X_API_KEY").map(String::as_str),
+            Some("raw-key-123")
+        );
+        match &def.transport {
+            TransportConfig::Wasm { capabilities, .. } => {
+                assert_eq!(
+                    capabilities.host_headers["api.example.com"]["X-Api-Key"],
+                    "${input:X_API_KEY}"
+                );
+            }
+            _ => panic!("expected WASM transport"),
+        }
+    }
+
+    #[test]
+    fn normalize_server_id_and_try_to_server_definitions_validation() {
+        // Empty / symbol-only keys produce deterministic non-empty fallback IDs.
+        let empty_id = UserServerEntry::normalize_server_id("___");
+        assert!(!empty_id.is_empty());
+        assert!(!empty_id.contains('_'));
+        assert_eq!(empty_id, UserServerEntry::normalize_server_id("___"));
+        assert_ne!(empty_id, UserServerEntry::normalize_server_id("!!!"));
+
+        // try_to_server_definitions rejects empty-normalizing keys.
+        let bad_json = r#"{"mcpServers": {"___": {"command": "echo"}}}"#;
+        let bad_cfg: UserSpaceConfig = serde_json::from_str(bad_json).unwrap();
+        let err = bad_cfg
+            .try_to_server_definitions("space-1", std::path::PathBuf::from("test.json"))
+            .unwrap_err();
+        assert!(err.contains("empty server ID"));
+
+        // try_to_server_definitions rejects duplicate normalized IDs.
+        let dup_json = r#"{"mcpServers": {"My Server": {"command": "echo"}, "my_server": {"command": "echo"}}}"#;
+        let dup_cfg: UserSpaceConfig = serde_json::from_str(dup_json).unwrap();
+        let err = dup_cfg
+            .try_to_server_definitions("space-1", std::path::PathBuf::from("test.json"))
+            .unwrap_err();
+        assert!(err.contains("duplicate normalized server ID"));
     }
 }

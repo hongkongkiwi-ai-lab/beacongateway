@@ -3,8 +3,9 @@
 
 use crate::policy::{is_blocked_ip, validate_outgoing_url};
 use beacongw_core::WasmCapabilities;
+use bytes::Bytes;
 use http::header::{HeaderName, HeaderValue};
-use http_body_util::{BodyExt, Full};
+use http_body_util::{BodyExt, Full, Limited};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::lookup_host;
@@ -17,6 +18,32 @@ use wasmtime_wasi_http::types::{
     HostFutureIncomingResponse, IncomingResponse, OutgoingRequestConfig,
 };
 use wasmtime_wasi_http::{HttpResult, WasiHttpCtx, WasiHttpView};
+
+/// Maximum outgoing request body size accepted from a WASM guest (10 MiB).
+const MAX_REQUEST_BODY_BYTES: usize = 10 * 1024 * 1024;
+/// Maximum incoming upstream HTTP response body size buffered for a WASM guest (16 MiB).
+const MAX_RESPONSE_BODY_BYTES: usize = 16 * 1024 * 1024;
+
+/// Custom `reqwest` DNS resolver that validates every resolved IP against
+/// `is_blocked_ip` at connect time to prevent DNS-rebinding SSRF attacks.
+struct WasmPublicAddressResolver;
+
+impl reqwest::dns::Resolve for WasmPublicAddressResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host = name.as_str().to_string();
+        Box::pin(async move {
+            let addrs: Vec<SocketAddr> = lookup_host((host.as_str(), 0)).await?.collect();
+            if addrs.is_empty() || addrs.iter().any(|a| is_blocked_ip(a.ip())) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    format!("host '{host}' resolved to a blocked address"),
+                )
+                .into());
+            }
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
 
 /// Per-instance WASI + HTTP + StoreLimits host state.
 pub struct WasmHostState {
@@ -67,16 +94,16 @@ impl WasmHostState {
         wasi_customizer(&mut builder);
 
         let limits = crate::policy::build_store_limits(&capabilities);
-        let reqwest_client = beacongw_core::proxy::apply_proxy(
-            reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()),
-        )
-        .map_err(|e| {
-            crate::policy::WasmError::Execution(format!("invalid proxy configuration: {e}"))
-        })?
-        .build()
-        .map_err(|e| {
-            crate::policy::WasmError::Execution(format!("failed to build HTTP client: {e}"))
-        })?;
+        // Disable proxies so outbound WASM requests cannot bypass SSRF checks via HTTP(S)_PROXY,
+        // and attach a connect-time DNS resolver that blocks private/reserved IPs (DNS rebinding).
+        let reqwest_client = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .no_proxy()
+            .dns_resolver(Arc::new(WasmPublicAddressResolver))
+            .build()
+            .map_err(|e| {
+                crate::policy::WasmError::Execution(format!("failed to build HTTP client: {e}"))
+            })?;
 
         Ok(Self {
             wasi: builder.build(),
@@ -169,35 +196,17 @@ async fn execute_policy_checked_request(
         return Err(ErrorCode::HttpRequestDenied);
     }
 
-    // 3. Host-side secret injection: attach configured headers for this host.
-    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
-    for (configured_host, headers) in &caps.host_headers {
-        if configured_host
-            .trim()
-            .trim_end_matches('.')
-            .to_ascii_lowercase()
-            == host_lower
-        {
-            for (k, v) in headers {
-                if let (Ok(name), Ok(val)) = (
-                    HeaderName::from_bytes(k.as_bytes()),
-                    HeaderValue::from_str(v),
-                ) {
-                    request.headers_mut().insert(name, val);
-                }
-            }
-        }
-    }
+    // 3. Host-side secret injection: attach configured headers for this host (HTTPS only).
+    inject_host_headers(scheme, host, caps, request.headers_mut());
 
-    // 4. Collect outgoing body bytes and forward via reqwest.
+    // 4. Collect outgoing body bytes (bounded) and forward via reqwest.
     let method = reqwest::Method::from_bytes(request.method().as_str().as_bytes())
         .map_err(|_| ErrorCode::HttpRequestMethodInvalid)?;
     let headers = request.headers().clone();
-    let body_bytes = request
-        .into_body()
+    let body_bytes = Limited::new(request.into_body(), MAX_REQUEST_BODY_BYTES)
         .collect()
         .await
-        .map_err(|_| ErrorCode::HttpRequestBodySize(None))?
+        .map_err(|_| ErrorCode::HttpRequestBodySize(Some(MAX_REQUEST_BODY_BYTES as u64)))?
         .to_bytes();
 
     let mut req_builder = client
@@ -211,7 +220,7 @@ async fn execute_policy_checked_request(
         }
     }
 
-    let resp = req_builder.send().await.map_err(|e| {
+    let mut resp = req_builder.send().await.map_err(|e| {
         if e.is_timeout() {
             ErrorCode::ConnectionTimeout
         } else {
@@ -219,17 +228,35 @@ async fn execute_policy_checked_request(
         }
     })?;
 
+    if let Some(len) = resp.content_length() {
+        if len > MAX_RESPONSE_BODY_BYTES as u64 {
+            return Err(ErrorCode::HttpResponseBodySize(Some(
+                MAX_RESPONSE_BODY_BYTES as u64,
+            )));
+        }
+    }
+
     let status = resp.status();
     let mut http_resp = http::Response::builder().status(status.as_u16());
     for (k, v) in resp.headers() {
         http_resp = http_resp.header(k.as_str(), v.as_bytes());
     }
-    let resp_bytes = resp
-        .bytes()
-        .await
-        .map_err(|_| ErrorCode::HttpResponseBodySize(None))?;
 
-    let body = Full::new(resp_bytes)
+    let mut resp_buf = Vec::new();
+    while let Some(chunk) = resp
+        .chunk()
+        .await
+        .map_err(|_| ErrorCode::HttpResponseBodySize(None))?
+    {
+        if resp_buf.len().saturating_add(chunk.len()) > MAX_RESPONSE_BODY_BYTES {
+            return Err(ErrorCode::HttpResponseBodySize(Some(
+                MAX_RESPONSE_BODY_BYTES as u64,
+            )));
+        }
+        resp_buf.extend_from_slice(&chunk);
+    }
+
+    let body = Full::new(Bytes::from(resp_buf))
         .map_err(|never| match never {})
         .boxed();
 
@@ -242,4 +269,73 @@ async fn execute_policy_checked_request(
         worker: None,
         between_bytes_timeout: config.between_bytes_timeout,
     })
+}
+
+/// Inject host-configured secret headers into `headers` only when `scheme == "https"`.
+fn inject_host_headers(
+    scheme: &str,
+    host: &str,
+    caps: &WasmCapabilities,
+    headers: &mut http::HeaderMap,
+) {
+    let host_lower = host.trim_end_matches('.').to_ascii_lowercase();
+    for (configured_host, configured_headers) in &caps.host_headers {
+        if configured_host
+            .trim()
+            .trim_end_matches('.')
+            .to_ascii_lowercase()
+            == host_lower
+        {
+            if scheme != "https" {
+                tracing::warn!(
+                    host = %host,
+                    scheme = %scheme,
+                    "Refusing to inject host_headers over non-HTTPS scheme"
+                );
+                return;
+            }
+            for (k, v) in configured_headers {
+                if let (Ok(name), Ok(val)) = (
+                    HeaderName::from_bytes(k.as_bytes()),
+                    HeaderValue::from_str(v),
+                ) {
+                    headers.insert(name, val);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn host_headers_injected_only_over_https() {
+        let mut caps = WasmCapabilities::default();
+        caps.host_headers.insert(
+            "api.example.com".to_string(),
+            HashMap::from([(
+                "authorization".to_string(),
+                "Bearer secret-token".to_string(),
+            )]),
+        );
+
+        let mut http_headers = http::HeaderMap::new();
+        inject_host_headers("http", "api.example.com", &caps, &mut http_headers);
+        assert!(
+            http_headers.get("authorization").is_none(),
+            "host_headers must not be injected over plaintext http://"
+        );
+
+        let mut https_headers = http::HeaderMap::new();
+        inject_host_headers("https", "api.example.com", &caps, &mut https_headers);
+        assert_eq!(
+            https_headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok()),
+            Some("Bearer secret-token")
+        );
+    }
 }

@@ -88,24 +88,47 @@ fn is_blocked_ipv4(ip: Ipv4Addr) -> bool {
         || ip.is_documentation()
         || ip.is_unspecified()
         || ip.is_multicast()
-        // CGNAT 100.64.0.0/10
-        || (o[0] == 100 && (o[1] & 0b1100_0000) == 64)
-        // Cloud metadata / 0.0.0.0/8
+        // 0.0.0.0/8 ("this network")
         || o[0] == 0
+        // CGNAT 100.64.0.0/10
+        || (o[0] == 100 && (64..=127).contains(&o[1]))
+        // IETF protocol assignments 192.0.0.0/24
+        || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+        // Benchmarking 198.18.0.0/15
+        || (o[0] == 198 && (18..=19).contains(&o[1]))
+        // Reserved / future use 240.0.0.0/4
+        || o[0] >= 240
 }
 
 fn is_blocked_ipv6(ip: Ipv6Addr) -> bool {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return is_blocked_ipv4(v4);
     }
-    let segs = ip.segments();
+    let segments = ip.segments();
+    let first = segments[0];
+    // NAT64 well-known prefix 64:ff9b::/96
+    if segments[..6] == [0x0064, 0xff9b, 0, 0, 0, 0] {
+        return true;
+    }
+    // IPv4-compatible IPv6 ::/96 (deprecated, embeds IPv4 in low 32 bits)
+    if segments[..6] == [0, 0, 0, 0, 0, 0] {
+        return true;
+    }
     ip.is_loopback()
         || ip.is_unspecified()
         || ip.is_multicast()
         // Unique local address fc00::/7
-        || (segs[0] & 0xfe00) == 0xfc00
+        || (first & 0xfe00) == 0xfc00
         // Link-local unicast fe80::/10
-        || (segs[0] & 0xffc0) == 0xfe80
+        || (first & 0xffc0) == 0xfe80
+        // Site-local deprecated fec0::/10
+        || (first & 0xffc0) == 0xfec0
+        // Documentation 2001:db8::/32
+        || (first == 0x2001 && segments[1] == 0x0db8)
+        // Teredo 2001:0::/32 (can tunnel IPv4)
+        || (first == 0x2001 && segments[1] == 0)
+        // 6to4 2002::/16 (embeds IPv4 in bits 16..48)
+        || first == 0x2002
 }
 
 /// Validate an outgoing HTTP URL against the plugin's `allowed_hosts` allowlist
@@ -220,6 +243,43 @@ mod tests {
                 "expected {} to be blocked",
                 bad
             );
+        }
+    }
+
+    #[test]
+    fn extended_ip_blocklist_blocks_ssrf_bypass_ranges() {
+        for blocked in [
+            // NAT64 64:ff9b::/96
+            "64:ff9b::7f00:1",
+            "64:ff9b::a9fe:a9fe",
+            "64:ff9b::808:808",
+            // IPv4-compatible ::/96
+            "::127.0.0.1",
+            "::10.0.0.1",
+            // Teredo 2001:0::/32
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            // 6to4 2002::/16
+            "2002:7f00:1::1",
+            "2002:a9fe:a9fe::1",
+            // Site-local deprecated fec0::/10 and documentation 2001:db8::/32
+            "fec0::1",
+            "2001:db8::1",
+            // IPv4 IETF protocol assignments 192.0.0.0/24
+            "192.0.0.1",
+            // IPv4 benchmarking 198.18.0.0/15
+            "198.18.0.1",
+            "198.19.255.254",
+            // IPv4 reserved 240.0.0.0/4
+            "240.0.0.1",
+            "254.255.255.254",
+        ] {
+            let ip: IpAddr = blocked.parse().unwrap();
+            assert!(is_blocked_ip(ip), "expected {blocked} to be blocked");
+        }
+
+        for allowed in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111"] {
+            let ip: IpAddr = allowed.parse().unwrap();
+            assert!(!is_blocked_ip(ip), "expected {allowed} to be allowed");
         }
     }
 }

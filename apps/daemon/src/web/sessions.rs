@@ -53,7 +53,8 @@ enum Challenge {
 #[derive(Default)]
 struct Store {
     sessions: HashMap<String, Session>,
-    challenges: HashMap<String, (i64, String, Challenge)>,
+    challenges: HashMap<String, (i64, u64, String, Challenge)>,
+    next_challenge_seq: u64,
 }
 impl Store {
     fn prune(&mut self) {
@@ -79,14 +80,28 @@ impl Store {
         Ok(json!({"session":key,"expires":expires}))
     }
     fn challenge(&mut self, origin: &str, flow: Challenge, options: Value) -> Result<Value> {
-        ensure!(self.challenges.len() < 128, "too many challenges");
+        self.prune();
+        while self.challenges.len() >= 128 {
+            if let Some(oldest_key) = self
+                .challenges
+                .iter()
+                .min_by_key(|(_, (exp, seq, _, _))| (*exp, *seq))
+                .map(|(k, _)| k.clone())
+            {
+                self.challenges.remove(&oldest_key);
+            } else {
+                break;
+            }
+        }
         let id = random();
+        let seq = self.next_challenge_seq;
+        self.next_challenge_seq = self.next_challenge_seq.wrapping_add(1);
         self.challenges
-            .insert(id.clone(), (now() + 120, origin.into(), flow));
+            .insert(id.clone(), (now() + 120, seq, origin.into(), flow));
         Ok(json!({"challenge":id,"options":options}))
     }
     fn take(&mut self, origin: &str, p: &Value) -> Result<Challenge> {
-        let (exp, source, flow) = self
+        let (exp, _, source, flow) = self
             .challenges
             .remove(p["challenge"].as_str().context("challenge")?)
             .context("unknown challenge")?;
@@ -494,5 +509,22 @@ mod tests {
         assert!(webauthn(ORIGIN).is_err());
         assert!(webauthn("http://localhost:45820").is_ok());
         assert!(webauthn("http://console.lan").is_err());
+    }
+    #[test]
+    fn challenge_evicts_oldest_under_flood() {
+        let mut store = Store::default();
+        let first = store
+            .challenge(ORIGIN, Challenge::Browser("first".into()), Value::Null)
+            .unwrap();
+        let mut last = first.clone();
+        for i in 1..140 {
+            last = store
+                .challenge(ORIGIN, Challenge::Browser(format!("dev-{i}")), Value::Null)
+                .unwrap();
+        }
+        assert_eq!(store.challenges.len(), 128);
+        // Oldest challenge was evicted; newest challenge succeeds.
+        assert!(store.take(ORIGIN, &first).is_err());
+        assert!(store.take(ORIGIN, &last).is_ok());
     }
 }

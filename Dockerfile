@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 FROM node:22-bookworm-slim AS node-base
-FROM ghcr.io/astral-sh/uv:latest AS uv-bin
+FROM ghcr.io/astral-sh/uv:0.6.14 AS uv-bin
 
 FROM rust:1.88-bookworm AS build
 WORKDIR /src
@@ -60,7 +60,7 @@ EXPOSE 45818 45820
 VOLUME ["/data"]
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fss "http://127.0.0.1:${BEACONGW_PORT:-45818}/health" >/dev/null || exit 1
+    CMD curl -fsS "http://127.0.0.1:${BEACONGW_PORT:-45818}/health" >/dev/null || exit 1
 
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/docker-entrypoint.sh"]
 CMD []

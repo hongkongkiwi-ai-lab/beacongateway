@@ -1059,7 +1059,7 @@ impl ServerHandler for BeaconGwGatewayHandler {
         // Tool calls are important - log at INFO
         info!(
             tool = %params.name,
-            client = %&oauth_ctx.client_id[..oauth_ctx.client_id.len().min(12)],
+            client = %crate::logging::trace_context::truncate_utf8(&oauth_ctx.client_id, 12),
             "call_tool"
         );
 

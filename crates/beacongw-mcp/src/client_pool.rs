@@ -33,9 +33,22 @@ pub struct PoolConfig {
 }
 
 impl PoolConfig {
-    /// Compute the pool key for this configuration
+    /// Compute the pool key for this configuration deterministically regardless of
+    /// `HashMap` iteration order.
     pub fn pool_key(&self) -> String {
-        let config_json = serde_json::to_string(self).unwrap_or_default();
+        #[derive(Serialize)]
+        struct CanonicalPoolConfig<'a> {
+            server_id: &'a str,
+            transport_config: &'a str,
+            env_vars: std::collections::BTreeMap<&'a String, &'a String>,
+        }
+
+        let canonical = CanonicalPoolConfig {
+            server_id: &self.server_id,
+            transport_config: &self.transport_config,
+            env_vars: self.env_vars.iter().collect(),
+        };
+        let config_json = serde_json::to_string(&canonical).unwrap_or_default();
         let hash = sha256_hex(&config_json);
         format!("{}:{}", self.server_id, &hash[..16])
     }
@@ -138,14 +151,35 @@ impl ClientPool {
         // Create new client
         info!(pool_key = %pool_key, "Creating new pooled client");
         let session = create_fn().await?;
+
+        // Re-check under write lock in case another caller created it concurrently
+        let mut clients = self.clients.write().await;
+        if let Some(existing) = clients.get(&pool_key).cloned() {
+            drop(clients);
+            // Disconnect the duplicate session created outside the lock
+            if let Err(e) = session.disconnect().await {
+                debug!(
+                    pool_key = %pool_key,
+                    error = %e,
+                    "Failed to disconnect duplicate pooled client"
+                );
+            }
+            let mut client_guard = existing.write().await;
+            client_guard.ref_count += 1;
+            client_guard.last_activity = Instant::now();
+            debug!(
+                pool_key = %pool_key,
+                ref_count = client_guard.ref_count,
+                "Reusing pooled client after concurrent creation"
+            );
+            drop(client_guard);
+            return Ok(existing);
+        }
+
         let pooled_client = PooledClient::new(session, pool_key.clone());
         let client_arc = Arc::new(RwLock::new(pooled_client));
-
-        // Store in pool
-        {
-            let mut clients = self.clients.write().await;
-            clients.insert(pool_key, Arc::clone(&client_arc));
-        }
+        clients.insert(pool_key, Arc::clone(&client_arc));
+        drop(clients);
 
         Ok(client_arc)
     }
@@ -166,27 +200,35 @@ impl ClientPool {
     /// Clean up idle clients
     pub async fn cleanup_idle(&self) -> usize {
         let mut removed = 0;
-        let mut to_remove = Vec::new();
+        let mut detached = Vec::new();
 
         {
-            let clients = self.clients.read().await;
+            let mut clients = self.clients.write().await;
+            let mut to_remove = Vec::new();
+
             for (key, client) in clients.iter() {
-                let client_guard = client.read().await;
-                if client_guard.is_idle() && client_guard.idle_duration() > self.idle_timeout {
-                    to_remove.push(key.clone());
+                if Arc::strong_count(client) == 1 {
+                    let client_guard = client.read().await;
+                    if client_guard.is_idle() && client_guard.idle_duration() > self.idle_timeout {
+                        to_remove.push(key.clone());
+                    }
+                }
+            }
+
+            for key in to_remove {
+                if let Some(client) = clients.remove(&key) {
+                    detached.push((key, client));
                 }
             }
         }
 
-        for key in to_remove {
-            if let Some(client) = self.clients.write().await.remove(&key) {
-                // Disconnect the session
-                if let Ok(client) = Arc::try_unwrap(client) {
-                    let pooled = client.into_inner();
-                    let _ = pooled.session.disconnect().await;
-                    removed += 1;
-                    info!(pool_key = %key, "Cleaned up idle client");
-                }
+        for (key, client) in detached {
+            // Disconnect the session
+            if let Ok(client) = Arc::try_unwrap(client) {
+                let pooled = client.into_inner();
+                let _ = pooled.session.disconnect().await;
+                removed += 1;
+                info!(pool_key = %key, "Cleaned up idle client");
             }
         }
 
@@ -292,5 +334,43 @@ mod tests {
     async fn test_client_pool_new() {
         let pool = ClientPool::new();
         assert!(pool.is_empty().await);
+    }
+
+    #[test]
+    fn test_pool_key_deterministic_with_multiple_env_vars() {
+        let pairs = [
+            ("ALPHA", "1"),
+            ("BRAVO", "2"),
+            ("CHARLIE", "3"),
+            ("DELTA", "4"),
+            ("ECHO", "5"),
+            ("FOXTROT", "6"),
+        ];
+
+        let mut env1 = HashMap::new();
+        for (k, v) in &pairs {
+            env1.insert((*k).to_string(), (*v).to_string());
+        }
+        let config1 = PoolConfig {
+            server_id: "github".to_string(),
+            transport_config: "same".to_string(),
+            env_vars: env1,
+        };
+        let expected = config1.pool_key();
+
+        // Build many HashMaps in reversed/rotated insertion orders to trigger different hash seeds.
+        for offset in 0..20 {
+            let mut env = HashMap::new();
+            for i in 0..pairs.len() {
+                let (k, v) = pairs[(i + offset) % pairs.len()];
+                env.insert(k.to_string(), v.to_string());
+            }
+            let config = PoolConfig {
+                server_id: "github".to_string(),
+                transport_config: "same".to_string(),
+                env_vars: env,
+            };
+            assert_eq!(config.pool_key(), expected);
+        }
     }
 }

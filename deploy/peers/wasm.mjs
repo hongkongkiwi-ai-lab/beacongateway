@@ -79,8 +79,21 @@ export function options(hash, dir = root) {
   }
   return [...args, pathFor(hash, dir)];
 }
+export function resolveWasmtime() {
+  if (process.env.WASMTIME_BIN) return process.env.WASMTIME_BIN;
+  for (const candidate of ['/opt/homebrew/bin/wasmtime', '/usr/local/bin/wasmtime']) {
+    if (existsSync(candidate)) return candidate;
+  }
+  for (const dir of (process.env.PATH || '').split(':')) {
+    if (!dir) continue;
+    const candidate = join(dir, 'wasmtime');
+    if (existsSync(candidate)) return candidate;
+  }
+  return 'wasmtime';
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.length !== 3) throw Error('expected a single WASM digest');
-  const runtime = '/opt/homebrew/bin/wasmtime';
+  const runtime = resolveWasmtime();
   process.execve(runtime, [runtime, ...options(process.argv[2])], {});
 }

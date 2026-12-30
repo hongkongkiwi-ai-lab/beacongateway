@@ -343,6 +343,10 @@ pub async fn watch(
                 "A managed server ID conflicts with an account alias"
             );
             let updated = next.sync(&state.runtime).await?;
+            let hooks_changed = next.hooks != current.hooks;
+            if hooks_changed {
+                crate::web::peers::update_static_hooks(updated.wasm_hooks.hooks().to_vec());
+            }
             let previous = {
                 let mut guard = policy.write().expect("gateway policy");
                 let mut next_policy = updated.clone();
@@ -350,6 +354,28 @@ pub async fn watch(
                 next_policy.bindings = guard.bindings.clone();
                 next_policy.limits = guard.limits.clone();
                 next_policy.aliases = guard.aliases.clone();
+                next_policy.pinned_remote_servers = guard.pinned_remote_servers.clone();
+                next_policy.unified_mode = guard.unified_mode;
+                next_policy.unified_eager_tools = guard.unified_eager_tools.clone();
+                next_policy.idle_timeout_secs = guard.idle_timeout_secs;
+                if !hooks_changed {
+                    next_policy.wasm_hooks = guard.wasm_hooks.clone();
+                } else {
+                    // Merge freshly compiled TOML hooks with any existing dynamic/synced hooks.
+                    let old_static_names: std::collections::HashSet<&str> =
+                        current.hooks.iter().map(|h| h.name.as_str()).collect();
+                    let new_static_names: std::collections::HashSet<&str> =
+                        next.hooks.iter().map(|h| h.name.as_str()).collect();
+                    let mut merged = updated.wasm_hooks.hooks().to_vec();
+                    for existing in guard.wasm_hooks.hooks() {
+                        if !old_static_names.contains(existing.name())
+                            && !new_static_names.contains(existing.name())
+                        {
+                            merged.push(existing.clone());
+                        }
+                    }
+                    next_policy.wasm_hooks = Arc::new(beacongw_wasm::WasmHookChain::new(merged));
+                }
                 for (id, space) in &guard.endpoints {
                     if !guard.managed_ids.contains(id) {
                         next_policy.endpoints.entry(id.clone()).or_insert(*space);

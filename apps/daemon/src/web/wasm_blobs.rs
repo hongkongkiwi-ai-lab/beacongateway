@@ -9,11 +9,17 @@ use anyhow::{bail, ensure, Context, Result};
 use beacongw_core::{ServerDefinition, TransportConfig};
 use ring::digest;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Maximum accepted `.wasm` artifact size (32 MiB, matching the peer HTTP body limit).
 pub const MAX_WASM_BLOB_BYTES: usize = 32 * 1024 * 1024;
+
+/// Maximum total bytes stored across all blobs in `<data_dir>/wasm-blobs` (512 MiB).
+pub const MAX_TOTAL_BLOB_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Maximum number of `.wasm` blobs stored in `<data_dir>/wasm-blobs`.
+pub const MAX_TOTAL_BLOBS: usize = 128;
 
 /// Standard WebAssembly binary magic header (`\0asm`).
 const WASM_MAGIC: [u8; 4] = *b"\0asm";
@@ -105,6 +111,16 @@ pub fn write_blob_verified(
     if dest.is_file() {
         return Ok(dest);
     }
+    let existing = list_blobs(data_dir);
+    ensure!(
+        existing.len() < MAX_TOTAL_BLOBS,
+        "wasm blob store quota exceeded (max {MAX_TOTAL_BLOBS} blobs)"
+    );
+    let total_bytes: u64 = existing.iter().map(|b| b.size_bytes).sum();
+    ensure!(
+        total_bytes.saturating_add(bytes.len() as u64) <= MAX_TOTAL_BLOB_BYTES,
+        "wasm blob store quota exceeded (max {MAX_TOTAL_BLOB_BYTES} bytes)"
+    );
     let tmp = dir.join(format!(".{normalized}.{}.tmp", uuid::Uuid::new_v4()));
     std::fs::write(&tmp, bytes)
         .with_context(|| format!("writing temp wasm blob {}", tmp.display()))?;
@@ -183,6 +199,26 @@ pub fn list_blobs(data_dir: &Path) -> Vec<WasmBlobInfo> {
     }
     out.sort_by(|a, b| a.sha256.cmp(&b.sha256));
     out
+}
+
+/// Delete `.wasm` blobs from `<data_dir>/wasm-blobs` whose SHA-256 digest is
+/// not present in `referenced_sha256s`. Returns the number of deleted blobs.
+pub fn gc_unreferenced_blobs(data_dir: &Path, referenced_sha256s: &HashSet<String>) -> usize {
+    let normalized: HashSet<String> = referenced_sha256s
+        .iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .collect();
+    let mut removed = 0usize;
+    for blob in list_blobs(data_dir) {
+        if !normalized.contains(&blob.sha256) {
+            if let Ok(path) = blob_path(data_dir, &blob.sha256) {
+                if std::fs::remove_file(&path).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+    removed
 }
 
 /// Result of preparing a server's `cached_definition` JSON for outbound peer sync.
@@ -454,5 +490,35 @@ mod tests {
         let (no_sec_json, _) =
             materialize_definition_from_sync(dst_dir.path(), &prepared.definition_json, None);
         assert!(!no_sec_json.contains("super-secret"));
+    }
+
+    #[test]
+    fn gc_unreferenced_blobs_removes_only_unreferenced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut bytes_a = sample_wasm_bytes();
+        bytes_a.push(0x01);
+        let mut bytes_b = sample_wasm_bytes();
+        bytes_b.push(0x02);
+        let mut bytes_c = sample_wasm_bytes();
+        bytes_c.push(0x03);
+
+        let sha_a = sha256_hex(&bytes_a);
+        let sha_b = sha256_hex(&bytes_b);
+        let sha_c = sha256_hex(&bytes_c);
+
+        write_blob_verified(tmp.path(), &sha_a, &bytes_a).unwrap();
+        write_blob_verified(tmp.path(), &sha_b, &bytes_b).unwrap();
+        write_blob_verified(tmp.path(), &sha_c, &bytes_c).unwrap();
+        assert_eq!(list_blobs(tmp.path()).len(), 3);
+
+        let mut referenced = HashSet::new();
+        referenced.insert(sha_a.to_ascii_uppercase());
+        referenced.insert(sha_c.clone());
+
+        let removed = gc_unreferenced_blobs(tmp.path(), &referenced);
+        assert_eq!(removed, 1);
+        assert!(has_blob(tmp.path(), &sha_a));
+        assert!(!has_blob(tmp.path(), &sha_b));
+        assert!(has_blob(tmp.path(), &sha_c));
     }
 }
