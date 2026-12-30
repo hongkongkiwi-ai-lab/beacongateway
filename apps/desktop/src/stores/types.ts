@@ -2,6 +2,7 @@ import { Space } from '@/lib/api/spaces';
 
 export type NavItem =
   | 'home'
+  | 'marketplace'
   | 'registry'
   | 'servers'
   | 'spaces'

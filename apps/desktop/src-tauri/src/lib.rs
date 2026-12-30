@@ -940,6 +940,12 @@ pub fn run() {
             commands::list_builtin_servers,
             commands::set_builtin_server_enabled,
             commands::set_builtin_tool_enabled,
+            // Marketplace & per-account connector permissions
+            commands::list_connector_catalog,
+            commands::install_connector_from_catalog,
+            commands::set_connector_permissions,
+            commands::delete_connector_permissions,
+            commands::import_openapi_connector,
             // Config export commands
             commands::get_config_paths,
             commands::check_config_exists,
