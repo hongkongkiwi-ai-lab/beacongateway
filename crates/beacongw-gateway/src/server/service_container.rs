@@ -120,22 +120,27 @@ impl ServiceContainer {
         // by the Tauri layer; until then, writes return `approval_required`.
         let approval_broker = Arc::new(ApprovalBroker::new());
 
-        // Registry of built-in `beacongw_*` meta tools (introspection + self-
-        // management). Each write tool is gated by the broker above.
-        let meta_tool_registry = meta_tools::build_default_registry(
-            deps.inbound_mcp_client_repo.clone(),
-            deps.space_repo.clone(),
-            deps.feature_set_repo.clone(),
-            deps.workspace_binding_repo.clone(),
-            deps.feature_repo.clone(),
-            feature_set_resolver.clone(),
-            pool_services.feature_service.clone(),
-            session_roots.clone(),
-            approval_broker.clone(),
-            domain_event_tx.clone(),
-            deps.settings_repo.clone(),
-            Some(deps.builtin_config_repo.clone()),
-        );
+        // Registry of built-in `beacongw_*` meta tools (introspection + self-management +
+        // in-chat connector discovery, connection links, and parallel execution).
+        let meta_tool_registry =
+            meta_tools::build_registry_with_context(meta_tools::MetaToolContext {
+                client_repo: deps.inbound_mcp_client_repo.clone(),
+                space_repo: deps.space_repo.clone(),
+                feature_set_repo: deps.feature_set_repo.clone(),
+                binding_repo: deps.workspace_binding_repo.clone(),
+                server_feature_repo: deps.feature_repo.clone(),
+                resolver: feature_set_resolver.clone(),
+                feature_service: pool_services.feature_service.clone(),
+                session_roots: session_roots.clone(),
+                approval_broker: approval_broker.clone(),
+                domain_event_tx: domain_event_tx.clone(),
+                settings_repo: deps.settings_repo.clone(),
+                builtin_config_repo: Some(deps.builtin_config_repo.clone()),
+                installed_server_repo: Some(deps.installed_server_repo.clone()),
+                server_manager: Some(server_manager.clone()),
+                routing_service: Some(pool_services.routing_service.clone()),
+                gateway_state: Some(gateway_state.clone()),
+            });
 
         // Space resolver — currently just exposes the active Space, but
         // keeps a stable seam for future session-targeted routing.

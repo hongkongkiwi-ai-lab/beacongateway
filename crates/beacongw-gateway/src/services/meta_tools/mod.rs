@@ -21,6 +21,7 @@
 //! (`beacongw_`) so the handler can route them before feature-set filtering.
 
 pub mod approval;
+pub mod connector_tools;
 pub mod diff;
 mod registry;
 mod tools;
@@ -73,17 +74,28 @@ pub fn build_default_registry(
         domain_event_tx,
         settings_repo,
         builtin_config_repo,
+        installed_server_repo: None,
+        server_manager: None,
+        routing_service: None,
+        gateway_state: None,
     };
+    build_registry_with_context(ctx)
+}
 
+/// Build the default meta-tool registry with full runtime handles for
+/// connector discovery, in-chat OAuth/connection management, and parallel execution.
+pub fn build_registry_with_context(ctx: MetaToolContext) -> std::sync::Arc<MetaToolRegistry> {
     let mut registry = MetaToolRegistry::new(ctx);
     // Reads — no approval needed.
     registry.register(Box::new(tools::ListSpacesTool));
     registry.register(Box::new(tools::ListAllToolsTool));
     registry.register(Box::new(tools::SearchToolsTool));
     registry.register(Box::new(tools::ListFeatureSetsTool));
-    // Both `describe_resolution` and `describe_workspace` were removed by
-    // user request — the read surface is the list_* tools above plus
-    // `search_tools`, which an LLM can stitch into the same picture.
+    registry.register(Box::new(connector_tools::DiscoverConnectorsTool));
+    registry.register(Box::new(connector_tools::ManageConnectionsTool));
+    registry.register(Box::new(connector_tools::WaitForConnectionTool));
+    registry.register(Box::new(connector_tools::GetToolSchemasTool));
+    registry.register(Box::new(connector_tools::ExecuteToolsTool));
     // Writes — gated by ApprovalBroker.
     registry.register(Box::new(tools::ManageFeatureSetTool));
     registry.register(Box::new(tools::BindCurrentWorkspaceTool));
