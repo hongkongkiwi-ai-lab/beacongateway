@@ -242,6 +242,16 @@ async fn run(args: Args) -> anyhow::Result<()> {
             }
         }
     }
+    if let Some(data) = runtime
+        .repositories
+        .app_settings
+        .get("headless.connector_permissions")
+        .await?
+    {
+        if let Ok(perms) = serde_json::from_str(&data) {
+            policy.write().expect("policy").connector_permissions = perms;
+        }
+    }
     let server = runtime
         .build_gateway_server(gw_config.clone())
         .await?

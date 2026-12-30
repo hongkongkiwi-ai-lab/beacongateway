@@ -14,6 +14,7 @@
 
 pub mod application;
 pub mod branding;
+pub mod connector;
 pub mod domain;
 pub mod event_bus;
 pub mod log_redact;

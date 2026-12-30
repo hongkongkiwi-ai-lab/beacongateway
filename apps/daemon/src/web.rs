@@ -22,6 +22,7 @@ use zeroize::Zeroizing;
 
 mod accounts;
 pub(crate) mod audible;
+pub(crate) mod connectors;
 mod identity;
 mod library;
 mod manage;

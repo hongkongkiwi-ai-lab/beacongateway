@@ -291,6 +291,9 @@ pub struct GatewayPolicy {
     pub pinned_remote_servers: std::collections::BTreeMap<String, RemotePeerProxy>,
     /// Ordered chain of WASM request/response middleware hooks (`beacongw:gateway/hook@0.1.0`).
     pub wasm_hooks: Arc<beacongw_wasm::WasmHookChain>,
+    /// Per-account capability permission policies (read/write/delete -> allowed/approval/disabled).
+    pub connector_permissions:
+        std::collections::BTreeMap<String, beacongw_core::connector::AccountPermissionConfig>,
 }
 
 pub type LivePolicy = Arc<std::sync::RwLock<GatewayPolicy>>;
