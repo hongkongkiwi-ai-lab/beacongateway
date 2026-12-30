@@ -357,7 +357,9 @@ pub async fn watch(
                 next_policy.pinned_remote_servers = guard.pinned_remote_servers.clone();
                 next_policy.unified_mode = guard.unified_mode;
                 next_policy.unified_eager_tools = guard.unified_eager_tools.clone();
-                next_policy.idle_timeout_secs = guard.idle_timeout_secs;
+                if next.idle_timeout_secs == current.idle_timeout_secs {
+                    next_policy.idle_timeout_secs = guard.idle_timeout_secs;
+                }
                 if !hooks_changed {
                     next_policy.wasm_hooks = guard.wasm_hooks.clone();
                 } else {
